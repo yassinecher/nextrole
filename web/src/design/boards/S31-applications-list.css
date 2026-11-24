@@ -1,0 +1,9 @@
+.fb{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px;border:1px solid var(--border-default);border-radius:12px;background:#fff}
+.fb .sel select{height:36px}
+.ok{color:#2f7053}.no{color:var(--border-strong)}
+.tbl tr.grp td{background:var(--bg-subtle);font:600 11px/14px var(--font);color:var(--text-secondary);letter-spacing:.06em;text-transform:uppercase;padding:8px 16px}
+.tbl tr.closed td{color:var(--text-secondary)}
+.due{display:flex;flex-direction:column;gap:2px}
+.due b{font:600 12px/16px var(--font)}
+.due span{font:400 11px/14px var(--font);color:var(--text-secondary)}
+.due.soon b{color:#8a5a00}

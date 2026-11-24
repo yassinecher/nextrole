@@ -1,0 +1,77 @@
+# career. Every value comes from the environment: in the cluster from the Secret career-env (scripts/k8s-secrets.mjs).
+spring:
+  application:
+    name: career
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/career}
+    username: ${DB_USER:career_app}
+    password: ${DB_PASSWORD:}
+    hikari:
+      pool-name: career
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      connection-timeout: 10000
+  flyway:
+    user: ${DB_OWNER_USER:career_owner}
+    password: ${DB_OWNER_PASSWORD:}
+    locations: classpath:db/migration,classpath:db/platform
+    placeholders:
+      app_role: ${spring.datasource.username}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    publisher-confirm-type: simple
+    listener:
+      simple:
+        default-requeue-rejected: false
+  threads:
+    virtual:
+      enabled: true
+  mvc:
+    problemdetails:
+      enabled: false
+
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: native
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+    whitelabel:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    # The outbox keeps the events while RabbitMQ is down: it must not make the service unready.
+    rabbit:
+      enabled: false
+
+nextrole:
+  security:
+    audience: career
+    jwks-uri: ${JWKS_URI:http://account:8080/internal/jwks}
+  events:
+    enabled: ${EVENTS_ENABLED:true}
+  internal-api-key: ${INTERNAL_API_KEY:}
+  career:
+    ai-url: ${AI_URL:http://ai:8080}
+    account-url: ${ACCOUNT_URL:http://account:8080}
+
+# The deep search: off unless a schedule is given (« - »: only an admin starts it, S19).
+career:
+  search:
+    cron: ${CAREER_SEARCH_CRON:-}
+    pages-per-run: ${CAREER_SEARCH_PAGES:80}
+    max-age-days: ${CAREER_SEARCH_MAX_AGE_DAYS:30}
+
+logging:
+  pattern:
+    level: "%5p [%X{requestId:-}]"

@@ -1,0 +1,78 @@
+spring:
+  application:
+    name: nextrole
+  config:
+    # The repository's .env, read as Java properties (forward slashes in paths).
+    import: optional:file:${NEXTROLE_ENV_FILE:../.env}[.properties]
+  datasource:
+    url: ${DB_URL}
+    username: nr_app
+    password: ${NR_APP_PASSWORD}
+  flyway:
+    url: ${spring.datasource.url}
+    user: nr_owner
+    password: ${NR_OWNER_PASSWORD}
+    locations: classpath:db/migration
+  threads:
+    virtual:
+      enabled: true
+  servlet:
+    multipart:
+      max-file-size: 60MB
+      max-request-size: 62MB
+  modulith:
+    events:
+      republish-outstanding-events-on-restart: true
+  mvc:
+    problemdetails:
+      enabled: false
+
+server:
+  port: ${API_PORT:3401}
+  address: 127.0.0.1
+  error:
+    include-message: never
+    include-stacktrace: never
+    whitelabel:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+nextrole:
+  app-base-url: ${APP_BASE_URL:http://localhost:3400}
+  cookie-secure: ${COOKIE_SECURE:true}
+  open-registration: ${OPEN_REGISTRATION:true}
+  storage-dir: ${STORAGE_DIR:../data/storage}
+  key-encryption-key: ${KEY_ENCRYPTION_KEY:}
+  seed:
+    admin-email: ${SEED_ADMIN_EMAIL:}
+    admin-password: ${SEED_ADMIN_PASSWORD:}
+    candidate-email: ${E2E_CANDIDATE_EMAIL:}
+    candidate-password: ${E2E_CANDIDATE_PASSWORD:}
+    coach-email: ${E2E_COACH_EMAIL:}
+    coach-password: ${E2E_COACH_PASSWORD:}
+  ai:
+    nvidia-api-key: ${NVIDIA_API_KEY:}
+    nvidia-base-url: ${NVIDIA_BASE_URL:https://integrate.api.nvidia.com/v1}
+    nvidia-models: ${NVIDIA_MODEL:}
+    timeout-seconds: 120
+  whisper:
+    python: ${WHISPER_PYTHON:}
+    model: ${WHISPER_MODEL:small}
+    script: ${WHISPER_SCRIPT:../media/transcribe.py}
+  konnect:
+    base-url: ${KONNECT_BASE_URL:https://api.sandbox.konnect.network/api/v2}
+    api-key: ${KONNECT_API_KEY:}
+    wallet-id: ${KONNECT_WALLET_ID:}
+    public-api-url: ${PUBLIC_API_URL:http://localhost:3400}
+
+logging:
+  level:
+    root: INFO

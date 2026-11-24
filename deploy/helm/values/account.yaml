@@ -1,0 +1,11 @@
+# account in every environment. Secrets: account-env (DB passwords, internal key, signing keys, seed accounts).
+image:
+  repository: nextrole.local/account
+envFromSecret: account-env
+env:
+  DB_URL: jdbc:postgresql://pg-rw.data.svc.cluster.local:5432/account?sslmode=require
+  DB_USER: account_app
+  DB_OWNER_USER: account_owner
+  RABBITMQ_HOST: rabbitmq.data.svc.cluster.local
+  COACH_URL: http://coach.nextrole.svc.cluster.local:8080
+  PUBLIC_BASE_URL: http://localhost:3400

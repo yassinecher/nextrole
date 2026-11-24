@@ -1,0 +1,139 @@
+package tn.nextrole.ai;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import tn.nextrole.ai.model.Scrubber;
+import tn.nextrole.platform.test.ServiceIntegrationTest;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * The whole path of a call against a stub provider: a failing model hands over to the next, the
+ * prompt leaves without e-mail or phone, usage is logged, the daily allowance holds, and only the
+ * admin changes the configuration.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(ServiceIntegrationTest.Support.class)
+class AiFlowTest extends ServiceIntegrationTest {
+
+    private static final List<String> PROMPTS = new CopyOnWriteArrayList<>();
+    private static final List<String> KEYS = new CopyOnWriteArrayList<>();
+    private static final HttpServer STUB = stub();
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        database(registry, "ai");
+        registry.add("nextrole.ai.key-encryption-key", () -> java.util.Base64.getEncoder().encodeToString(new byte[32]));
+        registry.add("nextrole.ai.allow-local-http", () -> "true");
+        registry.add("nextrole.ai.nvidia.api-key", () -> "");
+    }
+
+    @AfterAll
+    static void stop() {
+        STUB.stop(0);
+    }
+
+    private final String admin = bearer(UUID.randomUUID(), "admin", "ai");
+
+    @Test
+    void chainFallsBackScrubsAndLogs() {
+        String base = "http://localhost:" + STUB.getAddress().getPort();
+        JsonNode provider = read(post("/api/ai/admin/providers",
+                Map.of("name", "Stub", "baseUrl", base, "apiKey", "stub-key-123456789"), admin));
+        assertThat(provider.get("keyHint").asString()).isEqualTo("stub-••••6789");
+        assertThat(provider.toString()).doesNotContain("123456789");
+        String providerId = provider.get("id").asString();
+        String down = read(post("/api/ai/admin/models", Map.of("providerId", providerId, "model", "down-model"), admin)).get("id").asString();
+        String good = read(post("/api/ai/admin/models", Map.of("providerId", providerId, "model", "good-model"), admin)).get("id").asString();
+        assertThat(put("/api/ai/admin/chains/*", Map.of("modelIds", List.of(down, good)), admin).statusCode()).isEqualTo(200);
+
+        UUID candidate = UUID.randomUUID();
+        var answer = post("/internal/chat", Map.of(
+                "task", "practice.questions",
+                "json", true,
+                "redact", List.of("Sarra Mansour"),
+                "messages", List.of(Map.of("role", "user",
+                        "content", "Je suis Sarra Mansour, sarra@example.com, +216 22 123 456, chez Medina Soft de 2019 - 2023."))),
+                bearer(candidate, "candidate", "coach", "ai"));
+        assertThat(answer.statusCode()).as(answer.body()).isEqualTo(200);
+        JsonNode result = read(answer);
+        assertThat(result.get("model").asString()).isEqualTo("good-model");
+        assertThat(result.get("data").get("questions").get(0).asString()).isEqualTo("Parlez-moi d’un projet.");
+
+        String sent = PROMPTS.getLast();
+        assertThat(sent).contains("[e-mail]", "[téléphone]", "[nom]", "2019 - 2023", "Medina Soft")
+                .doesNotContain("sarra@example.com", "22 123 456", "Mansour");
+        assertThat(KEYS).allMatch("Bearer stub-key-123456789"::equals);
+
+        JsonNode overview = read(get("/api/ai/admin/overview", admin));
+        assertThat(overview.get("calls24h").asLong()).isGreaterThanOrEqualTo(2);
+        assertThat(overview.get("errors24h").asLong()).isGreaterThanOrEqualTo(1);
+
+        // The daily allowance: 1 call, already used
+        assertThat(put("/api/ai/admin/settings", Map.of("dailyCallsPerUser", 1), admin).statusCode()).isEqualTo(200);
+        var refused = post("/internal/chat", Map.of("task", "practice.questions",
+                "messages", List.of(Map.of("role", "user", "content", "Encore"))), bearer(candidate, "candidate", "ai"));
+        assertThat(refused.statusCode()).isEqualTo(429);
+        assertThat(put("/api/ai/admin/settings", Map.of("dailyCallsPerUser", 200), admin).statusCode()).isEqualTo(200);
+
+        // Work without a user: the internal key, or nothing at all
+        assertThat(post("/internal/chat", Map.of("task", "offer.match",
+                "messages", List.of(Map.of("role", "user", "content", "Bonjour"))), internal()).statusCode()).isEqualTo(200);
+        assertThat(post("/internal/chat", Map.of("task", "offer.match",
+                "messages", List.of(Map.of("role", "user", "content", "Bonjour"))), null).statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    void onlyTheAdminConfigures() {
+        String candidate = bearer(UUID.randomUUID(), "candidate", "ai");
+        assertThat(get("/api/ai/admin/overview", candidate).statusCode()).isEqualTo(403);
+        assertThat(get("/api/ai/admin/overview", null).statusCode()).isEqualTo(401);
+        assertThat(get("/api/ai/admin/overview", bearer(UUID.randomUUID(), "admin", "coach")).statusCode()).isEqualTo(401);
+        assertThat(post("/api/ai/admin/providers", Map.of("name", "Plain", "baseUrl", "http://example.com", "apiKey", "k-123456789"),
+                admin).statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void scrubberKeepsDatesAndTakesContacts() {
+        assertThat(Scrubber.scrub("Tél. 98 765 432 ou 0021698765432, www.site.tn, 2020-2024", List.of()))
+                .isEqualTo("Tél. [téléphone] ou [téléphone], [lien] 2020-2024".replace("[lien] ", "[lien] "))
+                .contains("2020-2024");
+    }
+
+    private static HttpServer stub() {
+        try {
+            HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            server.createContext("/chat/completions", exchange -> {
+                String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                KEYS.add(exchange.getRequestHeaders().getFirst("Authorization"));
+                PROMPTS.add(body);
+                boolean down = body.contains("\"down-model\"");
+                String reply = down ? "{\"error\":\"busy\"}" : """
+                        {"choices":[{"message":{"content":"<think>hmm</think>Voici : ```json\\n{\\"questions\\":[\\"Parlez-moi d’un projet.\\"]}\\n```"}}],
+                         "usage":{"prompt_tokens":40,"completion_tokens":12}}""";
+                byte[] bytes = reply.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(down ? 503 : 200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            server.start();
+            return server;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

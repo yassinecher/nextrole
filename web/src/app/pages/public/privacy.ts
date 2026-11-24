@@ -1,0 +1,140 @@
+import { Component } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { Icon } from '../../core/icons';
+
+/**
+ * S58 Confidentialité, in plain words. Only what the app does today: the training room is
+ * written, so no recording is kept; a lawyer reads the text before launch.
+ */
+@Component({
+  selector: 'nr-privacy',
+  imports: [RouterLink, Icon],
+  styleUrl: '../../../design/boards/S58-privacy.css',
+  template: `
+    <div class="ds lp">
+      <div class="dark">
+        <header class="ctn hdr">
+          <a class="brand" routerLink="/">nextrole<svg nrIcon="arrow-up-right"></svg></a>
+          <nav aria-label="Navigation publique">
+            <a routerLink="/" fragment="parcours">Le parcours</a>
+            <a routerLink="/devenir-coach">Pour les coachs</a>
+            <a routerLink="/a-propos">À propos</a>
+          </nav>
+          <div class="row" style="gap: 14px">
+            <a class="login" routerLink="/connexion">Se connecter</a>
+            <a class="btn btn-accent" routerLink="/inscription">Commencer</a>
+          </div>
+        </header>
+        <section class="ctn pvh" aria-labelledby="h-pv">
+          <div style="display: flex; flex-direction: column; gap: 24px">
+            <span class="eyb">Confidentialité</span>
+            <h1 id="h-pv">Vos données,<span class="srf">expliquées simplement.</span></h1>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 16px">
+            <p>Ce que nous gardons, pourquoi, combien de temps, et qui peut le voir.</p>
+            <span class="up">Mise à jour le 24 nov. 2026</span>
+          </div>
+        </section>
+      </div>
+
+      <main class="ctn">
+        <section class="sec" aria-labelledby="h-short">
+          <span class="slb">En bref</span>
+          <h2 class="h2" id="h-short">Trois choses à retenir.</h2>
+          <div class="r3">
+            <div><p>Votre nom ne part jamais à l’IA.</p></div>
+            <div><p>Aucun enregistrement de votre voix n’est gardé.</p></div>
+            <div><p>Un coach ne voit que ce que vous partagez.</p></div>
+          </div>
+        </section>
+
+        <section class="sec" aria-labelledby="h-keep">
+          <span class="slb">Ce que nous gardons</span>
+          <h2 class="h2" id="h-keep">Chaque donnée a un but. <span class="srf">Et une date de fin.</span></h2>
+          <div class="dt" role="table" aria-label="Données gardées">
+            <div class="rw" role="row"><span role="columnheader">Donnée</span><span role="columnheader">Pourquoi</span><span role="columnheader">Combien de temps</span></div>
+            @for (r of kept; track r.what) {
+              <div class="rw" role="row">
+                <span role="cell"><b>{{ r.what }}</b>@if (r.note) { <br><span class="s">{{ r.note }}</span> }</span>
+                <span class="s" role="cell">{{ r.why }}</span>
+                <span class="d" role="cell">{{ r.until }}</span>
+              </div>
+            }
+          </div>
+        </section>
+
+        <section class="sec" aria-labelledby="h-ai">
+          <span class="slb">L’IA</span>
+          <h2 class="h2" id="h-ai">Ce qui part. <span class="srf">Ce qui reste ici.</span></h2>
+          <div class="k2">
+            <div class="card"><h3 class="h16">Part vers l’IA, sans votre nom</h3>
+              <ul>
+                <li class="li"><svg nrIcon="arrow-up-right"></svg>Vos réponses à l’entretien CV</li>
+                <li class="li"><svg nrIcon="arrow-up-right"></svg>Votre CV et le texte de l’offre</li>
+                <li class="li"><svg nrIcon="arrow-up-right"></svg>Vos réponses dans la salle d’entraînement</li>
+              </ul>
+              <p class="c11 c-sec" style="margin: 0">Avant l’envoi, nous retirons votre nom, vos adresses e-mail, vos numéros de téléphone et vos liens.</p></div>
+            <div class="card"><h3 class="h16">Ne part jamais</h3>
+              <ul>
+                <li class="li"><svg nrIcon="lock"></svg>Vos coordonnées : vous les ajoutez vous-même au CV</li>
+                <li class="li"><svg nrIcon="lock"></svg>Votre e-mail et votre mot de passe</li>
+                <li class="li"><svg nrIcon="lock"></svg>L’image de votre caméra</li>
+              </ul></div>
+          </div>
+        </section>
+
+        <section class="sec" aria-labelledby="h-coach">
+          <div class="dk">
+            <h2 id="h-coach">Avec un coach. <span class="srf">Vous décidez de ce qu’il voit.</span></h2>
+            <ol>
+              <li><span class="n">1</span>Rien n’est partagé par défaut. Vous choisissez ce que votre coach voit.</li>
+              <li><span class="n">2</span>Vous arrêtez un partage quand vous voulez, depuis votre espace.</li>
+              <li><span class="n">3</span>Le coach juge des réponses, jamais une personne.</li>
+              <li><span class="n">4</span>L’équipe nextrole ne lit ni vos CV, ni vos réponses, ni vos lettres.</li>
+            </ol>
+          </div>
+        </section>
+
+        <section class="sec" aria-labelledby="h-never">
+          <span class="slb">Jamais</span>
+          <h2 class="h2" id="h-never">Ce que nous ne ferons pas.</h2>
+          <div class="nv">
+            <span class="li">Analyser vos émotions, votre personnalité ou votre apparence.</span>
+            <span class="li">Vendre vos données, ou nous en servir pour de la publicité.</span>
+            <span class="li">Envoyer une candidature à votre place.</span>
+            <span class="li">Montrer votre profil à des recruteurs.</span>
+          </div>
+        </section>
+
+        <section class="sec" style="padding-bottom: 96px" aria-labelledby="h-rights">
+          <div class="k2">
+            <div class="card"><h3 class="h16" id="h-rights">Vos droits</h3>
+              <p class="b13" style="margin: 0">Une copie de vos données, une correction, la suppression de votre compte : écrivez-nous. Une personne vous répond.</p>
+              <span class="b13"><b>contact&#64;nextrole.example</b> <span class="c11 c-sec">· adresse d’exemple</span></span></div>
+            <div class="card"><h3 class="h16">Ce texte <span class="badge">À valider</span></h3>
+              <p class="b13" style="margin: 0">Une proposition. Un juriste le relira avant le lancement.</p></div>
+          </div>
+        </section>
+      </main>
+
+      <div class="dark">
+        <footer class="ctn foot">
+          <div style="display: flex; flex-direction: column; gap: 10px"><a class="brand" routerLink="/" style="display: inline-flex">nextrole<svg nrIcon="arrow-up-right"></svg></a>
+            <span class="fn">Votre prochain poste. © 2026 nextrole</span></div>
+          <div style="display: flex; flex-direction: column; gap: 14px; align-items: flex-end">
+            <nav aria-label="Pied de page"><a routerLink="/" fragment="parcours">Le parcours</a><a routerLink="/devenir-coach">Pour les coachs</a><a routerLink="/a-propos">À propos</a><a class="on" routerLink="/confidentialite" aria-current="page">Confidentialité</a><a routerLink="/connexion">Se connecter</a></nav>
+            <span class="fn">Noms, offres et chiffres donnés à titre d’exemple.</span></div>
+        </footer>
+      </div>
+    </div>
+  `,
+})
+export class PrivacyPage {
+  protected readonly kept = [
+    { what: 'Votre compte', note: 'E-mail et mot de passe, toujours chiffré', why: 'Vous connecter', until: 'Jusqu’à la suppression du compte' },
+    { what: 'Votre profil, vos CV, vos lettres', note: '', why: 'Écrire vos documents', until: 'Jusqu’à ce que vous les supprimiez' },
+    { what: 'Vos offres et candidatures', note: '', why: 'Suivre vos démarches', until: 'Jusqu’à ce que vous les supprimiez' },
+    { what: 'Vos entraînements et leurs rapports', note: 'À l’écrit : aucun enregistrement de voix', why: 'Voir vos progrès', until: 'Jusqu’à ce que vous les supprimiez' },
+    { what: 'Messages et séances avec un coach', note: '', why: 'Préparer et suivre vos séances', until: 'Jusqu’à la suppression du compte' },
+  ];
+}

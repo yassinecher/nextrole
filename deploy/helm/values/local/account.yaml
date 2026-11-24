@@ -1,0 +1,4 @@
+# This PC: plain http on localhost, open sign-up.
+env:
+  COOKIE_SECURE: "false"
+  OPEN_REGISTRATION: "true"

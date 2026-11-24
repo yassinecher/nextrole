@@ -1,0 +1,36 @@
+# Traefik, the only entry into the cluster. On this PC: http://localhost:3400 (Docker Desktop
+# exposes LoadBalancer services on the host). On servers (k3s): 80/443 with cert-manager (phase 6).
+deployment:
+  replicas: 1
+
+global:
+  # No calls to Traefik's servers.
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+api:
+  dashboard: false
+
+ingressRoute:
+  dashboard:
+    enabled: false
+
+ports:
+  web:
+    exposedPort: 3400
+  websecure:
+    expose:
+      default: false
+
+providers:
+  kubernetesIngress:
+    enabled: true
+  kubernetesCRD:
+    enabled: true
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 192Mi

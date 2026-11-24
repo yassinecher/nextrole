@@ -1,0 +1,41 @@
+# The namespaces of nextrole. Pod Security "restricted": non-root, no privilege, no host access.
+# ci is the exception: Jenkins build pods use the Docker Engine of this PC (Jib, Testcontainers).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nextrole
+  labels:
+    app.kubernetes.io/part-of: nextrole
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: data
+  labels:
+    app.kubernetes.io/part-of: nextrole
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ci
+  labels:
+    app.kubernetes.io/part-of: nextrole
+    pod-security.kubernetes.io/warn: baseline
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: traefik
+  labels:
+    app.kubernetes.io/part-of: nextrole
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cnpg-system
+  labels:
+    app.kubernetes.io/part-of: nextrole
+    pod-security.kubernetes.io/enforce: restricted

@@ -1,0 +1,13 @@
+# coach in every environment. Secrets: coach-env (DB passwords, RabbitMQ, internal key).
+image:
+  repository: nextrole.local/coach
+envFromSecret: coach-env
+env:
+  DB_URL: jdbc:postgresql://pg-rw.data.svc.cluster.local:5432/coach?sslmode=require
+  DB_USER: coach_app
+  DB_OWNER_USER: coach_owner
+  RABBITMQ_HOST: rabbitmq.data.svc.cluster.local
+  JWKS_URI: http://account.nextrole.svc.cluster.local:8080/internal/jwks
+  AI_URL: http://ai.nextrole.svc.cluster.local:8080
+  ACCOUNT_URL: http://account.nextrole.svc.cluster.local:8080
+  CAREER_URL: http://career.nextrole.svc.cluster.local:8080

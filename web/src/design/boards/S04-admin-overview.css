@@ -1,0 +1,5 @@
+.stats6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}
+.bar{display:flex;flex-direction:column;gap:6px}
+.al{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid #e2e8e3}
+.al:last-child{border-bottom:0;padding-bottom:0}
+.al .t{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;flex:none}

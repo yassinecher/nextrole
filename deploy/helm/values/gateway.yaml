@@ -1,0 +1,14 @@
+# gateway in every environment: the only service behind Traefik. Secret: gateway-env (internal key).
+image:
+  repository: nextrole.local/gateway
+envFromSecret: gateway-env
+env:
+  ACCOUNT_URL: http://account.nextrole.svc.cluster.local:8080
+  AI_URL: http://ai.nextrole.svc.cluster.local:8080
+  COACH_URL: http://coach.nextrole.svc.cluster.local:8080
+  CAREER_URL: http://career.nextrole.svc.cluster.local:8080
+ingress:
+  enabled: true
+  paths:
+    - path: /api
+      pathType: Prefix

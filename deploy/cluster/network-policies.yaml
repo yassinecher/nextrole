@@ -1,0 +1,243 @@
+# NetworkPolicies (architecture §7): everything closed by default, only the calls of §4 open.
+# Enforced on k3s (kube-router); Docker Desktop ignores them. The node's own addresses may reach
+# 8080 for the kubelet health checks: 10.42.0.1 (cni0 on k3s) and the node IP range 172.16.0.0/24.
+# Apply: kubectl apply -f deploy/cluster/network-policies.yaml
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: nextrole}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: dns, namespace: nextrole}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: web-from-traefik, namespace: nextrole}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: web}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik}}
+        - ipBlock: {cidr: 10.42.0.1/32}
+        - ipBlock: {cidr: 172.16.0.0/24}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: gateway-from-traefik, namespace: nextrole}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: gateway}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik}}
+        - ipBlock: {cidr: 10.42.0.1/32}
+        - ipBlock: {cidr: 172.16.0.0/24}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: account-callers, namespace: nextrole}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: account}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: gateway}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: ai}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: career}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: coach}}
+        - ipBlock: {cidr: 10.42.0.1/32}
+        - ipBlock: {cidr: 172.16.0.0/24}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: ai-callers, namespace: nextrole}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: ai}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: gateway}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: career}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: coach}}
+        - ipBlock: {cidr: 10.42.0.1/32}
+        - ipBlock: {cidr: 172.16.0.0/24}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: coach-callers, namespace: nextrole}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: coach}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: gateway}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: account}}
+        - ipBlock: {cidr: 10.42.0.1/32}
+        - ipBlock: {cidr: 172.16.0.0/24}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: career-callers, namespace: nextrole}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: career}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: gateway}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: coach}}
+        - ipBlock: {cidr: 10.42.0.1/32}
+        - ipBlock: {cidr: 172.16.0.0/24}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: gateway-calls, namespace: nextrole}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: gateway}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: account}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: ai}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: career}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: coach}}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: ai-calls, namespace: nextrole}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: ai}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: account}}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: career-calls, namespace: nextrole}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: career}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: account}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: ai}}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: coach-calls, namespace: nextrole}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: coach}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: account}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: ai}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: career}}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: account-calls, namespace: nextrole}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: account}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: coach}}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: to-data, namespace: nextrole}
+spec:
+  podSelector:
+    matchExpressions: [{key: app.kubernetes.io/name, operator: In, values: [account, ai, coach, career]}]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}
+          podSelector: {matchLabels: {cnpg.io/cluster: pg}}
+      ports: [{port: 5432}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: rabbitmq}}
+      ports: [{port: 5672}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: to-internet, namespace: nextrole}
+spec:
+  podSelector:
+    matchExpressions: [{key: app.kubernetes.io/name, operator: In, values: [account, ai, career]}]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10]
+      ports: [{port: 443}, {port: 80}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress, namespace: data}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: postgres, namespace: data}
+spec:
+  podSelector: {matchLabels: {cnpg.io/cluster: pg}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: nextrole}}
+          podSelector:
+            matchExpressions: [{key: app.kubernetes.io/name, operator: In, values: [account, ai, coach, career]}]
+      ports: [{port: 5432}]
+    # the CloudNativePG operator and the instances themselves (status, replication)
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cnpg-system}}
+        - podSelector: {matchLabels: {cnpg.io/cluster: pg}}
+        - ipBlock: {cidr: 10.42.0.1/32}
+        - ipBlock: {cidr: 172.16.0.0/24}
+      ports: [{port: 5432}, {port: 8000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: rabbitmq, namespace: data}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: rabbitmq}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: nextrole}}
+          podSelector:
+            matchExpressions: [{key: app.kubernetes.io/name, operator: In, values: [account, ai, coach, career]}]
+      ports: [{port: 5672}]
+    - from:
+        - ipBlock: {cidr: 10.42.0.1/32}
+        - ipBlock: {cidr: 172.16.0.0/24}

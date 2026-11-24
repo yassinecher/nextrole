@@ -1,0 +1,10 @@
+# ai in every environment. Secret ai-env: DB passwords, RabbitMQ user, internal key, key-encryption key, NVIDIA.
+image:
+  repository: nextrole.local/ai
+envFromSecret: ai-env
+env:
+  DB_URL: jdbc:postgresql://pg-rw.data.svc.cluster.local:5432/ai?sslmode=require
+  DB_USER: ai_app
+  DB_OWNER_USER: ai_owner
+  RABBITMQ_HOST: rabbitmq.data.svc.cluster.local
+  JWKS_URI: http://account.nextrole.svc.cluster.local:8080/internal/jwks

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: service
+description: One nextrole Spring Boot service (Deployment, Service, optional Ingress). One release per service.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,18 @@
+# web in every environment: the Angular app, served by a small Node server (web/server.mjs).
+# Traefik sends /api to the gateway and everything else here.
+image:
+  repository: nextrole.local/web
+probes:
+  liveness: /healthz
+  readiness: /healthz
+resources:
+  requests:
+    cpu: 20m
+    memory: 48Mi
+  limits:
+    memory: 128Mi
+ingress:
+  enabled: true
+  paths:
+    - path: /
+      pathType: Prefix

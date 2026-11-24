@@ -1,0 +1,4 @@
+.job{gap:12px;padding:18px 20px}
+.job .act{margin-top:auto}
+.chip.miss{background:#fcf1d8;color:#8a5a00}
+.mine{display:inline-flex;align-items:center;gap:6px;font:500 11px/14px Inter,system-ui,sans-serif;color:#2f7053}

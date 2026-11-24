@@ -1,0 +1,242 @@
+import { Component, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import { Api, ApiError, messageOf } from '../../core/api';
+import { fmtDay, plural } from '../../core/format';
+import { Icon } from '../../core/icons';
+import { Exercise, exerciseFacts } from '../coaching/common';
+import { MODE_LABEL, PracticeTabs, score, Session, SessionItem } from './common';
+
+interface Home {
+  pass: { orderId: string; days: number; startsAt: string; endsAt: string } | null;
+  freePerWeek: number;
+  freeLeft: number | null;
+  sessions: SessionItem[];
+}
+
+/** S14 and S34: start a session, see the past ones. Written answers for now; voice comes with transcription. */
+@Component({
+  selector: 'nr-practice-home',
+  imports: [FormsModule, RouterLink, Icon, PracticeTabs],
+  template: `
+    <main class="main">
+      <nr-practice-tabs />
+      <div class="ph">
+        <div class="hd"><h1 class="d28">Salle d’entraînement</h1>
+          <p class="b13 c-sec">Entraînez-vous comme en vrai. Prenez les bons réflexes, corrigez vos erreurs.</p></div>
+      </div>
+      <div class="cols">
+        <div class="mc">
+          <form class="card" aria-label="Nouvelle séance" (ngSubmit)="start()">
+            <div class="card-h"><h2 class="h16">Nouvelle séance</h2>
+              <button class="btn btn-ghost btn-sm" type="button" (click)="more.set(!more())" [attr.aria-expanded]="more()">{{ more() ? 'Moins d’options' : 'Plus d’options' }}</button></div>
+            <label class="field"><span class="lbl">Questions</span>
+              <span class="sel"><select name="source" [(ngModel)]="source">
+                <option value="general">Entretien général (questions classiques)</option>
+              </select><svg nrIcon="chevron-down"></svg></span>
+              <span class="hint">Les questions d’une offre arrivent avec la page Offres. Pour vos propres questions : <a routerLink="/app/entrainement/questions">Mes questions</a>.</span></label>
+            <div class="field"><span class="lbl">Langue de l’entretien</span>
+              <div class="seg" role="group" aria-label="Langue de l’entretien">
+                <button type="button" [class.is-active]="language === 'fr'" [attr.aria-pressed]="language === 'fr'" (click)="language = 'fr'">Français</button>
+                <button type="button" [class.is-active]="language === 'en'" [attr.aria-pressed]="language === 'en'" (click)="language = 'en'">English</button>
+              </div></div>
+            @if (more()) {
+              <div class="field"><span class="lbl">Contenu de la séance</span>
+                <div class="seg" role="group" aria-label="Nombre de questions">
+                  <button type="button" [class.is-active]="count === 2" [attr.aria-pressed]="count === 2" (click)="count = 2">Courte · 2 questions</button>
+                  <button type="button" [class.is-active]="count === 5" [attr.aria-pressed]="count === 5" (click)="count = 5">Complète · 5 questions</button>
+                </div>
+                <span class="hint">Une séance complète dure environ 12 minutes, comme un vrai entretien.</span></div>
+              <div class="field"><span class="lbl">Temps pour réfléchir</span>
+                <div class="seg" role="group" aria-label="Temps pour réfléchir">
+                  @for (t of [0, 15, 30]; track t) {
+                    <button type="button" [class.is-active]="think === t" [attr.aria-pressed]="think === t" (click)="think = t">{{ t ? t + ' s' : 'Aucun' }}</button>
+                  }
+                </div>
+                <span class="hint">Avant chaque réponse. La zone de réponse s’ouvre ensuite.</span></div>
+            }
+            <div class="callout"><svg nrIcon="info"></svg><span>Vous répondez par écrit. Les réponses à voix haute (audio, vidéo), avec le débit et les silences, arriveront avec la transcription automatique.</span></div>
+            @if (error()) { <p class="callout danger" role="alert">{{ error() }}@if (needsPass()) { <a class="c11s" routerLink="/app/pass"> Voir les pass</a> }</p> }
+            <div class="row between wrap">
+              <span class="b12 c-sec">
+                @if (home()?.pass; as p) { Pass Coach actif jusqu’au {{ day(p.endsAt) }}. }
+                @else if (home()) { {{ freeText() }} }
+              </span>
+              <button class="btn btn-primary btn-lg" type="submit" [disabled]="busy()"><svg nrIcon="play"></svg>{{ busy() ? 'L’IA prépare vos questions…' : 'Commencer' }}</button>
+            </div>
+          </form>
+
+          @if (exercises().length) {
+            <section class="card" aria-labelledby="h-ex">
+              <div class="card-h"><h2 class="h16" id="h-ex">Exercices de vos coachs</h2><span class="c11m c-sec">{{ plural(exercises().length, 'exercice', 'exercices') }}</span></div>
+              @for (e of exercises(); track e.id) {
+                <div class="lrow tight" style="align-items: flex-start">
+                  <div class="col" style="gap: 4px; flex: 1; min-width: 0">
+                    <b class="t13">{{ e.title }}</b>
+                    <span class="c11 c-sec">De {{ e.coachName }} · {{ facts(e) }}@if (e.dueOn) { · à faire avant le {{ day(e.dueOn) }} }</span>
+                    @if (e.instructions) { <p class="b12 c-sec" style="white-space: pre-line">{{ e.instructions }}</p> }
+                  </div>
+                  @switch (e.status) {
+                    @case ('sent') {
+                      <div class="row" style="gap: 6px">
+                        <button class="btn btn-ghost btn-sm" type="button" [disabled]="busy()" (click)="decline(e)">Refuser</button>
+                        <button class="btn btn-primary btn-sm" type="button" [disabled]="busy()" (click)="startExercise(e)"><svg nrIcon="play"></svg>Commencer</button>
+                      </div>
+                    }
+                    @case ('started') { <a class="btn btn-primary btn-sm" [routerLink]="['/app/entrainement/seances', e.sessionId]">Continuer</a> }
+                    @case ('done') { <a class="t13" [routerLink]="['/app/entrainement/seances', e.sessionId, 'rapport']">Voir le rapport</a> }
+                    @default { <span class="badge bd-o">Refusé</span> }
+                  }
+                </div>
+              }
+              <p class="c11 c-sec">Le coach voit vos notes et ses avis seulement si vous partagez vos progrès avec lui. Jamais vos réponses.</p>
+            </section>
+          }
+
+          <section class="card" aria-label="Mes séances">
+            <div class="card-h"><h2 class="h16">Mes séances</h2><span class="c11m c-sec">{{ plural(home()?.sessions?.length ?? 0, 'séance', 'séances') }}</span></div>
+            @if (loadError()) {
+              <div class="callout danger" role="alert">{{ loadError() }}</div>
+            } @else if (!home()) {
+              <div class="loading"><span class="spin"></span>Chargement…</div>
+            } @else if (!home()!.sessions.length) {
+              <p class="b13 c-sec">Pas encore de séance. Commencez par un entretien général : 5 questions, un avis sur chaque réponse.</p>
+            } @else {
+              <div class="tbl-box">
+                <table class="tbl">
+                  <thead><tr><th scope="col">Date</th><th scope="col">Questions</th><th scope="col">Mode</th><th scope="col">Réponses</th><th scope="col">Avis</th><th scope="col"><span class="sr-only">Rapport</span></th></tr></thead>
+                  <tbody>
+                    @for (s of home()!.sessions; track s.id) {
+                      <tr>
+                        <td>{{ day(s.createdAt) }}</td>
+                        <td>{{ s.title }}</td>
+                        <td><span class="badge bd-n">{{ modeLabel[s.mode] ?? s.mode }}</span></td>
+                        <td>{{ s.answered }} sur {{ s.total }}</td>
+                        <td>{{ s.score != null ? score(s.score) + ' / 5' : '—' }}</td>
+                        <td>
+                          @if (s.status === 'done') { <a class="t13" [routerLink]="['/app/entrainement/seances', s.id, 'rapport']">Voir le rapport</a> }
+                          @else { <a class="t13" [routerLink]="['/app/entrainement/seances', s.id]">Continuer</a> }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </section>
+        </div>
+        <aside class="sc">
+          <section class="card" aria-label="Ce que vous recevez">
+            <h2 class="h16">Ce que vous recevez</h2>
+            <ul>
+              <li class="li"><svg nrIcon="check"></svg>Les questions d’un vrai entretien, et ce qu’on attend d’une bonne réponse</li>
+              <li class="li"><svg nrIcon="check"></svg>Un avis de l’IA sur le contenu de chaque réponse</li>
+              <li class="li"><svg nrIcon="check"></svg>Trois notes : répond à la question, structure, exemples concrets</li>
+              <li class="li"><svg nrIcon="check"></svg>Vos points forts et quoi améliorer</li>
+              <li class="li"><svg nrIcon="check"></svg>Vos progrès, séance après séance</li>
+            </ul>
+          </section>
+          <section class="card" aria-label="Ce que l’IA ne fait jamais">
+            <h2 class="h16">Ce que l’IA ne fait jamais</h2>
+            <ul>
+              <li class="li"><svg nrIcon="x"></svg>Analyser vos émotions, votre stress ou votre confiance</li>
+              <li class="li"><svg nrIcon="x"></svg>Juger votre visage ou votre apparence</li>
+              <li class="li"><svg nrIcon="x"></svg>Donner une note sur votre personne</li>
+            </ul>
+            <p class="c11 c-sec">L’avis porte sur vos réponses, jamais sur vous.</p>
+          </section>
+          @if (!home()?.pass) {
+            <div class="hero">
+              <span class="badge bd-a">Pass Coach</span>
+              <p class="t14">Entraînement illimité pendant 7, 30 ou 90 jours</p>
+              <p class="p12 c-onbm">Paiement unique, sans renouvellement automatique.</p>
+              <a class="btn btn-accent btn-sm" routerLink="/app/pass">Voir les pass</a>
+            </div>
+          }
+        </aside>
+      </div>
+    </main>
+  `,
+})
+export class PracticeHome {
+  private readonly api = inject(Api);
+  private readonly router = inject(Router);
+
+  protected source = 'general';
+  protected language: 'fr' | 'en' = 'fr';
+  protected count = 5;
+  protected think = 0;
+  protected readonly more = signal(false);
+  protected readonly home = signal<Home | null>(null);
+  protected readonly exercises = signal<Exercise[]>([]);
+  protected readonly facts = exerciseFacts;
+  protected readonly loadError = signal('');
+  protected readonly error = signal('');
+  protected readonly needsPass = signal(false);
+  protected readonly busy = signal(false);
+  protected readonly modeLabel = MODE_LABEL;
+  protected readonly day = fmtDay;
+  protected readonly plural = plural;
+  protected readonly score = score;
+
+  constructor() {
+    void this.load();
+    this.api.get<Exercise[]>('/api/coach/exercises').then((list) => this.exercises.set(list), () => this.exercises.set([]));
+  }
+
+  protected async startExercise(e: Exercise): Promise<void> {
+    this.busy.set(true);
+    try {
+      const { sessionId } = await this.api.post<{ sessionId: string }>(`/api/coach/exercises/${e.id}/start`);
+      await this.router.navigate(['/app/entrainement/seances', sessionId]);
+    } catch (err) {
+      this.error.set(messageOf(err));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async decline(e: Exercise): Promise<void> {
+    this.busy.set(true);
+    try {
+      const saved = await this.api.post<Exercise>(`/api/coach/exercises/${e.id}/decline`);
+      this.exercises.update((list) => list.map((x) => (x.id === e.id ? saved : x)));
+    } catch (err) {
+      this.error.set(messageOf(err));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private async load(): Promise<void> {
+    try {
+      this.home.set(await this.api.get<Home>('/api/coach/practice'));
+    } catch (e) {
+      this.loadError.set(messageOf(e));
+    }
+  }
+
+  protected freeText(): string {
+    const h = this.home();
+    if (!h || h.freeLeft == null) return '';
+    return h.freeLeft > 0
+      ? `${plural(h.freeLeft, 'séance gratuite', 'séances gratuites')} encore cette semaine.`
+      : 'Vos séances gratuites de la semaine sont faites.';
+  }
+
+  protected async start(): Promise<void> {
+    this.busy.set(true);
+    this.error.set('');
+    this.needsPass.set(false);
+    try {
+      const session = await this.api.post<Session>('/api/coach/practice/sessions',
+        { source: this.source, count: this.count, language: this.language, thinkSeconds: this.think });
+      await this.router.navigate(['/app/entrainement/seances', session.id]);
+    } catch (e) {
+      this.error.set(messageOf(e));
+      this.needsPass.set((e as ApiError).code === 'pass_required');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}

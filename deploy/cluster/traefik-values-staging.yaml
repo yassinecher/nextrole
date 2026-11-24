@@ -1,0 +1,44 @@
+# Traefik on the staging server (k3s on the medianet VPS). The host nginx owns 80/443 and does TLS
+# (certbot) for nextrole-tunisie.duckdns.org, then proxies to this NodePort. k3s runs kube-proxy with
+# nodeport-addresses=127.0.0.1/32, so 30080 answers on the server's loopback only.
+deployment:
+  replicas: 1
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+api:
+  dashboard: false
+
+ingressRoute:
+  dashboard:
+    enabled: false
+
+service:
+  spec:
+    type: NodePort
+
+ports:
+  web:
+    exposedPort: 80
+    nodePort: 30080
+    # nginx in front: trust its X-Forwarded-* headers (it runs on the same host)
+    forwardedHeaders:
+      trustedIPs: ["10.42.0.0/16", "127.0.0.1/32", "172.16.0.0/12"]
+  websecure:
+    expose:
+      default: false
+
+providers:
+  kubernetesIngress:
+    enabled: true
+  kubernetesCRD:
+    enabled: true
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 192Mi

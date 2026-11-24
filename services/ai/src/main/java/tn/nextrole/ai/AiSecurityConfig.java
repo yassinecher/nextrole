@@ -1,0 +1,36 @@
+package tn.nextrole.ai;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.web.SecurityFilterChain;
+import tn.nextrole.ai.model.SecretBox;
+import tn.nextrole.platform.security.PlatformSecurity;
+import tn.nextrole.platform.web.InternalKey;
+
+@Configuration
+class AiSecurityConfig {
+
+    @Bean
+    SecurityFilterChain security(HttpSecurity http) throws Exception {
+        PlatformSecurity.apply(http).authorizeHttpRequests(a -> a
+                .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
+                // A user's internal token (aud ai) or the internal key: checked in InternalChatController
+                .requestMatchers(HttpMethod.POST, "/internal/chat").permitAll()
+                .requestMatchers("/api/ai/admin/**").hasRole("ADMIN")
+                .anyRequest().denyAll());
+        return http.build();
+    }
+
+    @Bean
+    InternalKey internalKey(@Value("${nextrole.internal-api-key:}") String key) {
+        return new InternalKey(key);
+    }
+
+    @Bean
+    SecretBox secretBox(AiProperties properties) {
+        return new SecretBox(properties.keyEncryptionKey());
+    }
+}

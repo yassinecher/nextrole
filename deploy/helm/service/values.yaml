@@ -1,0 +1,31 @@
+# Defaults for every service; deploy/helm/values/<service>.yaml and values/<env>/<service>.yaml override them.
+image:
+  repository: ""
+  tag: dev
+  # On this PC Jib builds the images straight into Docker Desktop's engine: never pull.
+  pullPolicy: Never
+
+replicas: 1
+
+# Plain settings (no secrets): environment variables of the container.
+env: {}
+# The Secret made from .env by scripts/k8s-secrets.mjs.
+envFromSecret: ""
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    memory: 512Mi
+
+ingress:
+  enabled: false
+  className: traefik
+  host: ""
+  paths: []
+
+# Health checks: Spring Boot's by default; the web server answers /healthz
+probes:
+  liveness: /actuator/health/liveness
+  readiness: /actuator/health/readiness

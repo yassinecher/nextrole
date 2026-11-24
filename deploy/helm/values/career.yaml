@@ -1,0 +1,12 @@
+# career in every environment. Secrets: career-env (DB passwords, RabbitMQ, internal key).
+image:
+  repository: nextrole.local/career
+envFromSecret: career-env
+env:
+  DB_URL: jdbc:postgresql://pg-rw.data.svc.cluster.local:5432/career?sslmode=require
+  DB_USER: career_app
+  DB_OWNER_USER: career_owner
+  RABBITMQ_HOST: rabbitmq.data.svc.cluster.local
+  JWKS_URI: http://account.nextrole.svc.cluster.local:8080/internal/jwks
+  AI_URL: http://ai.nextrole.svc.cluster.local:8080
+  ACCOUNT_URL: http://account.nextrole.svc.cluster.local:8080

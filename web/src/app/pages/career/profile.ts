@@ -1,0 +1,598 @@
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink, RouterLinkActive } from '@angular/router';
+import { Api, messageOf } from '../../core/api';
+import { Auth } from '../../core/auth';
+import { initials, plural } from '../../core/format';
+import { Icon } from '../../core/icons';
+import { Ask, Confirm, Modal } from '../../core/modal';
+import { Toaster } from '../../core/toast';
+import {
+  CONTRACTS, Contract, Entry, EntryKind, InterviewView, KINDS, LEVELS, Link, ProfileDoc, ProfileView, Skill, WORK_MODES, WorkMode,
+  clone, label,
+} from './model';
+
+/** The tabs of « Profil et CV » (S26, S05, S27, S50). */
+@Component({
+  selector: 'nr-profile-tabs',
+  imports: [RouterLink, RouterLinkActive],
+  template: `
+    <nav class="tabs" aria-label="Profil et CV">
+      <a class="tab" routerLink="/app/profil" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page">Profil</a>
+      <a class="tab" routerLink="/app/profil/cv" routerLinkActive="is-active" ariaCurrentWhenActive="page">Mon CV</a>
+      <span class="tab" aria-disabled="true" title="Avec les offres, bientôt" style="opacity: .6; cursor: default">CV par offre <span class="n">bientôt</span></span>
+      <a class="tab" routerLink="/app/profil/competences" routerLinkActive="is-active" ariaCurrentWhenActive="page">Compétences</a>
+      <a class="tab" routerLink="/app/profil/liens" routerLinkActive="is-active" ariaCurrentWhenActive="page">Liens et portfolio</a>
+    </nav>
+  `,
+})
+export class ProfileTabs {}
+
+/** Loads and saves the whole profile document; the pages below edit a copy. */
+abstract class ProfileBase {
+  protected readonly api = inject(Api);
+  protected readonly auth = inject(Auth);
+  protected readonly toaster = inject(Toaster);
+  protected readonly profile = signal<ProfileView | null>(null);
+  protected readonly error = signal('');
+  protected readonly busy = signal(false);
+  protected readonly name = computed(() => this.auth.user()?.displayName ?? '');
+
+  constructor() {
+    void this.api.get<ProfileView>('/api/career/profile')
+      .then((p) => {
+        this.profile.set(p);
+        this.loaded(p);
+      })
+      .catch((e) => this.error.set(messageOf(e)));
+  }
+
+  /** Called once the profile is there. */
+  protected loaded(_p: ProfileView): void {}
+
+  protected doc(): ProfileDoc {
+    return clone(this.profile()!.doc);
+  }
+
+  /** Saves the document; false when the server refused it (the message is shown). */
+  protected async save(doc: ProfileDoc, ok = 'Enregistré'): Promise<boolean> {
+    this.busy.set(true);
+    try {
+      this.profile.set(await this.api.put<ProfileView>('/api/career/profile', doc));
+      if (ok) this.toaster.ok(ok);
+      return true;
+    } catch (e) {
+      this.toaster.error(messageOf(e));
+      return false;
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}
+
+interface WantsDraft {
+  target: string; alsoOpen: string; city: string; available: string; priorities: string; keywords: string;
+  workModes: WorkMode[]; contracts: Contract[];
+}
+interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: boolean }
+
+/** S26: the profile: what the candidate looks for, the path, their own words, what is left to fill. */
+@Component({
+  selector: 'nr-profile-page',
+  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, ProfileTabs],
+  styleUrl: '../../../design/boards/S26-profile.css',
+  template: `
+    <main class="main">
+      <nr-profile-tabs />
+      @if (error()) {
+        <div class="callout danger" role="alert">{{ error() }}</div>
+      } @else if (!profile()) {
+        <div class="loading"><span class="spin"></span>Chargement…</div>
+      } @else {
+        @let pv = profile()!;
+        @let d = pv.doc;
+        <section class="card" style="flex-direction: row; flex-wrap: wrap; align-items: center; gap: 18px">
+          <span class="av av-l">{{ initials(name()) }}</span>
+          <div class="grow" style="display: flex; flex-direction: column; gap: 8px; min-width: 240px">
+            <h1 class="d28">{{ name() }}</h1>
+            <p class="b14 c-sec">{{ headline() || 'Poste visé : à remplir' }}</p>
+            <div class="row wrap" style="gap: 6px">
+              @if (d.city) { <span class="pill"><svg nrIcon="pin" class="ic-12"></svg>{{ d.city }}</span> }
+              @if (d.available) { <span class="pill"><svg nrIcon="calendar" class="ic-12"></svg>{{ d.available }}</span> }
+              @if (d.contracts.length) { <span class="pill"><svg nrIcon="briefcase" class="ic-12"></svg>{{ contracts(d) }}</span> }
+              @if (d.languages.length) { <span class="pill"><svg nrIcon="globe" class="ic-12"></svg>{{ languages(d) }}</span> }
+            </div>
+          </div>
+          <div class="row" style="gap: 14px">
+            <div class="ring" role="img" [attr.aria-label]="'Profil rempli à ' + pv.completion + ' %'" [style.--p]="pv.completion"><b>{{ pv.completion }}&nbsp;%</b></div>
+            <div style="display: flex; flex-direction: column; gap: 6px">
+              <a class="btn btn-secondary btn-sm" [routerLink]="interviewActive() ? '/app/entretien-de-depart' : '/app/premiers-pas'"><svg nrIcon="message"></svg>{{ interviewActive() ? 'Reprendre l’entretien' : 'Entretien de départ' }}</a>
+              <button class="btn btn-primary btn-sm" type="button" (click)="editWants()"><svg nrIcon="edit"></svg>Modifier</button>
+            </div>
+          </div>
+        </section>
+        <div class="cols">
+          <div class="mc">
+            <section class="card" aria-labelledby="h-want">
+              <div class="card-h"><h2 class="h16" id="h-want">Ce que vous cherchez</h2>
+                @if (!wants()) { <button class="btn btn-ghost btn-sm" type="button" (click)="editWants()">Modifier</button> }</div>
+              @if (wants(); as w) {
+                <div class="grid2" style="gap: 12px">
+                  <label class="field"><span class="lbl">Poste visé</span><span class="input"><input [(ngModel)]="w.target" maxlength="120" placeholder="Développeur Java"></span></label>
+                  <label class="field"><span class="lbl">Aussi ouvert à</span><span class="input"><input [(ngModel)]="w.alsoOpen" maxlength="160"></span></label>
+                  <label class="field"><span class="lbl">Ville</span><span class="input"><input [(ngModel)]="w.city" maxlength="80" placeholder="Tunis"></span></label>
+                  <label class="field"><span class="lbl">Disponible</span><span class="input"><input [(ngModel)]="w.available" maxlength="80" placeholder="Dès maintenant"></span></label>
+                </div>
+                <label class="field"><span class="lbl">Métiers et mots-clés (séparés par des virgules)</span><span class="input"><input [(ngModel)]="w.keywords"></span></label>
+                <div class="grid2" style="gap: 12px">
+                  <fieldset class="field" style="border: 0; padding: 0; margin: 0"><legend class="lbl">Rythme</legend>
+                    <div class="row wrap">@for (m of workModes; track m.v) {
+                      <label class="row" style="gap: 6px"><input type="checkbox" [checked]="w.workModes.includes(m.v)" (change)="toggle(w.workModes, m.v)">{{ m.label }}</label> }</div></fieldset>
+                  <fieldset class="field" style="border: 0; padding: 0; margin: 0"><legend class="lbl">Contrat</legend>
+                    <div class="row wrap">@for (c of contractList; track c.v) {
+                      <label class="row" style="gap: 6px"><input type="checkbox" [checked]="w.contracts.includes(c.v)" (change)="toggle(w.contracts, c.v)">{{ c.label }}</label> }</div></fieldset>
+                </div>
+                <label class="field"><span class="lbl">Ce qui compte pour vous</span><span class="input area"><textarea rows="2" [(ngModel)]="w.priorities" maxlength="300"></textarea></span></label>
+                <div class="row"><button class="btn btn-primary btn-sm" type="button" [disabled]="busy()" (click)="saveWants(w)">Enregistrer</button>
+                  <button class="btn btn-ghost btn-sm" type="button" (click)="wants.set(null)">Annuler</button></div>
+              } @else {
+                <div class="grid2">
+                  <div class="kv"><span class="k">Métiers et mots-clés</span>
+                    <div class="row wrap">@for (k of keywords(d); track k) { <span class="chip static">{{ k }}</span> } @empty { <span class="b13 c-sec">—</span> }</div></div>
+                  <div class="kv"><span class="k">Où</span><span class="b13">{{ d.city || '—' }}</span></div>
+                  <div class="kv"><span class="k">Rythme</span><span class="b13">{{ modes(d) || '—' }}</span></div>
+                  <div class="kv"><span class="k">Contrat</span><span class="b13">{{ contracts(d) || '—' }}</span></div>
+                  <div class="kv"><span class="k">Aussi ouvert à</span><span class="b13">{{ d.alsoOpen || '—' }}</span></div>
+                  <div class="kv"><span class="k">Ce qui compte pour vous</span><span class="b13">{{ d.priorities || '—' }}</span></div>
+                </div>
+                <p class="c11 c-sec">Ces réglages guideront la recherche et le classement des offres.</p>
+              }
+            </section>
+            <section class="card" aria-labelledby="h-path">
+              <div class="card-h"><h2 class="h16" id="h-path">Parcours</h2>
+                <button class="btn btn-secondary btn-sm" type="button" (click)="newEntry()"><svg nrIcon="plus"></svg>Ajouter</button></div>
+              @if (d.entries.length) {
+                <ol class="tln">
+                  @for (e of d.entries; track e.id) {
+                    <li><span class="when">{{ e.dates || kind(e.kind) }}</span><span class="pt" aria-hidden="true"></span>
+                      <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+                        <div class="row between" style="align-items: flex-start"><b class="t13">{{ e.title }}{{ e.org ? ' · ' + e.org : '' }}{{ e.place ? ', ' + e.place : '' }}</b>
+                          <span class="row" style="gap: 2px; flex: none">
+                            <button class="ib ib-ghost ib-sm" type="button" [attr.aria-label]="'Modifier ' + e.title" (click)="editEntry(e)"><svg nrIcon="edit"></svg></button>
+                            <button class="ib ib-ghost ib-sm" type="button" [attr.aria-label]="'Supprimer ' + e.title" (click)="removeEntry(e)"><svg nrIcon="trash"></svg></button>
+                          </span></div>
+                        @if (e.text) { <span class="p12 c-sec">{{ e.text }}</span> }
+                        @if (e.bullets.length) { <ul class="p12 c-sec" style="margin: 0; padding-left: 18px">@for (b of e.bullets; track $index) { <li>{{ b }}</li> }</ul> }
+                        @if (e.tools.length) { <div class="row wrap">@for (t of e.tools; track t) { <span class="chip static">{{ t }}</span> }</div> }
+                      </div></li>
+                  }
+                </ol>
+              } @else {
+                <p class="b13 c-sec">Pas encore d’expérience, de projet ou de formation. L’entretien de départ les remplit avec vous, ou ajoutez-les ici.</p>
+              }
+            </section>
+            @if (d.quotes.length) {
+              <section class="card" aria-labelledby="h-words">
+                <div class="card-h"><h2 class="h16" id="h-words">Ce que vous dites de vous</h2><span class="c11 c-sec">Repris tels quels, pour vos lettres et vos entretiens</span></div>
+                <div class="grid2">
+                  @for (q of d.quotes; track $index) {
+                    <div class="qt"><p class="p13">« {{ q.text }} »</p>
+                      <span class="row between"><span class="c11 c-sec">{{ q.source === 'interview' ? 'Entretien de départ' : q.source }}</span>
+                        <button class="ib ib-ghost ib-sm" type="button" aria-label="Retirer cette phrase" (click)="removeQuote($index)"><svg nrIcon="x"></svg></button></span></div>
+                  }
+                </div>
+              </section>
+            }
+          </div>
+          <aside class="sc">
+            <section class="card" aria-labelledby="h-todo">
+              <div class="card-h"><h2 class="h16" id="h-todo">À compléter</h2><span class="badge" [class.bd-w]="todo().length" [class.bd-s]="!todo().length">{{ todo().length }}</span></div>
+              @for (t of todo(); track t.title; let n = $index) {
+                <div class="lrow tight"><span class="lg lg-w lg-s">{{ n + 1 }}</span><div class="grow"><b class="t13">{{ t.title }}</b><p class="p12 c-sec">{{ t.text }}</p>
+                  @if (t.check) { <button class="c11s" type="button" style="background: none; border: 0; padding: 0; cursor: pointer; color: #2f7053" (click)="removeCheck(t.check)">C’est juste</button> }</div></div>
+              } @empty { <p class="b13 c-sec">Rien à compléter. Bravo.</p> }
+            </section>
+            <section class="card" aria-labelledby="h-sk">
+              <div class="card-h"><h2 class="h16" id="h-sk">Compétences</h2><span class="c11m c-sec">{{ d.skills.length }}</span></div>
+              <div class="row wrap">@for (s of d.skills; track s.name) { <span class="chip static">{{ s.name }}</span> } @empty { <span class="b13 c-sec">Aucune pour l’instant.</span> }</div>
+              <a class="btn btn-secondary btn-sm" routerLink="/app/profil/competences">Voir le détail</a>
+            </section>
+            <section class="card" aria-labelledby="h-lnk">
+              <div class="card-h"><h2 class="h16" id="h-lnk">Liens et portfolio</h2><span class="c11m c-sec">{{ d.links.length }}</span></div>
+              @for (l of d.links; track l.id) {
+                <div class="lrow tight"><svg nrIcon="link"></svg><span class="b13 grow" style="overflow-wrap: anywhere">{{ l.label || l.url }}</span>
+                  @if (l.onCv) { <span class="badge bd-s">Sur le CV</span> } @else { <span class="c11 c-sec">Pas sur le CV</span> }</div>
+              } @empty { <p class="b13 c-sec">GitHub, LinkedIn, un site : ajoutez-les.</p> }
+              <a class="btn btn-secondary btn-sm" routerLink="/app/profil/liens">Gérer vos liens</a>
+            </section>
+            <section class="card" aria-labelledby="h-use">
+              <h2 class="h16" id="h-use">Où sert votre profil</h2>
+              <div class="lrow tight"><svg nrIcon="file-text"></svg><span class="b13 grow">Écrire votre CV, en français et en anglais</span></div>
+              <div class="lrow tight"><svg nrIcon="search"></svg><span class="b13 grow">Classer les offres (bientôt)</span></div>
+              <div class="lrow tight"><svg nrIcon="letter"></svg><span class="b13 grow">Écrire vos lettres (bientôt)</span></div>
+              <div class="lrow tight"><svg nrIcon="mic"></svg><span class="b13 grow">Préparer vos entraînements</span></div>
+            </section>
+            <section class="card" aria-labelledby="h-share">
+              <h2 class="h16" id="h-share">Qui le voit</h2>
+              <p class="p12 c-sec">Personne d’autre que vous. Un coach voit votre CV seulement si vous le partagez avec lui. Vos coordonnées ne sont jamais envoyées à l’IA.</p>
+            </section>
+          </aside>
+        </div>
+      }
+    </main>
+
+    @if (entryDraft(); as x) {
+      <nr-modal [title]="x.isNew ? 'Ajouter au parcours' : 'Modifier'" [width]="620" (closed)="entryDraft.set(null)">
+        <div style="display: flex; flex-direction: column; gap: 12px">
+          <div class="grid2" style="gap: 10px">
+            <label class="field"><span class="lbl">Type</span><span class="sel"><select [(ngModel)]="x.entry.kind">
+              @for (k of kinds; track k.v) { <option [value]="k.v">{{ k.label }}</option> }</select><svg nrIcon="chevron-down"></svg></span></label>
+            <label class="field"><span class="lbl">Dates</span><span class="input"><input [(ngModel)]="x.entry.dates" maxlength="60" placeholder="2024 – 2025"></span></label>
+          </div>
+          <label class="field"><span class="lbl">{{ x.entry.kind === 'education' ? 'Diplôme' : x.entry.kind === 'project' ? 'Nom du projet' : 'Poste' }}</span>
+            <span class="input"><input [(ngModel)]="x.entry.title" maxlength="160"></span></label>
+          <div class="grid2" style="gap: 10px">
+            <label class="field"><span class="lbl">{{ x.entry.kind === 'education' ? 'École' : x.entry.kind === 'project' ? 'Cadre (école, entreprise, perso)' : 'Entreprise' }}</span>
+              <span class="input"><input [(ngModel)]="x.entry.org" maxlength="120"></span></label>
+            <label class="field"><span class="lbl">Ville</span><span class="input"><input [(ngModel)]="x.entry.place" maxlength="80"></span></label>
+          </div>
+          <label class="field"><span class="lbl">En une phrase</span><span class="input"><input [(ngModel)]="x.entry.text" maxlength="600"></span></label>
+          @if (x.entry.kind !== 'education') {
+            <label class="field"><span class="lbl">Ce que vous avez fait (une ligne par point)</span><span class="input area"><textarea rows="4" [(ngModel)]="x.bullets"></textarea></span></label>
+            <label class="field"><span class="lbl">Outils (séparés par des virgules)</span><span class="input"><input [(ngModel)]="x.tools"></span></label>
+          }
+        </div>
+        <div class="row" style="justify-content: flex-end">
+          <button class="btn btn-ghost" type="button" (click)="entryDraft.set(null)">Annuler</button>
+          <button class="btn btn-primary" type="button" [disabled]="busy() || !x.entry.title.trim()" (click)="saveEntry(x)">Enregistrer</button>
+        </div>
+      </nr-modal>
+    }
+    <nr-confirm [(ask)]="ask" />
+  `,
+})
+export class ProfilePage extends ProfileBase {
+  protected readonly wants = signal<WantsDraft | null>(null);
+  protected readonly entryDraft = signal<EntryDraft | null>(null);
+  protected readonly ask = signal<Ask | null>(null);
+  protected readonly interviewActive = signal(false);
+  protected readonly initials = initials;
+  protected readonly workModes = WORK_MODES;
+  protected readonly contractList = CONTRACTS;
+  protected readonly kinds = KINDS;
+
+  protected readonly headline = computed(() => {
+    const d = this.profile()?.doc;
+    if (!d) return '';
+    const school = d.entries.find((e) => e.kind === 'education');
+    return [d.target, school ? [school.title, school.dates].filter(Boolean).join(', ') : ''].filter(Boolean).join(' · ');
+  });
+  protected readonly todo = computed(() => {
+    const d = this.profile()?.doc;
+    if (!d) return [];
+    const out: { title: string; text: string; check?: string }[] = d.checks.map((c) => ({ title: 'À vérifier', text: c.text, check: c.id }));
+    if (!d.target) out.push({ title: 'Le poste visé', text: 'Le métier que vous cherchez, avec vos mots.' });
+    if (!d.entries.some((e) => e.kind === 'education')) out.push({ title: 'Votre formation', text: 'Le diplôme, l’école, les années.' });
+    if (!d.entries.some((e) => e.kind !== 'education')) out.push({ title: 'Une expérience ou un projet', text: 'Un stage, un emploi, un projet de fin d’études.' });
+    if (d.skills.length < 3) out.push({ title: 'Vos compétences', text: 'Au moins trois, chacune avec un exemple.' });
+    if (!d.languages.length) out.push({ title: 'Vos langues', text: 'Arabe, français, anglais… avec votre niveau.' });
+    if (!d.links.length) out.push({ title: 'Un lien', text: 'GitHub, LinkedIn ou un portfolio.' });
+    return out;
+  });
+
+  constructor() {
+    super();
+    void this.api.get<InterviewView>('/api/career/interview').then((i) => this.interviewActive.set(i.status === 'active')).catch(() => undefined);
+  }
+
+  protected editWants(): void {
+    const d = this.profile()?.doc;
+    if (!d) return;
+    this.wants.set({
+      target: d.target, alsoOpen: d.alsoOpen, city: d.city, available: d.available, priorities: d.priorities,
+      keywords: d.keywords.join(', '), workModes: [...d.workModes], contracts: [...d.contracts],
+    });
+  }
+
+  protected async saveWants(w: WantsDraft): Promise<void> {
+    const doc = this.doc();
+    Object.assign(doc, { ...w, keywords: w.keywords.split(',').map((k) => k.trim()).filter(Boolean) });
+    if (await this.save(doc)) this.wants.set(null);
+  }
+
+  protected toggle<T>(list: T[], v: T): void {
+    const i = list.indexOf(v);
+    if (i >= 0) list.splice(i, 1);
+    else list.push(v);
+  }
+
+  protected newEntry(): void {
+    this.entryDraft.set({
+      entry: { id: crypto.randomUUID(), kind: 'job', title: '', org: '', place: '', dates: '', text: '', bullets: [], tools: [], source: 'profile' },
+      bullets: '', tools: '', isNew: true,
+    });
+  }
+
+  protected editEntry(e: Entry): void {
+    this.entryDraft.set({ entry: { ...e }, bullets: e.bullets.join('\n'), tools: e.tools.join(', '), isNew: false });
+  }
+
+  protected async saveEntry(x: EntryDraft): Promise<void> {
+    const doc = this.doc();
+    const entry: Entry = {
+      ...x.entry,
+      bullets: x.entry.kind === 'education' ? [] : x.bullets.split('\n').map((b) => b.trim()).filter(Boolean),
+      tools: x.entry.kind === 'education' ? [] : x.tools.split(',').map((t) => t.trim()).filter(Boolean),
+    };
+    doc.entries = x.isNew ? [...doc.entries, entry] : doc.entries.map((e) => (e.id === entry.id ? entry : e));
+    if (await this.save(doc)) this.entryDraft.set(null);
+  }
+
+  protected removeEntry(e: Entry): void {
+    this.ask.set({
+      title: 'Supprimer du parcours ?', text: `« ${e.title} » sera retiré de votre profil. Votre CV ne change pas.`, confirm: 'Supprimer', danger: true,
+      run: async () => {
+        const doc = this.doc();
+        doc.entries = doc.entries.filter((x) => x.id !== e.id);
+        await this.save(doc, 'Supprimé');
+      },
+    });
+  }
+
+  protected async removeQuote(i: number): Promise<void> {
+    const doc = this.doc();
+    doc.quotes.splice(i, 1);
+    await this.save(doc, '');
+  }
+
+  protected async removeCheck(id: string): Promise<void> {
+    const doc = this.doc();
+    doc.checks = doc.checks.filter((c) => c.id !== id);
+    await this.save(doc, '');
+  }
+
+  protected kind(k: EntryKind): string {
+    return label(KINDS, k);
+  }
+
+  protected contracts(d: ProfileDoc): string {
+    return d.contracts.map((c) => label(CONTRACTS, c)).join(' ou ');
+  }
+
+  protected modes(d: ProfileDoc): string {
+    return d.workModes.map((m) => label(WORK_MODES, m)).join(', ');
+  }
+
+  protected languages(d: ProfileDoc): string {
+    return d.languages.map((l) => l.name).join(', ');
+  }
+
+  protected keywords(d: ProfileDoc): string[] {
+    return d.keywords.length ? d.keywords : d.target ? [d.target] : [];
+  }
+}
+
+/** S27: skills, each with where it was used, and which ones go on the CV; languages. */
+@Component({
+  selector: 'nr-skills-page',
+  imports: [FormsModule, Icon, ProfileTabs],
+  styleUrl: '../../../design/boards/S27-skills.css',
+  template: `
+    <main class="main">
+      <nr-profile-tabs />
+      @if (error()) {
+        <div class="callout danger" role="alert">{{ error() }}</div>
+      } @else if (!profile()) {
+        <div class="loading"><span class="spin"></span>Chargement…</div>
+      } @else {
+        <div class="ph"><div class="hd"><h1 class="d28">Compétences</h1>
+          <p class="b13 c-sec">Chaque compétence avec un exemple : là où vous l’avez utilisée. Les recruteurs croient les exemples, pas les listes.</p></div></div>
+        <div class="cols">
+          <div class="mc">
+            <section class="card" aria-labelledby="h-skills">
+              <div class="card-h"><h2 class="h16" id="h-skills">Vos compétences</h2><span class="c11m c-sec">{{ plural(skills().length, 'compétence', 'compétences') }}</span></div>
+              @if (skills().length) {
+                <div class="tbl-box"><table class="tbl">
+                  <thead><tr><th scope="col">Compétence</th><th scope="col">Groupe</th><th scope="col">Exemple</th><th scope="col">Sur le CV</th><th scope="col" aria-label="Retirer"></th></tr></thead>
+                  <tbody>
+                    @for (s of skills(); track $index) {
+                      <tr>
+                        <td><span class="input"><input [(ngModel)]="s.name" maxlength="40" aria-label="Compétence"></span></td>
+                        <td><span class="input"><input [(ngModel)]="s.group" maxlength="40" aria-label="Groupe" placeholder="Langages, Outils…"></span></td>
+                        <td><span class="input"><input [(ngModel)]="s.evidence" maxlength="160" aria-label="Exemple" placeholder="Stage chez…"></span></td>
+                        <td><input class="switch" type="checkbox" [(ngModel)]="s.onCv" [attr.aria-label]="'Mettre ' + s.name + ' sur le CV'"></td>
+                        <td><button class="ib ib-ghost ib-sm" type="button" [attr.aria-label]="'Retirer ' + s.name" (click)="removeSkill($index)"><svg nrIcon="trash"></svg></button></td>
+                      </tr>
+                    }
+                  </tbody>
+                </table></div>
+              } @else {
+                <p class="b13 c-sec">Aucune compétence pour l’instant.</p>
+              }
+              <div class="row wrap"><span class="input" style="flex: 1 1 220px"><input [(ngModel)]="newSkill" maxlength="40" placeholder="Ajouter une compétence" (keydown.enter)="addSkill()"></span>
+                <button class="btn btn-secondary btn-sm" type="button" [disabled]="!newSkill.trim()" (click)="addSkill()"><svg nrIcon="plus"></svg>Ajouter</button></div>
+            </section>
+            <section class="card" aria-labelledby="h-lang">
+              <div class="card-h"><h2 class="h16" id="h-lang">Langues</h2></div>
+              @for (l of langs(); track $index) {
+                <div class="row wrap" style="gap: 10px">
+                  <span class="input" style="flex: 1 1 180px"><input [(ngModel)]="l.name" maxlength="40" aria-label="Langue"></span>
+                  <span class="sel" style="flex: 1 1 180px"><select [(ngModel)]="l.level" aria-label="Niveau"><option value="">Niveau</option>
+                    @for (v of levels; track v.v) { <option [value]="v.v">{{ v.label }}</option> }</select><svg nrIcon="chevron-down"></svg></span>
+                  <button class="ib ib-ghost ib-sm" type="button" [attr.aria-label]="'Retirer ' + l.name" (click)="removeLang($index)"><svg nrIcon="trash"></svg></button>
+                </div>
+              }
+              <div class="row"><button class="btn btn-secondary btn-sm" type="button" (click)="addLang()"><svg nrIcon="plus"></svg>Ajouter une langue</button></div>
+            </section>
+            <div class="savebar"><button class="btn btn-primary" type="button" [disabled]="busy()" (click)="saveAll()">Enregistrer</button>
+              <button class="btn btn-ghost" type="button" (click)="reset()">Annuler les modifications</button></div>
+          </div>
+          <aside class="sc">
+            <section class="card" aria-labelledby="h-gap">
+              <h2 class="h16" id="h-gap">Les écarts avec vos offres</h2>
+              <p class="p12 c-sec">Bientôt : avec vos offres, vous verrez les compétences demandées qui manquent à votre profil, et comment vous mettre à niveau.</p>
+            </section>
+            <section class="card" aria-labelledby="h-tip">
+              <h2 class="h16" id="h-tip">Un bon exemple</h2>
+              <div class="stp"><span class="n">1</span><p class="p12">Où : « Stage chez Vermeg, 2025 ».</p></div>
+              <div class="stp"><span class="n">2</span><p class="p12">Quoi : « API de paiement en Spring Boot ».</p></div>
+              <div class="stp"><span class="n">3</span><p class="p12">Pas d’exemple ? Gardez-la hors du CV : on vous la demandera en entretien.</p></div>
+            </section>
+          </aside>
+        </div>
+      }
+    </main>
+  `,
+})
+export class SkillsPage extends ProfileBase {
+  protected readonly skills = signal<Skill[]>([]);
+  protected readonly langs = signal<{ name: string; level: ProfileDoc['languages'][number]['level'] }[]>([]);
+  protected readonly levels = LEVELS;
+  protected readonly plural = plural;
+  protected newSkill = '';
+
+  protected override loaded(p: ProfileView): void {
+    this.fill(p);
+  }
+
+  private fill(p: ProfileView): void {
+    this.skills.set(clone(p.doc.skills));
+    this.langs.set(clone(p.doc.languages));
+  }
+
+  protected reset(): void {
+    const p = this.profile();
+    if (p) this.fill(p);
+  }
+
+  protected addSkill(): void {
+    const name = this.newSkill.trim();
+    if (!name) return;
+    if (!this.skills().some((s) => s.name.toLowerCase() === name.toLowerCase())) {
+      this.skills.update((l) => [...l, { name, group: '', evidence: '', onCv: true, source: 'profile' }]);
+    }
+    this.newSkill = '';
+  }
+
+  protected removeSkill(i: number): void {
+    this.skills.update((l) => l.filter((_, n) => n !== i));
+  }
+
+  protected addLang(): void {
+    this.langs.update((l) => [...l, { name: '', level: '' }]);
+  }
+
+  protected removeLang(i: number): void {
+    this.langs.update((l) => l.filter((_, n) => n !== i));
+  }
+
+  protected async saveAll(): Promise<void> {
+    const doc = this.doc();
+    doc.skills = this.skills().filter((s) => s.name.trim());
+    doc.languages = this.langs().filter((l) => l.name.trim());
+    if (await this.save(doc)) this.fill(this.profile()!);
+  }
+}
+
+/** S50: links (GitHub, LinkedIn, a site), which ones print on the CV, and the projects of the path. */
+@Component({
+  selector: 'nr-links-page',
+  imports: [FormsModule, RouterLink, Icon, ProfileTabs],
+  styleUrl: '../../../design/boards/S50-portfolio.css',
+  template: `
+    <main class="main">
+      <nr-profile-tabs />
+      @if (error()) {
+        <div class="callout danger" role="alert">{{ error() }}</div>
+      } @else if (!profile()) {
+        <div class="loading"><span class="spin"></span>Chargement…</div>
+      } @else {
+        <div class="ph"><div class="hd"><h1 class="d28">Liens et portfolio</h1>
+          <p class="b13 c-sec">Les liens qui montrent votre travail. Choisissez ceux qui vont sur le CV.</p></div></div>
+        <div class="cols">
+          <div class="mc">
+            <section class="card" aria-labelledby="h-links">
+              <div class="card-h"><h2 class="h16" id="h-links">Vos liens</h2><span class="c11m c-sec">{{ links().length }} sur 10</span></div>
+              @for (l of links(); track l.id) {
+                <div class="lk">
+                  <span class="i" [class.off]="!l.onCv"><svg nrIcon="link"></svg></span>
+                  <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><b class="t13">{{ l.label || 'Lien' }}</b>
+                    <a class="c11" [href]="l.url" target="_blank" rel="noopener noreferrer" style="overflow-wrap: anywhere">{{ l.url }}</a></div>
+                  <label class="oncv"><input class="switch" type="checkbox" [checked]="l.onCv" (change)="toggleCv(l)">Sur le CV</label>
+                  <button class="ib ib-ghost ib-sm" type="button" [attr.aria-label]="'Retirer ' + (l.label || l.url)" (click)="remove(l)"><svg nrIcon="trash"></svg></button>
+                </div>
+              } @empty {
+                <p class="b13 c-sec">Pas encore de lien.</p>
+              }
+              @if (links().length < 10) {
+                <div class="grid2" style="gap: 10px; align-items: end">
+                  <label class="field"><span class="lbl">Nom</span><span class="input"><input [(ngModel)]="label" maxlength="40" placeholder="GitHub"></span></label>
+                  <label class="field"><span class="lbl">Adresse</span><span class="input"><input [(ngModel)]="url" maxlength="200" placeholder="https://github.com/…" type="url"></span></label>
+                </div>
+                @if (urlError()) { <p class="callout danger" role="alert">{{ urlError() }}</p> }
+                <div class="row"><button class="btn btn-secondary btn-sm" type="button" [disabled]="busy() || !url.trim()" (click)="add()"><svg nrIcon="plus"></svg>Ajouter le lien</button></div>
+              }
+            </section>
+            <section class="card" aria-labelledby="h-proj">
+              <div class="card-h"><h2 class="h16" id="h-proj">Vos projets</h2><a class="c11s" routerLink="/app/profil">Modifier dans le parcours</a></div>
+              @for (p of projects(); track p.id) {
+                <div class="pj"><span class="th"><svg nrIcon="code" class="ic-18"></svg></span>
+                  <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0"><b class="t13">{{ p.title }}</b>
+                    <span class="c11 c-sec">{{ meta(p) }}</span>
+                    @if (p.text) { <p class="p12 c-sec">{{ p.text }}</p> }
+                    @if (p.tools.length) { <div class="row wrap">@for (t of p.tools; track t) { <span class="chip static">{{ t }}</span> }</div> }</div></div>
+              } @empty {
+                <p class="b13 c-sec">Pas encore de projet. Ajoutez-en un dans votre parcours.</p>
+              }
+            </section>
+          </div>
+          <aside class="sc">
+            <section class="card"><h2 class="h16">Documents</h2>
+              <p class="p12 c-sec">Bientôt : déposer un diplôme, une attestation de stage ou un certificat, pour les retrouver au moment de postuler.</p></section>
+            <div class="callout brand"><svg nrIcon="lock"></svg><span>Les liens ne sont jamais envoyés à l’IA.</span></div>
+          </aside>
+        </div>
+      }
+    </main>
+  `,
+})
+export class LinksPage extends ProfileBase {
+  protected readonly links = computed(() => this.profile()?.doc.links ?? []);
+  protected readonly projects = computed(() => (this.profile()?.doc.entries ?? []).filter((e) => e.kind === 'project'));
+  protected readonly urlError = signal('');
+  protected label = '';
+  protected url = '';
+
+  protected meta(p: Entry): string {
+    return [p.org, p.dates].filter(Boolean).join(' · ');
+  }
+
+  protected async add(): Promise<void> {
+    const url = this.url.trim();
+    if (!/^https?:\/\/\S{3,}$/.test(url)) {
+      this.urlError.set('L’adresse commence par https:// (par exemple https://github.com/votre-nom).');
+      return;
+    }
+    this.urlError.set('');
+    const doc = this.doc();
+    const link: Link = { id: crypto.randomUUID(), label: this.label.trim(), url, onCv: true };
+    doc.links = [...doc.links, link];
+    if (await this.save(doc, 'Lien ajouté')) {
+      this.label = '';
+      this.url = '';
+    }
+  }
+
+  protected async toggleCv(l: Link): Promise<void> {
+    const doc = this.doc();
+    doc.links = doc.links.map((x) => (x.id === l.id ? { ...x, onCv: !x.onCv } : x));
+    await this.save(doc, '');
+  }
+
+  protected async remove(l: Link): Promise<void> {
+    const doc = this.doc();
+    doc.links = doc.links.filter((x) => x.id !== l.id);
+    await this.save(doc, 'Lien retiré');
+  }
+}
+

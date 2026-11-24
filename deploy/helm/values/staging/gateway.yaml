@@ -1,0 +1,11 @@
+# Staging: secure cookies on the public address.
+env:
+  APP_BASE_URL: https://nextrole-tunisie.duckdns.org
+  COOKIE_SECURE: "true"
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k"
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
+  limits:
+    memory: 400Mi

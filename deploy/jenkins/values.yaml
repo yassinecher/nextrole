@@ -1,0 +1,149 @@
+# Jenkins in the local cluster (namespace ci): chart jenkins/jenkins 5.13.3, Jenkins 2.580.2 LTS on JDK 21.
+# Installed by scripts/jenkins-up.ps1, which replaces __REPO_GIT__ and __HOST_M2__ with this PC's paths
+# as Docker Desktop's VM sees them, so no personal path is kept in git.
+# UI: http://jenkins.localhost:3400, user admin, password JENKINS_ADMIN_PASSWORD from .env.
+#
+# Builds run in one container (image nextrole.local/jenkins-agent, deploy/jenkins/agent): Jenkins runs
+# steps in the other containers of a pod with "kubectl exec", which fails in Docker Desktop's cluster.
+controller:
+  image:
+    tag: 2.580.2-jdk21
+    pullPolicy: IfNotPresent
+  admin:
+    createSecret: false
+    existingSecret: jenkins-admin
+  jenkinsUrl: http://jenkins.localhost:3400/
+  # The repository is a folder (mounted read-only at /repo.git): allow checking out from it
+  javaOpts: >-
+    -Xms256m -Xmx768m
+    -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true
+  containerEnv:
+    # The repository comes from Windows and belongs to another user: let git read it anyway
+    # (ConfigMap jenkins-git in build.yaml)
+    - name: GIT_CONFIG_SYSTEM
+      value: /etc/nextrole-git/gitconfig
+  resources:
+    requests:
+      cpu: 100m
+      memory: 768Mi
+    limits:
+      cpu: "2"
+      memory: 1536Mi
+  additionalPlugins:
+    - job-dsl
+    - timestamper
+    - junit
+  sidecars:
+    configAutoReload:
+      # Needs the kiwigrid/k8s-sidecar image; without it, configuration changes apply at restart
+      enabled: false
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hostName: jenkins.localhost
+    path: /
+    pathType: Prefix
+  JCasC:
+    configScripts:
+      nextrole-job: |
+        jobs:
+          - script: |
+              multibranchPipelineJob('nextrole') {
+                description('Tests, images and deployment of nextrole. Branches are scanned every 2 minutes.')
+                branchSources {
+                  branchSource {
+                    source {
+                      git {
+                        id('nextrole')
+                        remote('file:///repo.git')
+                        traits {
+                          gitBranchDiscovery()
+                        }
+                      }
+                    }
+                  }
+                }
+                orphanedItemStrategy {
+                  discardOldItems {
+                    numToKeep(5)
+                  }
+                }
+                triggers {
+                  periodicFolderTrigger {
+                    interval('2m')
+                  }
+                }
+              }
+
+persistence:
+  size: 4Gi
+  volumes:
+    - name: repo
+      hostPath:
+        path: "__REPO_GIT__"
+        type: Directory
+    - name: git-config
+      configMap:
+        name: jenkins-git
+  mounts:
+    - name: repo
+      mountPath: /repo.git
+      readOnly: true
+    - name: git-config
+      mountPath: /etc/nextrole-git
+      readOnly: true
+
+# The build pod (label nextrole-build), one at a time
+serviceAccountAgent:
+  # deploy/jenkins/build.yaml: may run Helm in namespace nextrole
+  name: deployer
+agent:
+  image:
+    repository: nextrole.local/jenkins-agent
+    tag: "1"
+  customJenkinsLabels:
+    - nextrole-build
+  containerCap: 1
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1536Mi
+    limits:
+      cpu: "4"
+      memory: 3Gi
+  envVars:
+    - name: JAVA_OPTS
+      value: -Xmx256m
+    - name: MAVEN_OPTS
+      value: -Xmx768m
+    # This PC's Maven downloads are read first (read-only); new ones stay in the maven-cache volume
+    - name: MAVEN_ARGS
+      value: -B -ntp -Dmaven.repo.local.tail=/host-m2
+    # Containers started by the tests are reached through Docker Desktop's host address
+    - name: TESTCONTAINERS_HOST_OVERRIDE
+      value: host.docker.internal
+  volumes:
+    - type: HostPath
+      hostPath: /var/run/docker.sock
+      mountPath: /var/run/docker.sock
+    - type: HostPath
+      hostPath: "__REPO_GIT__"
+      mountPath: /repo.git
+      readOnly: true
+    - type: HostPath
+      hostPath: "__HOST_M2__"
+      mountPath: /host-m2
+      readOnly: true
+    - type: PVC
+      claimName: maven-cache
+      mountPath: /home/jenkins/.m2
+      readOnly: false
+  yamlTemplate: |-
+    apiVersion: v1
+    kind: Pod
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        # The Docker socket belongs to root:root with mode 660
+        supplementalGroups: [0]

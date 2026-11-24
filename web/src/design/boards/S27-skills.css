@@ -1,0 +1,14 @@
+.bars{display:flex;flex-direction:column;gap:9px}
+.bar{display:grid;grid-template-columns:104px minmax(0,1fr) 44px;gap:12px;align-items:center}
+.bar .nm{font:500 12px/16px var(--font);text-align:right}
+.bar .tr{height:12px;border-radius:999px;background:var(--bg-muted);overflow:hidden}
+.bar .tr span{display:block;height:100%;border-radius:999px;background:#2f7053}
+.bar.gap .tr span{background:#d4a03a}
+.bar.gap .nm{color:#8a5a00}
+.bar .v{font:600 12px/16px var(--font);color:var(--text-secondary)}
+.lg2{display:inline-flex;align-items:center;gap:6px;font:500 11px/14px var(--font);color:var(--text-secondary)}
+.lg2 i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.stp{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--border-default)}
+.stp:last-of-type{border-bottom:0}
+.stp .n{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--bg-brand-soft);color:var(--text-brand);font:600 11px/1 var(--font)}
+.tbl td .ex{color:var(--text-secondary)}

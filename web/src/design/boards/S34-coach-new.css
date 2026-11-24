@@ -1,0 +1,12 @@
+.opt{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:1px solid var(--border-default);border-radius:12px;background:#fff;cursor:pointer}
+.opt.on{border-color:#2f7053;background:#e6f0ea}
+.opt .row input{width:16px;height:16px;margin:0;accent-color:#2f7053}
+.qv{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:1px solid var(--border-default);border-radius:12px}
+.qv .k{display:flex;align-items:center;gap:8px}
+.qv .n{width:22px;height:22px;border-radius:50%;background:#173a2c;color:#d7f968;font:600 11px/22px var(--font);text-align:center;flex:none}
+.cam{position:relative;aspect-ratio:16/10;border-radius:12px;background:#122b26;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.cam svg{width:84px;height:84px;color:#24503d}
+.cam .tg{position:absolute;left:10px;top:10px;padding:3px 8px;border-radius:999px;background:rgba(0,0,0,.35);color:#e6f0ea;font:500 11px/14px var(--font)}
+.meter{display:flex;align-items:flex-end;gap:4px;height:28px}
+.meter i{flex:1;border-radius:2px;background:var(--border-default)}
+.meter i.on{background:#2f7053}

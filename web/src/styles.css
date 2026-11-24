@@ -1,0 +1,171 @@
+/* The design system (tokens and components from the canvas), then what the app adds on top. */
+@import './design/nextrole.css';
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg-canvas);
+}
+body {
+  font-family: var(--font);
+  color: var(--text-primary);
+}
+a {
+  color: #2f7053;
+}
+a:hover {
+  color: #173a2c;
+}
+button {
+  font-family: inherit;
+}
+/* Instrument Serif is not shipped: the italic serif falls back to Georgia */
+.srf {
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+/* Forms */
+.input:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: var(--ring);
+}
+.input.is-invalid {
+  border-color: #e0a39c;
+}
+.input select,
+.input input[type='number'],
+.input input[type='date'],
+.input input[type='datetime-local'] {
+  flex: 1 1 120px;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: 400 13px/18px var(--font);
+  color: var(--text-primary);
+  padding: 0;
+  height: 38px;
+}
+.input.area textarea.short {
+  min-height: 90px;
+}
+.hint.err {
+  color: var(--text-danger);
+}
+.btn:disabled,
+.ib:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+a:focus-visible,
+button:focus-visible,
+.switch:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+/* States: loading, empty, errors, notices */
+.spin {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--bg-brand-emphasis);
+  animation: nr-spin 0.8s linear infinite;
+  flex: none;
+}
+@keyframes nr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 0;
+  font: 400 13px/18px var(--font);
+  color: var(--text-secondary);
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--text-secondary);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-lg);
+  background: #fff;
+  font: 400 13px/20px var(--font);
+}
+.empty b {
+  color: var(--text-primary);
+  font: 600 14px/20px var(--font);
+}
+.toasts {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 60;
+}
+.scrim.fixed {
+  position: fixed;
+  z-index: 50;
+}
+.pre {
+  white-space: pre-wrap;
+}
+.side {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+@media (max-width: 900px) {
+  .side {
+    position: static;
+    height: auto;
+  }
+}
+
+/* The CV printed from the browser: only the sheet */
+@media print {
+  .side,
+  .topbar,
+  .no-print {
+    display: none !important;
+  }
+  .app {
+    display: block;
+    background: #fff;
+  }
+  .main {
+    padding: 0;
+    max-width: none;
+  }
+}
+
+/* Read by screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* The CV prints alone on A4 (/cv/imprimer); the page margins make room on every page. */
+@page {
+  size: A4;
+  margin: 12mm 0;
+}

@@ -1,0 +1,4 @@
+.wv{display:flex;align-items:center;justify-content:center;gap:3px;height:56px}
+.wv i{display:block;width:4px;border-radius:2px;background:#2f7053;flex:none}
+.wv i.f{background:var(--border-strong)}
+.mic{width:76px;height:76px;border-radius:50%;background:#b3261e;color:#fff;border:0;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 0 0 10px rgba(179,38,30,.12),0 0 0 20px rgba(179,38,30,.06)}

@@ -1,0 +1,4 @@
+tn.nextrole.platform.web.PlatformWebAutoConfiguration
+tn.nextrole.platform.security.PlatformSecurityAutoConfiguration
+tn.nextrole.platform.db.PlatformDbAutoConfiguration
+tn.nextrole.platform.events.PlatformEventsAutoConfiguration

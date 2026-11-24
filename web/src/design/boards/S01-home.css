@@ -1,0 +1,25 @@
+.nxt{background:#173a2c;color:#fff;border-radius:16px;padding:26px 28px;display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:24px}
+.nxt h2{margin:0;font:600 22px/30px var(--font);color:#fff}
+.ck{display:flex;flex-direction:column;gap:10px;margin:0;padding:0;list-style:none}
+.ck li{display:flex;gap:10px;align-items:flex-start;font:400 13px/19px var(--font);color:#e6f0ea}
+.ck svg{flex:none;margin-top:1px}
+.ck .ok{color:#d7f968}.ck .wt{color:#f3c969}.ck .td{color:#9fb8ab}
+.when{border-radius:12px;background:#24503d;padding:18px;display:flex;flex-direction:column;gap:6px;align-self:start}
+.when b.big{font:600 24px/30px var(--font);color:#d7f968}
+.nx{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #e2e8e3;color:#182c25;text-decoration:none}
+.nx:last-child{border-bottom:0}
+.nx .dt{display:flex;flex-direction:column;align-items:center;justify-content:center;width:44px;height:46px;border-radius:8px;background:#f3f5f3;flex:none}
+.nx .dt b{font:600 16px/18px var(--font)}.nx .dt span{font:600 10px/12px var(--font);text-transform:uppercase;letter-spacing:.06em;color:#5f6b65}
+.nx.hl .dt{background:#e6f0ea}.nx.hl .dt b{color:#2f7053}
+.t3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.t3 .card{gap:12px}
+.t3 .act{margin-top:auto;align-self:flex-start}
+.pipe{display:flex;gap:2px;height:8px;border-radius:999px;overflow:hidden}.pipe span{display:block;height:100%}
+.lgd{display:flex;flex-wrap:wrap;gap:6px 14px}.lgd span{display:inline-flex;align-items:center;gap:6px;font:500 11px/14px var(--font);color:#5f6b65}
+.lgd i{display:inline-block;width:8px;height:8px;border-radius:2px;box-shadow:inset 0 0 0 1px rgba(24,44,37,.12)}
+.todo{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:#f3f5f3;color:#182c25;text-decoration:none;font:500 12px/16px var(--font)}
+.todo:hover{background:#e6f0ea;color:#182c25}
+.todo svg{color:#2f7053;flex:none}
+.kv{display:flex;justify-content:space-between;gap:8px;font:400 13px/18px var(--font)}.kv span{color:#5f6b65}
+.bk{border:1px solid #f0dcaa;background:#fdf8ea;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:4px}
+.msg{border-radius:10px;background:#f3f5f3;padding:10px 12px;display:flex;flex-direction:column;gap:2px}

@@ -1,0 +1,127 @@
+# One Postgres 17 cluster for every service: one database and two roles per service.
+#   <service>_owner  owns the database and runs the migrations (Flyway)
+#   <service>_app    what the service connects as: NOBYPASSRLS, so every row-level policy applies
+# Passwords come from Secrets made from .env (scripts/k8s-secrets.mjs). 1 instance on this PC, 3 in production.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+  namespace: data
+  labels:
+    app.kubernetes.io/part-of: nextrole
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.12-minimal-trixie
+  enableSuperuserAccess: false
+
+  storage:
+    size: 2Gi
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+  postgresql:
+    parameters:
+      shared_buffers: 64MB
+      max_connections: "100"
+      log_min_duration_statement: "1000"
+
+  bootstrap:
+    initdb:
+      database: account
+      owner: account_owner
+      secret:
+        name: pg-account-owner
+
+  managed:
+    roles:
+      - name: account_app
+        ensure: present
+        login: true
+        bypassrls: false
+        connectionLimit: 20
+        passwordSecret:
+          name: pg-account-app
+      - name: ai_owner
+        ensure: present
+        login: true
+        connectionLimit: 5
+        passwordSecret:
+          name: pg-ai-owner
+      - name: ai_app
+        ensure: present
+        login: true
+        bypassrls: false
+        connectionLimit: 20
+        passwordSecret:
+          name: pg-ai-app
+      - name: coach_owner
+        ensure: present
+        login: true
+        connectionLimit: 5
+        passwordSecret:
+          name: pg-coach-owner
+      - name: coach_app
+        ensure: present
+        login: true
+        bypassrls: false
+        connectionLimit: 20
+        passwordSecret:
+          name: pg-coach-app
+      - name: career_owner
+        ensure: present
+        login: true
+        connectionLimit: 5
+        passwordSecret:
+          name: pg-career-owner
+      - name: career_app
+        ensure: present
+        login: true
+        bypassrls: false
+        connectionLimit: 20
+        passwordSecret:
+          name: pg-career-app
+---
+# The databases of ai, coach and career (account's comes from initdb above)
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: ai
+  namespace: data
+  labels:
+    app.kubernetes.io/part-of: nextrole
+spec:
+  name: ai
+  owner: ai_owner
+  cluster:
+    name: pg
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: coach
+  namespace: data
+  labels:
+    app.kubernetes.io/part-of: nextrole
+spec:
+  name: coach
+  owner: coach_owner
+  cluster:
+    name: pg
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: career
+  namespace: data
+  labels:
+    app.kubernetes.io/part-of: nextrole
+spec:
+  name: career
+  owner: career_owner
+  cluster:
+    name: pg

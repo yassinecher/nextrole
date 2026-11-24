@@ -1,0 +1,90 @@
+# account. Every value comes from the environment: in the cluster from the Secret made from .env
+# (scripts/k8s-secrets.mjs), in tests from Testcontainers.
+spring:
+  application:
+    name: account
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/account}
+    # The application role: NOBYPASSRLS, so every row-level security policy applies to it.
+    username: ${DB_USER:account_app}
+    password: ${DB_PASSWORD:}
+    hikari:
+      pool-name: account
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      connection-timeout: 10000
+  flyway:
+    # Migrations run as the database owner; the application never can change the schema.
+    user: ${DB_OWNER_USER:account_owner}
+    password: ${DB_OWNER_PASSWORD:}
+    locations: classpath:db/migration,classpath:db/platform
+    placeholders:
+      app_role: ${spring.datasource.username}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    publisher-confirm-type: simple
+    listener:
+      simple:
+        default-requeue-rejected: false
+  threads:
+    virtual:
+      enabled: true
+  mvc:
+    problemdetails:
+      enabled: false
+
+server:
+  port: ${PORT:8080}
+  # Behind the gateway: the client address comes from X-Forwarded-For (private networks only).
+  forward-headers-strategy: native
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+    whitelabel:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    # The outbox keeps the events while RabbitMQ is down: it must not make the service unready.
+    rabbit:
+      enabled: false
+
+nextrole:
+  events:
+    enabled: ${EVENTS_ENABLED:true}
+  account:
+    cookie-secure: ${COOKIE_SECURE:true}
+    open-registration: ${OPEN_REGISTRATION:false}
+    internal-api-key: ${INTERNAL_API_KEY:}
+    jwt-private-key: ${JWT_PRIVATE_KEY:}
+    jwt-public-key: ${JWT_PUBLIC_KEY:}
+    seed:
+      enabled: ${SEED_ACCOUNTS:false}
+      admin-email: ${SEED_ADMIN_EMAIL:}
+      admin-password: ${SEED_ADMIN_PASSWORD:}
+      candidate-email: ${E2E_CANDIDATE_EMAIL:}
+      candidate-password: ${E2E_CANDIDATE_PASSWORD:}
+      coach-email: ${E2E_COACH_EMAIL:}
+      coach-password: ${E2E_COACH_PASSWORD:}
+
+  # Konnect sandbox only; without the demo keys in .env, payments answer 503 and the rest works.
+  payments:
+    konnect-base-url: ${KONNECT_BASE_URL:https://api.sandbox.konnect.network/api/v2}
+    konnect-api-key: ${KONNECT_API_KEY:}
+    konnect-wallet-id: ${KONNECT_WALLET_ID:}
+    public-base-url: ${PUBLIC_BASE_URL:http://localhost:3400}
+    coach-url: ${COACH_URL:http://coach:8080}
+    commission-percent: ${COACH_COMMISSION_PERCENT:15}
+
+logging:
+  pattern:
+    level: "%5p [%X{requestId:-}]"

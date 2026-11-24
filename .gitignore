@@ -1,0 +1,27 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Local data (recordings, uploads)
+data/
+
+# Java
+**/target/
+*.class
+*.log
+
+# Tools downloaded for this PC (helm)
+.tools/
+
+# Node / Angular
+web/node_modules/
+web/dist/
+web/.angular/
+
+# Editors
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

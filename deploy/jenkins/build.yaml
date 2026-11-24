@@ -1,0 +1,77 @@
+# What Jenkins needs besides its chart (namespace ci): the "deployer" account of the build pods, allowed
+# to run Helm in namespace nextrole and nowhere else; a volume that keeps Maven's downloads between
+# builds; the controller's git settings.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deployer
+  namespace: ci
+  labels:
+    app.kubernetes.io/part-of: nextrole
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deployer
+  namespace: nextrole
+  labels:
+    app.kubernetes.io/part-of: nextrole
+rules:
+  # Helm keeps each release in a Secret; the chart makes Deployments, Services and Ingresses
+  - apiGroups: [""]
+    resources: [secrets, services, configmaps, serviceaccounts]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list, watch, create, update, patch, delete]
+  # helm --wait follows the pods
+  - apiGroups: [""]
+    resources: [pods, events]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deployer
+  namespace: nextrole
+  labels:
+    app.kubernetes.io/part-of: nextrole
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: deployer
+subjects:
+  - kind: ServiceAccount
+    name: deployer
+    namespace: ci
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: maven-cache
+  namespace: ci
+  labels:
+    app.kubernetes.io/part-of: nextrole
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+# The repository comes from Windows and belongs to another user. git checks that again in the process
+# it starts to read /repo.git, without the GIT_CONFIG_COUNT variables, so this goes in a system file
+# (GIT_CONFIG_SYSTEM in values.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jenkins-git
+  namespace: ci
+  labels:
+    app.kubernetes.io/part-of: nextrole
+data:
+  gitconfig: |
+    [safe]
+    	directory = *

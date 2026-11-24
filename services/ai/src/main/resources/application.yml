@@ -1,0 +1,73 @@
+# ai. Every value comes from the environment: in the cluster from the Secret ai-env (scripts/k8s-secrets.mjs).
+spring:
+  application:
+    name: ai
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/ai}
+    username: ${DB_USER:ai_app}
+    password: ${DB_PASSWORD:}
+    hikari:
+      pool-name: ai
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      connection-timeout: 10000
+  flyway:
+    user: ${DB_OWNER_USER:ai_owner}
+    password: ${DB_OWNER_PASSWORD:}
+    locations: classpath:db/migration,classpath:db/platform
+    placeholders:
+      app_role: ${spring.datasource.username}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    publisher-confirm-type: simple
+    listener:
+      simple:
+        default-requeue-rejected: false
+  threads:
+    virtual:
+      enabled: true
+  mvc:
+    problemdetails:
+      enabled: false
+
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: native
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+    whitelabel:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    # The outbox keeps the events while RabbitMQ is down: it must not make the service unready.
+    rabbit:
+      enabled: false
+
+nextrole:
+  security:
+    audience: ai
+    jwks-uri: ${JWKS_URI:http://account:8080/internal/jwks}
+  events:
+    enabled: ${EVENTS_ENABLED:true}
+  internal-api-key: ${INTERNAL_API_KEY:}
+  ai:
+    key-encryption-key: ${KEY_ENCRYPTION_KEY:}
+    nvidia:
+      api-key: ${NVIDIA_API_KEY:}
+      base-url: ${NVIDIA_BASE_URL:https://integrate.api.nvidia.com/v1}
+      models: ${NVIDIA_MODEL:}
+
+logging:
+  pattern:
+    level: "%5p [%X{requestId:-}]"

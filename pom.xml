@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>4.2.0</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>tn.nextrole</groupId>
+  <artifactId>nextrole</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>nextrole</name>
+  <description>nextrole: 5 Spring Boot services on Kubernetes (see docs/architecture.md)</description>
+
+  <modules>
+    <module>libs/platform-starter</module>
+    <module>libs/platform-test</module>
+    <module>services/account</module>
+    <module>services/gateway</module>
+    <module>services/ai</module>
+    <module>services/coach</module>
+    <module>services/career</module>
+  </modules>
+
+  <properties>
+    <java.version>21</java.version>
+    <spring-cloud.version>2026.0.0</spring-cloud.version>
+    <bouncycastle.version>1.87</bouncycastle.version>
+    <jib.version>3.5.2</jib.version>
+    <!-- Base image of every service. docker:// reads it from the local Docker Engine (no download). -->
+    <jib.base>docker://eclipse-temurin:21-jre-alpine</jib.base>
+    <image.tag>dev</image.tag>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.springframework.cloud</groupId>
+        <artifactId>spring-cloud-dependencies</artifactId>
+        <version>${spring-cloud.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>tn.nextrole</groupId>
+        <artifactId>platform-starter</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>tn.nextrole</groupId>
+        <artifactId>platform-test</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <!-- Argon2 password hashing (Spring Security's Argon2PasswordEncoder) -->
+        <groupId>org.bouncycastle</groupId>
+        <artifactId>bcprov-jdk18on</artifactId>
+        <version>${bouncycastle.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>com.google.cloud.tools</groupId>
+          <artifactId>jib-maven-plugin</artifactId>
+          <version>${jib.version}</version>
+          <configuration>
+            <from>
+              <image>${jib.base}</image>
+            </from>
+            <to>
+              <image>nextrole.local/${project.artifactId}:${image.tag}</image>
+            </to>
+            <container>
+              <!-- Numeric user so Kubernetes can check runAsNonRoot -->
+              <user>1000:1000</user>
+              <ports>
+                <port>8080</port>
+              </ports>
+              <jvmFlags>
+                <jvmFlag>-XX:MaxRAMPercentage=60</jvmFlag>
+                <jvmFlag>-XX:+ExitOnOutOfMemoryError</jvmFlag>
+              </jvmFlags>
+            </container>
+          </configuration>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+</project>

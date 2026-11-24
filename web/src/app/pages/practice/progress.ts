@@ -1,0 +1,162 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { Api, messageOf } from '../../core/api';
+import { fmtDay, fmtDayShort, plural } from '../../core/format';
+import { Icon } from '../../core/icons';
+import { Criterion, CRITERIA, CRITERION_LABEL, Kind, KIND_LABEL, MODE_LABEL, PracticeTabs, score, SessionItem } from './common';
+
+interface Progress {
+  answers: number;
+  criteria: Record<Criterion, number | null>;
+  kinds: { kind: Kind; answers: number; score: number | null; weakest: Criterion | null }[];
+  advice: string[];
+  sessions: SessionItem[];
+}
+
+/** S36: the sessions from the first to the last, the three criteria, each type of question. */
+@Component({
+  selector: 'nr-practice-progress',
+  imports: [RouterLink, Icon, PracticeTabs],
+  template: `
+    <main class="main">
+      <nr-practice-tabs />
+      <div class="ph">
+        <div class="hd"><h1 class="d28">Mes progrès</h1>
+          <p class="b13 c-sec">Vos séances, de la première à la dernière, et l’avis sur le contenu de vos réponses.</p></div>
+        <a class="btn btn-primary" routerLink="/app/entrainement"><svg nrIcon="plus"></svg>Nouvelle séance</a>
+      </div>
+      @if (error()) {
+        <div class="callout danger" role="alert">{{ error() }}</div>
+      } @else if (!data()) {
+        <div class="loading"><span class="spin"></span>Chargement…</div>
+      } @else if (!data()!.answers) {
+        <div class="empty card"><b>Pas encore de réponse avec avis</b><span class="b13 c-sec">Faites une première séance : vos progrès s’afficheront ici.</span>
+          <a class="btn btn-primary" routerLink="/app/entrainement">Commencer une séance</a></div>
+      } @else {
+        @let d = data()!;
+        <div class="cols">
+          <div class="mc">
+            <section class="card" aria-label="Avis sur le contenu">
+              <div class="card-h"><h2 class="h16">Avis sur le contenu</h2><span class="c11 c-sec">{{ plural(d.answers, 'réponse', 'réponses') }} avec avis</span></div>
+              <div class="row" style="align-items: flex-end; gap: 24px">
+                <b class="d40">{{ score(overall()) }}<span class="b13 c-sec"> sur 5</span></b>
+                <div class="row" style="align-items: flex-end; gap: 10px; height: 96px" role="img" [attr.aria-label]="trendLabel()">
+                  @for (s of trend(); track s.id) {
+                    <span class="col" style="align-items: center; gap: 4px">
+                      <span class="c11m">{{ score(s.score) }}</span>
+                      <span [style.height.px]="(s.score ?? 0) * 14" style="width: 28px; border-radius: 6px 6px 2px 2px; background: var(--bg-brand-emphasis)"></span>
+                      <span class="c11 c-sec">{{ dayShort(s.createdAt) }}</span>
+                    </span>
+                  }
+                </div>
+              </div>
+            </section>
+
+            <section class="card" aria-label="Par type de question">
+              <div class="card-h"><h2 class="h16">Par type de question</h2><span class="c11 c-sec">L’avis moyen et le critère le plus faible</span></div>
+              <div class="tbl-box">
+                <table class="tbl">
+                  <thead><tr><th scope="col">Type</th><th scope="col">Réponses</th><th scope="col">Avis moyen</th><th scope="col">Critère le plus faible</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+                  <tbody>
+                    @for (k of d.kinds; track k.kind) {
+                      <tr>
+                        <td class="t13">{{ kindLabel[k.kind] }}</td>
+                        <td>{{ k.answers }}</td>
+                        <td>{{ score(k.score) }} / 5</td>
+                        <td>{{ k.weakest ? criterionLabel[k.weakest] : '—' }}</td>
+                        <td>@if ((k.score ?? 5) < 3.5) { <a class="t13" routerLink="/app/entrainement/questions" [queryParams]="{ type: k.kind }">S’entraîner</a> }</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              @if (weakest(); as w) {
+                <div class="callout warn"><svg nrIcon="info"></svg><span>À travailler en priorité : <b>{{ kindLabel[w.kind].toLowerCase() }}</b>, surtout le critère « {{ criterionLabel[w.weakest!] }} ».</span></div>
+              }
+            </section>
+
+            <section class="card" aria-label="Mes séances">
+              <div class="card-h"><h2 class="h16">Mes séances</h2><span class="c11m c-sec">{{ plural(d.sessions.length, 'séance', 'séances') }}</span></div>
+              <div class="tbl-box">
+                <table class="tbl">
+                  <thead><tr><th scope="col">Date</th><th scope="col">Questions</th><th scope="col">Mode</th><th scope="col">Réponses</th><th scope="col">Avis</th></tr></thead>
+                  <tbody>
+                    @for (s of d.sessions; track s.id) {
+                      <tr>
+                        <td>{{ day(s.createdAt) }}</td>
+                        <td><a class="t13" [routerLink]="s.status === 'done' ? ['/app/entrainement/seances', s.id, 'rapport'] : ['/app/entrainement/seances', s.id]">{{ s.title }}</a></td>
+                        <td>{{ modeLabel[s.mode] ?? s.mode }}</td>
+                        <td>{{ s.answered }}</td>
+                        <td>{{ score(s.score) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <p class="c11 c-sec">Avis : moyenne sur 5 des trois critères.</p>
+            </section>
+          </div>
+          <aside class="sc">
+            <section class="card" aria-label="Les trois critères">
+              <div class="card-h"><h2 class="h16">Les trois critères</h2><span class="c11 c-sec">{{ plural(d.answers, 'réponse', 'réponses') }}</span></div>
+              @for (c of criteria; track c) {
+                <div class="col" style="gap: 6px">
+                  <div class="row between"><span class="t13">{{ criterionLabel[c] }}</span><b class="t13">{{ score(d.criteria[c]) }}</b></div>
+                  <span class="prog"><span [style.width.%]="(d.criteria[c] ?? 0) * 20"></span></span>
+                </div>
+              }
+            </section>
+            <section class="card" aria-label="Les derniers conseils">
+              <h2 class="h16">Les derniers conseils</h2>
+              @for (a of d.advice; track $index) {
+                <span class="li"><svg nrIcon="arrow-right"></svg>{{ a }}</span>
+              } @empty { <p class="c11 c-sec">Aucun conseil pour l’instant.</p> }
+            </section>
+          </aside>
+        </div>
+      }
+    </main>
+  `,
+})
+export class PracticeProgress {
+  private readonly api = inject(Api);
+
+  protected readonly data = signal<Progress | null>(null);
+  protected readonly error = signal('');
+  protected readonly criteria = CRITERIA;
+  protected readonly criterionLabel = CRITERION_LABEL;
+  protected readonly kindLabel = KIND_LABEL;
+  protected readonly modeLabel = MODE_LABEL;
+  protected readonly day = fmtDay;
+  protected readonly dayShort = fmtDayShort;
+  protected readonly plural = plural;
+  protected readonly score = score;
+
+  /** The last six sessions with a score, oldest first. */
+  protected readonly trend = computed(() => (this.data()?.sessions ?? []).filter((s) => s.score != null).slice(0, 6).reverse());
+  protected readonly overall = computed(() => {
+    const c = this.data()?.criteria;
+    const values = c ? CRITERIA.map((k) => c[k]).filter((v): v is number => v != null) : [];
+    return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  });
+  protected readonly weakest = computed(() => {
+    const kinds = (this.data()?.kinds ?? []).filter((k) => k.score != null && k.weakest);
+    return kinds.length ? kinds[kinds.length - 1] : null;
+  });
+
+  constructor() {
+    void this.load();
+  }
+
+  protected trendLabel(): string {
+    return 'Avis par séance : ' + this.trend().map((s) => score(s.score)).join(', ');
+  }
+
+  private async load(): Promise<void> {
+    try {
+      this.data.set(await this.api.get<Progress>('/api/coach/practice/progress'));
+    } catch (e) {
+      this.error.set(messageOf(e));
+    }
+  }
+}

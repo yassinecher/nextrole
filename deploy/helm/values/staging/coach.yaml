@@ -1,0 +1,9 @@
+# Staging: a small JVM next to medianet on a 2-CPU, 8 GB server.
+env:
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k"
+resources:
+  requests:
+    cpu: 50m
+    memory: 256Mi
+  limits:
+    memory: 400Mi

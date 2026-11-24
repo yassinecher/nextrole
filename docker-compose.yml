@@ -1,0 +1,24 @@
+name: nextrole
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      NR_OWNER_PASSWORD: ${NR_OWNER_PASSWORD:?set NR_OWNER_PASSWORD in .env}
+      NR_APP_PASSWORD: ${NR_APP_PASSWORD:?set NR_APP_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - nextrole-pg:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d nextrole"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  nextrole-pg:

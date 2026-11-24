@@ -1,0 +1,15 @@
+.mail{border:1px solid var(--border-default);border-radius:12px;overflow:hidden;background:#fff}
+.mail .mh{display:grid;grid-template-columns:64px 1fr;gap:8px 12px;padding:14px 16px;border-bottom:1px solid var(--border-default);background:var(--bg-subtle);font:400 13px/18px var(--font)}
+.mail .mh span{color:var(--text-secondary)}
+.mail .mb{padding:18px 16px;font:400 14px/22px var(--font);color:#1f2a2e;display:flex;flex-direction:column;gap:12px}
+.mail .loc{background:var(--bg-brand-soft);border-radius:4px;padding:0 4px}
+.tl{display:flex;flex-direction:column}
+.tl .it{display:grid;grid-template-columns:18px 1fr;gap:0 12px}
+.tl .ax{display:flex;flex-direction:column;align-items:center}
+.tl .ax i{width:12px;height:12px;border-radius:50%;background:#2f7053;margin-top:3px;flex:none}
+.tl .ax b{flex:1;width:2px;background:var(--border-default);margin:4px 0}
+.tl .it.now .ax i{background:#d7f968;box-shadow:0 0 0 3px #2f7053}
+.tl .it.up .ax i{background:#fff;border:2px dashed var(--border-strong)}
+.tl .tx{display:flex;flex-direction:column;gap:2px;padding-bottom:16px}
+.tip{display:flex;gap:8px;align-items:flex-start;font:400 13px/19px var(--font)}
+.tip svg{flex:none;margin-top:2px;color:#2f7053}

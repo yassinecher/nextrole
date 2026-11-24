@@ -1,0 +1,4 @@
+# This PC: plain http on localhost.
+env:
+  APP_BASE_URL: http://localhost:3400
+  COOKIE_SECURE: "false"

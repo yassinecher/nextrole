@@ -1,0 +1,12 @@
+# CloudNativePG operator (chart 0.29.2, operator 1.30.2): runs the Postgres cluster of data/postgres.yaml.
+replicaCount: 1
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 96Mi
+  limits:
+    memory: 256Mi
+
+monitoring:
+  podMonitorEnabled: false
