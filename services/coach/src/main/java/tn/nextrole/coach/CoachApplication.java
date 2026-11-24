@@ -51,7 +51,7 @@ public class CoachApplication {
         @Bean
         SecurityFilterChain security(HttpSecurity http) throws Exception {
             PlatformSecurity.apply(http).authorizeHttpRequests(a -> a
-                    .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
+                    .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/error").permitAll()
                     // Calls between services: the internal key is checked by each controller.
                     .requestMatchers("/internal/**").permitAll()
                     .requestMatchers("/api/coach/admin/**").hasRole("ADMIN")

@@ -43,7 +43,7 @@ import { Icon } from '../../core/icons';
           <h2 class="h2" id="h-short">Trois choses à retenir.</h2>
           <div class="r3">
             <div><p>Votre nom ne part jamais à l’IA.</p></div>
-            <div><p>Aucun enregistrement de votre voix n’est gardé.</p></div>
+            <div><p>Votre voix n’est jamais gardée : elle devient du texte sur notre serveur, puis elle est effacée.</p></div>
             <div><p>Un coach ne voit que ce que vous partagez.</p></div>
           </div>
         </section>
@@ -79,6 +79,7 @@ import { Icon } from '../../core/icons';
                 <li class="li"><svg nrIcon="lock"></svg>Vos coordonnées : vous les ajoutez vous-même au CV</li>
                 <li class="li"><svg nrIcon="lock"></svg>Votre e-mail et votre mot de passe</li>
                 <li class="li"><svg nrIcon="lock"></svg>L’image de votre caméra</li>
+                <li class="li"><svg nrIcon="lock"></svg>Votre voix : elle devient du texte sur notre serveur, puis elle est effacée</li>
               </ul></div>
           </div>
         </section>
@@ -131,10 +132,10 @@ import { Icon } from '../../core/icons';
 })
 export class PrivacyPage {
   protected readonly kept = [
-    { what: 'Votre compte', note: 'E-mail et mot de passe, toujours chiffré', why: 'Vous connecter', until: 'Jusqu’à la suppression du compte' },
+    { what: 'Votre compte', note: 'E-mail et mot de passe chiffré. Avec Google, Microsoft ou GitHub : seulement votre nom, votre e-mail et l’identifiant du compte, jamais son mot de passe', why: 'Vous connecter', until: 'Jusqu’à la suppression du compte' },
     { what: 'Votre profil, vos CV, vos lettres', note: '', why: 'Écrire vos documents', until: 'Jusqu’à ce que vous les supprimiez' },
     { what: 'Vos offres et candidatures', note: '', why: 'Suivre vos démarches', until: 'Jusqu’à ce que vous les supprimiez' },
-    { what: 'Vos entraînements et leurs rapports', note: 'À l’écrit : aucun enregistrement de voix', why: 'Voir vos progrès', until: 'Jusqu’à ce que vous les supprimiez' },
+    { what: 'Vos entraînements et leurs rapports', note: 'À l’oral : seul le texte est gardé, jamais le son', why: 'Voir vos progrès', until: 'Jusqu’à ce que vous les supprimiez' },
     { what: 'Messages et séances avec un coach', note: '', why: 'Préparer et suivre vos séances', until: 'Jusqu’à la suppression du compte' },
   ];
 }

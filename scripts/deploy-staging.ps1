@@ -47,7 +47,13 @@ if (-not $SkipBuild) {
 }
 
 # 2. Send and import
-$images = $Services | ForEach-Object { "nextrole.local/${_}:$Tag" }
+$images = @($Services | ForEach-Object { "nextrole.local/${_}:$Tag" })
+# The whisper sidecar of ai (deploy/whisper): sent once, when the server does not have it yet
+$whisper = 'nextrole.local/whisper:small-1'
+if ($Services -contains 'ai') {
+  $has = ssh -i $key -o BatchMode=yes $server "sudo k3s ctr -n k8s.io images ls -q name==$whisper"
+  if (-not ($has -match 'whisper')) { $images += $whisper }
+}
 $tar = Join-Path ([IO.Path]::GetTempPath()) "nextrole-$Tag.tar"
 Write-Host "== Send $($images.Count) image(s)"
 docker save -o $tar @images

@@ -1,0 +1,13 @@
+# grafana/promtail 6.17.1: ships the logs of nextrole's namespaces only (never medianet's containers,
+# which run in Docker, outside k3s) to Loki.
+config:
+  clients:
+    - url: http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push
+  snippets:
+    extraRelabelConfigs:
+      - source_labels: [__meta_kubernetes_namespace]
+        regex: nextrole|data|traefik
+        action: keep
+resources:
+  requests: {cpu: 20m, memory: 48Mi}
+  limits: {memory: 128Mi}

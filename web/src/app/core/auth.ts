@@ -10,6 +10,8 @@ export interface Me {
   displayName: string;
   role: Role;
   locale: string;
+  /** False for an account made with Google, GitHub or Microsoft. */
+  hasPassword?: boolean;
 }
 
 /** Who is signed in. The session itself is an HttpOnly cookie the page never sees. */

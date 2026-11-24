@@ -1,6 +1,7 @@
 package tn.nextrole.career.search;
 
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -71,6 +72,7 @@ public class SearchService {
     private final String cron;
     private final int pagesPerRun;
     private final int maxAgeDays;
+    private final boolean autoWhenEmpty;
     private final ExecutorService runner = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "deep-search");
         t.setDaemon(true);
@@ -81,12 +83,13 @@ public class SearchService {
     SearchService(JobRepository jobs, ProfileService profiles, CvService cvs, Rls rls, JsonMapper json,
                   @Value("${career.search.cron:-}") String cron,
                   @Value("${career.search.pages-per-run:80}") int pagesPerRun,
-                  @Value("${career.search.max-age-days:30}") int maxAgeDays) {
-        this(jobs, profiles, cvs, rls, json, new Fetcher(), cron, pagesPerRun, maxAgeDays);
+                  @Value("${career.search.max-age-days:30}") int maxAgeDays,
+                  @Value("${career.search.auto-when-empty:true}") boolean autoWhenEmpty) {
+        this(jobs, profiles, cvs, rls, json, new Fetcher(), cron, pagesPerRun, maxAgeDays, autoWhenEmpty);
     }
 
     SearchService(JobRepository jobs, ProfileService profiles, CvService cvs, Rls rls, JsonMapper json, Fetcher fetcher,
-                  String cron, int pagesPerRun, int maxAgeDays) {
+                  String cron, int pagesPerRun, int maxAgeDays, boolean autoWhenEmpty) {
         this.jobs = jobs;
         this.profiles = profiles;
         this.cvs = cvs;
@@ -96,6 +99,7 @@ public class SearchService {
         this.cron = cron == null || cron.isBlank() ? "-" : cron;
         this.pagesPerRun = Math.max(5, Math.min(pagesPerRun, 200));
         this.maxAgeDays = Math.max(3, Math.min(maxAgeDays, 90));
+        this.autoWhenEmpty = autoWhenEmpty;
     }
 
     // ---------------------------------------------------------------- runs
@@ -122,6 +126,32 @@ public class SearchService {
             start(false);
         } catch (ApiException e) {
             log.info("Scheduled search skipped: {}", e.code());
+        }
+    }
+
+    /**
+     * No open offer at all (a new platform, or every offer expired): a run starts by itself, at most
+     * once every 6 hours so sources that find nothing are not asked again and again.
+     */
+    @Scheduled(initialDelayString = "${career.search.auto-first-check:PT3M}", fixedDelayString = "PT1H")
+    void whenEmpty() {
+        if (!autoWhenEmpty) {
+            return;
+        }
+        boolean due = rls.asSystem(() -> {
+            if (jobs.countRecent(maxAgeDays) > 0) {
+                return false;
+            }
+            OffsetDateTime last = jobs.lastRunStart();
+            return last == null || last.isBefore(OffsetDateTime.now().minusHours(6));
+        });
+        if (due) {
+            log.info("No open offer: the deep search starts by itself");
+            try {
+                start(false);
+            } catch (ApiException e) {
+                log.info("Automatic search skipped: {}", e.code());
+            }
         }
     }
 

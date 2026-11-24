@@ -7,6 +7,7 @@ import { initials, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Ask, Confirm, Modal } from '../../core/modal';
 import { Toaster } from '../../core/toast';
+import { CvImport } from './cv-import';
 import {
   CONTRACTS, Contract, Entry, EntryKind, InterviewView, KINDS, LEVELS, Link, ProfileDoc, ProfileView, Skill, WORK_MODES, WorkMode,
   clone, label,
@@ -79,7 +80,7 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
 /** S26: the profile: what the candidate looks for, the path, their own words, what is left to fill. */
 @Component({
   selector: 'nr-profile-page',
-  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, ProfileTabs],
+  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, ProfileTabs, CvImport],
   styleUrl: '../../../design/boards/S26-profile.css',
   template: `
     <main class="main">
@@ -107,10 +108,18 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
             <div class="ring" role="img" [attr.aria-label]="'Profil rempli à ' + pv.completion + ' %'" [style.--p]="pv.completion"><b>{{ pv.completion }}&nbsp;%</b></div>
             <div style="display: flex; flex-direction: column; gap: 6px">
               <a class="btn btn-secondary btn-sm" [routerLink]="interviewActive() ? '/app/entretien-de-depart' : '/app/premiers-pas'"><svg nrIcon="message"></svg>{{ interviewActive() ? 'Reprendre l’entretien' : 'Entretien de départ' }}</a>
+              <button class="btn btn-secondary btn-sm" type="button" (click)="importing.set(!importing())"><svg nrIcon="upload"></svg>Importer mon CV</button>
               <button class="btn btn-primary btn-sm" type="button" (click)="editWants()"><svg nrIcon="edit"></svg>Modifier</button>
             </div>
           </div>
         </section>
+        @if (importing()) {
+          <section class="card" aria-labelledby="h-import">
+            <div class="card-h"><h2 class="h16" id="h-import">Importer mon CV</h2>
+              <button class="btn btn-ghost btn-sm" type="button" (click)="importing.set(false)">Fermer</button></div>
+            <nr-cv-import (imported)="imported($event)" (cancelled)="importing.set(false)" />
+          </section>
+        }
         <div class="cols">
           <div class="mc">
             <section class="card" aria-labelledby="h-want">
@@ -256,6 +265,7 @@ export class ProfilePage extends ProfileBase {
   protected readonly entryDraft = signal<EntryDraft | null>(null);
   protected readonly ask = signal<Ask | null>(null);
   protected readonly interviewActive = signal(false);
+  protected readonly importing = signal(false);
   protected readonly initials = initials;
   protected readonly workModes = WORK_MODES;
   protected readonly contractList = CONTRACTS;
@@ -283,6 +293,11 @@ export class ProfilePage extends ProfileBase {
   constructor() {
     super();
     void this.api.get<InterviewView>('/api/career/interview').then((i) => this.interviewActive.set(i.status === 'active')).catch(() => undefined);
+  }
+
+  protected imported(p: ProfileView): void {
+    this.profile.set(p);
+    this.importing.set(false);
   }
 
   protected editWants(): void {

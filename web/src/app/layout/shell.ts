@@ -1,7 +1,8 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
+import { Api } from '../core/api';
 import { Auth, Role } from '../core/auth';
 import { Icon, IconName } from '../core/icons';
 import { initials } from '../core/format';
@@ -45,13 +46,14 @@ const SPACES: Record<Space['id'], Space> = {
       { label: 'Agenda', link: '/pro/agenda', icon: 'calendar' },
       { label: 'Clients', link: '/pro/clients', icon: 'users' },
       { label: 'Messages', link: '/pro/messages', icon: 'message' },
+      { label: 'Programmes', link: '/pro/programmes', icon: 'kanban' },
       { label: 'Exercices', link: '/pro/exercices', icon: 'book' },
     ],
     account: [
       { label: 'Revenus', link: '/pro/revenus', icon: 'wallet' },
       { label: 'Avis', link: '/pro/avis', icon: 'star' },
       { label: 'Mon profil public', link: '/pro/profil', icon: 'eye' },
-      { label: 'Paramètres', link: '/app/parametres', icon: 'sliders' },
+      { label: 'Paramètres', link: '/pro/parametres', icon: 'sliders' },
     ],
   },
   admin: {
@@ -66,15 +68,15 @@ const SPACES: Record<Space['id'], Space> = {
       { label: 'Coachs', link: '/admin/coachs', icon: 'user-check' },
       { label: 'Journal', link: '/admin/journal', icon: 'list' },
     ],
-    account: [],
+    account: [{ label: 'Paramètres', link: '/admin/parametres', icon: 'sliders' }],
   },
 };
 
 /** Which other spaces a role may open from the top bar. */
 const OTHER_SPACES: Record<Role, Space['id'][]> = {
-  candidate: ['candidate'],
-  coach: ['candidate', 'coach'],
-  admin: ['admin', 'coach', 'candidate'],
+  candidate: [],
+  coach: [],
+  admin: [],
 };
 
 /** The frame of the three signed-in spaces: menu on the left, top bar, then the page. */
@@ -93,7 +95,8 @@ const OTHER_SPACES: Record<Role, Space['id'][]> = {
           <nav class="nav" aria-label="Navigation principale">
             @for (item of space().main; track item.link) {
               <a [routerLink]="item.link" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: !!item.exact }"
-                 ariaCurrentWhenActive="page"><svg [nrIcon]="item.icon"></svg>{{ item.label }}</a>
+                 ariaCurrentWhenActive="page"><svg [nrIcon]="item.icon"></svg>{{ item.label }}
+                @if (item.icon === 'message' && unread()) { <span class="badge bd-a" style="margin-left: auto" [attr.aria-label]="unread() + ' non lu(s)'">{{ unread() }}</span> }</a>
             }
           </nav>
         </div>
@@ -133,7 +136,7 @@ const OTHER_SPACES: Record<Role, Space['id'][]> = {
             @if (others().length) {
               <span class="vsep" aria-hidden="true"></span>
             }
-            <a class="umenu" routerLink="/app/parametres"><span class="av">{{ userInitials() }}</span>{{ auth.user()?.displayName }}</a>
+            <a class="umenu" [routerLink]="space().home + (space().home.endsWith('/') ? '' : '/') + 'parametres'"><span class="av">{{ userInitials() }}</span>{{ auth.user()?.displayName }}</a>
             <button class="btn btn-ghost btn-sm" type="button" (click)="logout()"><svg nrIcon="logout" class="ic-14"></svg>Déconnexion</button>
           </div>
         </header>
@@ -153,6 +156,26 @@ export class Shell {
     return OTHER_SPACES[role].filter((id) => id !== this.space().id).map((id) => SPACES[id]);
   });
   protected readonly userInitials = computed(() => initials(this.auth.user()?.displayName));
+  /** Unread messages, for the menu: every 15 seconds while the tab is visible. */
+  protected readonly unread = signal(0);
+  private readonly api = inject(Api);
+
+  constructor() {
+    const base = this.space().id === 'coach' ? '/api/coach/pro/messages' : this.space().id === 'candidate' ? '/api/coach/messages' : null;
+    if (!base) return;
+    const count = async () => {
+      if (document.hidden) return;
+      try {
+        const list = await this.api.get<{ unread: number }[]>(base);
+        this.unread.set(list.reduce((n, t) => n + (t.unread ?? 0), 0));
+      } catch {
+        // the count waits for the next try
+      }
+    };
+    void count();
+    const timer = setInterval(count, 15000);
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+  }
   protected readonly crumb = toSignal(
     this.router.events.pipe(
       filter((e) => e instanceof NavigationEnd),

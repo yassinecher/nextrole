@@ -55,6 +55,8 @@ export interface Ranked {
   remote: boolean; employmentType: string; postedAt: string | null; foundAt: string; score: number; matched: string[];
   missing: string[]; applicationId: string | null;
 }
+export interface Company { name: string; location: string | null; zone: string; offers: number; bestScore: number; top: Ranked[] }
+export interface CompaniesView { items: Company[]; total: number; lastRun: string | null }
 export interface SearchView { items: Ranked[]; total: number; keywords: string[]; lastRun: string | null }
 
 export const NEED_LABEL: Record<Need['state'], string> = {

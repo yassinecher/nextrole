@@ -42,11 +42,12 @@ public class PracticeService {
     }
 
     record QuestionView(UUID id, int position, String kind, String text, String expects, String answer,
-                        OffsetDateTime answeredAt, JsonNode feedback, OffsetDateTime feedbackAt, String feedbackError) {
+                        OffsetDateTime answeredAt, JsonNode feedback, OffsetDateTime feedbackAt, String feedbackError,
+                        JsonNode metrics, int takes) {
 
         static QuestionView of(QuestionRow q, String feedbackError) {
             return new QuestionView(q.id(), q.position(), q.kind(), q.text(), q.expects(), q.answer(), q.answeredAt(),
-                    q.feedback(), q.feedbackAt(), feedbackError);
+                    q.feedback(), q.feedbackAt(), feedbackError, q.metrics(), q.takes());
         }
     }
 
@@ -55,7 +56,7 @@ public class PracticeService {
 
     /** What the candidate asked for (S14, S34, S37). */
     record NewSession(String source, Integer count, String language, Integer thinkSeconds, UUID offerId,
-                      List<UUID> questionIds, List<UUID> bankIds) {
+                      List<UUID> questionIds, List<UUID> bankIds, String mode) {
     }
 
     private static final Logger log = LoggerFactory.getLogger(PracticeService.class);
@@ -87,10 +88,11 @@ public class PracticeService {
 
     /** The session of a coach's exercise: it does not count in the free sessions of the week. */
     public UUID startExerciseSession(UUID candidateId, UUID exerciseId, String title, String language, int thinkSeconds,
-                                     List<ExerciseQuestion> questions) {
+                                     boolean video, List<ExerciseQuestion> questions) {
         List<NewQuestion> list = questions.stream().limit(12)
                 .map(q -> new NewQuestion(q.kind(), q.text(), q.expects())).toList();
-        return repo.createSession(candidateId, "exercise", title, null, exerciseId, language, thinkSeconds, list);
+        return repo.createSession(candidateId, "exercise", title, null, exerciseId, language, thinkSeconds,
+                video ? "video" : "text", list);
     }
 
     /** What a coach reads when the candidate shares their progress: figures and feedback, never the answers. */
@@ -168,7 +170,7 @@ public class PracticeService {
         }
         List<NewQuestion> finalQuestions = questions.stream().limit(12).toList();
         UUID id = tx.execute(status -> repo.createSession(userId, request.source(), title, request.offerId(), null,
-                language, think, finalQuestions));
+                language, think, request.mode() == null ? "text" : request.mode(), finalQuestions));
         return view(id);
     }
 
@@ -180,10 +182,10 @@ public class PracticeService {
     }
 
     /** Saves the answer, then asks for the feedback; the answer stays even when the AI does not answer. */
-    QuestionView answer(UUID userId, UUID sessionId, UUID questionId, String answer) {
+    QuestionView answer(UUID userId, UUID sessionId, UUID questionId, String answer, JsonNode metrics) {
         repo.session(sessionId).orElseThrow(ApiException::notFound);
         repo.question(sessionId, questionId).orElseThrow(ApiException::notFound);
-        repo.saveAnswer(questionId, answer.strip());
+        repo.saveAnswer(questionId, answer.strip(), Spoken.clean(metrics, json));
         return feedback(userId, sessionId, questionId);
     }
 
@@ -195,7 +197,8 @@ public class PracticeService {
         try {
             AiClient.Result result = ai.chat("practice.feedback", List.of(
                             new AiClient.Message("system", Prompts.FEEDBACK_SYSTEM),
-                            new AiClient.Message("user", Prompts.feedbackUser(q.kind(), q.text(), q.expects(), q.answer()))),
+                            new AiClient.Message("user", Prompts.feedbackUser(q.kind(), q.text(), q.expects(), q.answer(),
+                                    q.metrics() != null))),
                     900, 0.2, true, account.nameParts(userId));
             repo.saveFeedback(questionId, normalizeFeedback(result.data()));
             return QuestionView.of(repo.question(sessionId, questionId).orElseThrow(), null);
@@ -247,6 +250,10 @@ public class PracticeService {
         if (withFeedback > 0) {
             summary.put("score", round(overall / CRITERIA.size()));
         }
+        JsonNode spoken = Spoken.summary(questions.stream().map(QuestionRow::metrics).toList(), json);
+        if (spoken != null) {
+            summary.set("spoken", spoken);
+        }
         repo.finish(sessionId, summary);
         return view(sessionId);
     }
@@ -260,8 +267,18 @@ public class PracticeService {
         List<NewQuestion> questions = repo.questions(sessionId).stream()
                 .map(q -> new NewQuestion(q.kind(), q.text(), q.expects())).toList();
         UUID id = tx.execute(status -> repo.createSession(userId, s.source(), s.title(), s.offerId(), s.exerciseId(),
-                s.language(), s.thinkSeconds(), questions));
+                s.language(), s.thinkSeconds(), s.mode(), questions));
         return view(id);
+    }
+
+    /** Écrit, audio or vidéo, at any time; a coach's exercise that asks for the video stays in video. */
+    SessionView setMode(UUID sessionId, String mode) {
+        SessionRow s = repo.session(sessionId).orElseThrow(ApiException::notFound);
+        if (s.exerciseId() != null && "video".equals(s.mode()) && !"video".equals(mode)) {
+            throw ApiException.conflict("video_required", "Votre coach demande cet exercice en vidéo.");
+        }
+        repo.setMode(sessionId, mode);
+        return view(sessionId);
     }
 
     void delete(UUID sessionId) {
@@ -333,6 +350,14 @@ public class PracticeService {
             }
         }
         result.put("advice", List.copyOf(recent));
+        // The last 10 spoken answers against the 10 before: is the pace steadier, are there fewer « euh »?
+        List<JsonNode> spoken = repo.spoken(userId, 20);
+        if (!spoken.isEmpty()) {
+            Map<String, Object> voice = new LinkedHashMap<>();
+            voice.put("recent", Spoken.summary(spoken.subList(0, Math.min(10, spoken.size())), json));
+            voice.put("before", spoken.size() > 10 ? Spoken.summary(spoken.subList(10, spoken.size()), json) : null);
+            result.put("spoken", voice);
+        }
         result.put("sessions", repo.sessions(userId));
         return result;
     }

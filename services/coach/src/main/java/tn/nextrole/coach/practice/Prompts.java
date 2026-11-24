@@ -60,8 +60,10 @@ public final class Prompts {
             {"answers":{"score":4,"comment":"…"},"structure":{"score":3,"comment":"…"},"examples":{"score":4,"comment":"…"},"strengths":["…"],"improve":["…"]}
             """;
 
-    static String feedbackUser(String kind, String question, String expects, String answer) {
-        return "Type de question : " + KIND_LABELS.getOrDefault(kind, kind)
+    static String feedbackUser(String kind, String question, String expects, String answer, boolean spoken) {
+        return (spoken ? "Réponse dite à voix haute puis transcrite automatiquement : ne jugez ni la ponctuation ni les"
+                + " mots mal reconnus, ni les « euh » (ils sont comptés à part).\n" : "")
+                + "Type de question : " + KIND_LABELS.getOrDefault(kind, kind)
                 + "\nQuestion : " + question
                 + (expects == null || expects.isBlank() ? "" : "\nCe qu’on attend d’une bonne réponse : " + expects)
                 + "\nRéponse du candidat :\n" + answer;

@@ -21,7 +21,7 @@ class PracticeRepository {
     }
 
     record QuestionRow(UUID id, UUID sessionId, int position, String kind, String text, String expects, String answer,
-                       OffsetDateTime answeredAt, JsonNode feedback, OffsetDateTime feedbackAt) {
+                       OffsetDateTime answeredAt, JsonNode feedback, OffsetDateTime feedbackAt, JsonNode metrics, int takes) {
     }
 
     /** A line of « Mes séances »: score is the mean of the three criteria over the answers with feedback. */
@@ -41,7 +41,7 @@ class PracticeRepository {
     private static final String SESSION = "id, user_id, source, title, offer_id, exercise_id, language, think_seconds, mode,"
             + " status, summary::text as summary, created_at, finished_at";
     private static final String QUESTION = "id, session_id, position, kind, text, expects, answer, answered_at,"
-            + " feedback::text as feedback, feedback_at";
+            + " feedback::text as feedback, feedback_at, metrics::text as metrics, takes";
     /** Mean of the three criteria of one feedback. */
     static final String SCORE = "((feedback->'answers'->>'score')::numeric + (feedback->'structure'->>'score')::numeric"
             + " + (feedback->'examples'->>'score')::numeric) / 3";
@@ -55,11 +55,11 @@ class PracticeRepository {
     }
 
     UUID createSession(UUID userId, String source, String title, UUID offerId, UUID exerciseId, String language,
-                       int thinkSeconds, List<NewQuestion> questions) {
+                       int thinkSeconds, String mode, List<NewQuestion> questions) {
         UUID id = jdbc.sql("""
-                        insert into coach.sessions (user_id, source, title, offer_id, exercise_id, language, think_seconds)
-                        values (?, ?, ?, ?, ?, ?, ?) returning id""")
-                .params(userId, source, title, offerId, exerciseId, language, thinkSeconds)
+                        insert into coach.sessions (user_id, source, title, offer_id, exercise_id, language, think_seconds, mode)
+                        values (?, ?, ?, ?, ?, ?, ?, ?) returning id""")
+                .params(userId, source, title, offerId, exerciseId, language, thinkSeconds, mode)
                 .query(UUID.class).single();
         int position = 1;
         for (NewQuestion q : questions) {
@@ -106,9 +106,15 @@ class PracticeRepository {
                 .list();
     }
 
-    void saveAnswer(UUID questionId, String answer) {
-        jdbc.sql("update coach.questions set answer = ?, answered_at = now(), feedback = null, feedback_at = null where id = ?")
-                .params(answer, questionId).update();
+    void saveAnswer(UUID questionId, String answer, JsonNode metrics) {
+        jdbc.sql("""
+                        update coach.questions set answer = ?, answered_at = now(), feedback = null, feedback_at = null,
+                               metrics = cast(? as jsonb), takes = least(takes + 1, 1000) where id = ?""")
+                .params(answer, metrics == null ? null : json.writeValueAsString(metrics), questionId).update();
+    }
+
+    void setMode(UUID sessionId, String mode) {
+        jdbc.sql("update coach.sessions set mode = ? where id = ?").params(mode, sessionId).update();
     }
 
     void saveFeedback(UUID questionId, JsonNode feedback) {
@@ -117,7 +123,7 @@ class PracticeRepository {
     }
 
     void clearAnswer(UUID questionId) {
-        jdbc.sql("update coach.questions set answer = null, answered_at = null, feedback = null, feedback_at = null where id = ?")
+        jdbc.sql("update coach.questions set answer = null, answered_at = null, feedback = null, feedback_at = null, metrics = null where id = ?")
                 .param(questionId).update();
     }
 
@@ -220,6 +226,12 @@ class PracticeRepository {
     }
 
     /** Answers with feedback, oldest first, for the progress page. */
+    /** The figures of the last spoken answers, newest first. */
+    List<JsonNode> spoken(UUID userId, int limit) {
+        return jdbc.sql("select metrics::text from coach.questions where user_id = ? and metrics is not null order by answered_at desc limit ?")
+                .params(userId, limit).query((rs, n) -> json.readTree(rs.getString(1))).list();
+    }
+
     List<Answered> answered(UUID userId) {
         return jdbc.sql("""
                         select q.session_id, q.kind, q.feedback::text as feedback, q.answered_at
@@ -259,10 +271,12 @@ class PracticeRepository {
 
     private QuestionRow questionRow(ResultSet rs, int n) throws SQLException {
         String feedback = rs.getString("feedback");
+        String metrics = rs.getString("metrics");
         return new QuestionRow(rs.getObject("id", UUID.class), rs.getObject("session_id", UUID.class),
                 rs.getInt("position"), rs.getString("kind"), rs.getString("text"), rs.getString("expects"),
                 rs.getString("answer"), rs.getObject("answered_at", OffsetDateTime.class),
-                feedback == null ? null : json.readTree(feedback), rs.getObject("feedback_at", OffsetDateTime.class));
+                feedback == null ? null : json.readTree(feedback), rs.getObject("feedback_at", OffsetDateTime.class),
+                metrics == null ? null : json.readTree(metrics), rs.getInt("takes"));
     }
 
     private static <T> java.util.function.Predicate<T> distinctBy(java.util.function.Function<T, Object> key) {

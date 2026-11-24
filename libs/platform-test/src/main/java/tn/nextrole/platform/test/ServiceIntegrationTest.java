@@ -174,6 +174,18 @@ public abstract class ServiceIntegrationTest {
         return send(HttpRequest.newBuilder(uri(path)).DELETE(), auth);
     }
 
+    /** One file in a multipart form, as a browser sends it. */
+    protected HttpResponse<String> upload(String path, String field, String filename, byte[] file, String auth) {
+        String boundary = "nr" + random();
+        java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+        body.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + field + "\"; filename=\"" + filename
+                + "\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        body.writeBytes(file);
+        body.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return send(HttpRequest.newBuilder(uri(path)).header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())), auth);
+    }
+
     /** The internal key header instead of a user token: {@code internal()} as the auth argument. */
     protected static String internal() {
         return "internal";

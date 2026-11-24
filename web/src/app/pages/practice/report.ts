@@ -4,12 +4,12 @@ import { Api, messageOf } from '../../core/api';
 import { fmtDay } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Toaster } from '../../core/toast';
-import { CRITERIA, CRITERION_LABEL, FeedbackView, KIND_LABEL, mean, MODE_LABEL, PracticeTabs, score, Session } from './common';
+import { CRITERIA, CRITERION_LABEL, FeedbackView, SpokenView, TranscriptView, KIND_LABEL, mean, MODE_LABEL, PracticeTabs, score, Session } from './common';
 
 /** S15: the report of a session: the means, then each question with the answer and its feedback. */
 @Component({
   selector: 'nr-practice-report',
-  imports: [RouterLink, Icon, PracticeTabs, FeedbackView],
+  imports: [RouterLink, Icon, PracticeTabs, FeedbackView, SpokenView, TranscriptView],
   template: `
     <main class="main">
       <nr-practice-tabs />
@@ -33,6 +33,17 @@ import { CRITERIA, CRITERION_LABEL, FeedbackView, KIND_LABEL, mean, MODE_LABEL, 
             <div class="metric"><span class="c11 c-sec">{{ criterionLabel[c] }}</span><b class="d28">{{ score(s.summary?.scores?.[c]) }}<span class="b13 c-sec"> / 5</span></b></div>
           }
         </div>
+        @if (s.summary?.spoken; as sp) {
+          <section class="card" aria-labelledby="h-oral">
+            <h2 class="h16" id="h-oral">À l’oral</h2>
+            <div class="grid3" style="gap: 12px">
+              <div class="metric"><span class="c11 c-sec">Débit moyen</span><b class="d28">{{ sp.wpm ?? '—' }}<span class="b13 c-sec"> mots/min</span></b><span class="c11 c-sec">repère : 110 à 170</span></div>
+              <div class="metric"><span class="c11 c-sec">Mots de remplissage</span><b class="d28">{{ sp.fillers }}</b><span class="c11 c-sec">{{ fillerWords(sp.fillerWords) || 'aucun' }}</span></div>
+              <div class="metric"><span class="c11 c-sec">Silences de 3 s ou plus</span><b class="d28">{{ sp.pauses }}</b><span class="c11 c-sec">sur {{ sp.answers }} réponse{{ sp.answers > 1 ? 's' : '' }}</span></div>
+            </div>
+            <p class="c11 c-sec">Ces chiffres comptent des mots et des silences, rien d’autre.</p>
+          </section>
+        }
         <div class="cols">
           <div class="mc">
             @for (q of s.questions; track q.id) {
@@ -41,7 +52,12 @@ import { CRITERIA, CRITERION_LABEL, FeedbackView, KIND_LABEL, mean, MODE_LABEL, 
                   @if (q.feedback) { <span class="badge bd-s">{{ score(mean(q.feedback)) }} / 5</span> } @else if (!q.answer) { <span class="badge bd-n">Pas de réponse</span> }</div>
                 <h2 class="h16">{{ q.text }}</h2>
                 @if (q.answer) {
-                  <p class="p13 c-sec" style="white-space: pre-wrap">{{ q.answer }}</p>
+                  @if (q.metrics) {
+                    <nr-spoken [metrics]="q.metrics" />
+                    <nr-transcript [text]="q.answer" [fillers]="q.metrics.fillers" />
+                  } @else {
+                    <p class="p13 c-sec" style="white-space: pre-wrap">{{ q.answer }}</p>
+                  }
                   @if (q.feedback) { <nr-feedback [feedback]="q.feedback" /> }
                   @else { <p class="callout warn">Pas d’avis sur cette réponse. <a [routerLink]="['/app/entrainement/seances', s.id]">Redemander l’avis</a></p> }
                 }
@@ -64,6 +80,10 @@ import { CRITERIA, CRITERION_LABEL, FeedbackView, KIND_LABEL, mean, MODE_LABEL, 
   `,
 })
 export class PracticeReport {
+  protected fillerWords(w: Record<string, number> | undefined): string {
+    return Object.entries(w ?? {}).map(([k, n]) => `« ${k} » ×${n}`).join(' · ');
+  }
+
   readonly id = input.required<string>();
 
   private readonly api = inject(Api);

@@ -1,0 +1,50 @@
+# grafana/grafana 10.5.15. Reached only through kubectl port-forward (not on the internet).
+# Admin password: Secret grafana-admin, made from .env (GRAFANA_ADMIN_PASSWORD) by scripts/k8s-secrets.mjs.
+admin:
+  existingSecret: grafana-admin
+  userKey: admin-user
+  passwordKey: admin-password
+persistence:
+  enabled: true
+  size: 1Gi
+resources:
+  requests: {cpu: 20m, memory: 96Mi}
+  limits: {memory: 256Mi}
+grafana.ini:
+  analytics:
+    reporting_enabled: false
+    check_for_updates: false
+    check_for_plugin_updates: false
+  users:
+    allow_sign_up: false
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        url: http://prometheus-server.monitoring.svc.cluster.local
+        isDefault: true
+      - name: Loki
+        type: loki
+        url: http://loki.monitoring.svc.cluster.local:3100
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: default
+        orgId: 1
+        folder: nextrole
+        type: file
+        options:
+          path: /var/lib/grafana/dashboards/default
+dashboards:
+  default:
+    jvm-micrometer:
+      gnetId: 4701
+      revision: 10
+      datasource: Prometheus
+    spring-boot:
+      gnetId: 19004
+      revision: 1
+      datasource: Prometheus

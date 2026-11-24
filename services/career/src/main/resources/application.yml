@@ -2,6 +2,10 @@
 spring:
   application:
     name: career
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/career}
     username: ${DB_USER:career_app}
@@ -43,7 +47,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       probes:
@@ -71,6 +75,8 @@ career:
     cron: ${CAREER_SEARCH_CRON:-}
     pages-per-run: ${CAREER_SEARCH_PAGES:80}
     max-age-days: ${CAREER_SEARCH_MAX_AGE_DAYS:30}
+    # With no open offer at all, a run starts by itself (checked every hour, at most every 6 hours).
+    auto-when-empty: ${CAREER_SEARCH_AUTO_WHEN_EMPTY:true}
 
 logging:
   pattern:

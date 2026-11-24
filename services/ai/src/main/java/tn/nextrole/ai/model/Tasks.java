@@ -15,6 +15,7 @@ public final class Tasks {
     public static final List<Task> ALL = List.of(
             new Task("onboarding.interview", "Entretien de départ : questions de relance", "Court, fréquent : un modèle rapide suffit."),
             new Task("cv.write", "Rédaction du CV", "Une longue réponse JSON en français : un modèle solide."),
+            new Task("cv.import", "Import d’un CV (PDF ou Word)", "Un JSON du parcours, fidèle au texte du CV."),
             new Task("offer.read", "Lecture d’une offre collée", "Un petit JSON : poste, entreprise, ville, compétences."),
             new Task("cv.offer", "CV pour une offre", "Un plan JSON court, vérifié contre le CV."),
             new Task("letter.write", "Lettre de motivation", "Un texte de 150 à 200 mots, bien écrit."),

@@ -8,3 +8,7 @@ env:
   DB_OWNER_USER: ai_owner
   RABBITMQ_HOST: rabbitmq.data.svc.cluster.local
   JWKS_URI: http://account.nextrole.svc.cluster.local:8080/internal/jwks
+# Voice to text: faster-whisper « small » in the same pod (deploy/whisper/Dockerfile).
+whisper:
+  enabled: true
+  image: nextrole.local/whisper:small-1

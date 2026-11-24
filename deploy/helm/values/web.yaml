@@ -2,6 +2,7 @@
 # Traefik sends /api to the gateway and everything else here.
 image:
   repository: nextrole.local/web
+metrics: false
 probes:
   liveness: /healthz
   readiness: /healthz

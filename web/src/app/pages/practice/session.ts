@@ -1,4 +1,5 @@
 import { Component, computed, inject, input, OnDestroy, signal } from '@angular/core';
+import { Voice } from '../../core/voice';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Api, messageOf } from '../../core/api';
@@ -6,12 +7,15 @@ import { fmtDay } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Ask, Confirm } from '../../core/modal';
 import { Toaster } from '../../core/toast';
-import { FeedbackView, KIND_LABEL, MODE_LABEL, Question, Session } from './common';
+import { FeedbackView, KIND_LABEL, MODE_LABEL, Question, Session, SpokenView, TranscriptView } from './common';
+import { Recorded, Recorder } from './recorder';
+import { NgTemplateOutlet } from '@angular/common';
 
-/** S03: one question at a time, a written answer, then the AI's feedback on its content. */
+/** S03 and M3: one question at a time, a written or spoken answer (audio, video), then the AI's feedback on its content. */
 @Component({
   selector: 'nr-practice-session',
-  imports: [FormsModule, RouterLink, Icon, Confirm, FeedbackView],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, Icon, Confirm, FeedbackView, Voice, Recorder, SpokenView, TranscriptView],
+  styles: `.replay { width: 100%; max-width: 560px; border-radius: 12px; background: #0f1f19; } audio { width: 100%; max-width: 560px; }`,
   styleUrl: '../../../design/boards/S03-coach-session.css',
   template: `
     <main class="main">
@@ -24,7 +28,13 @@ import { FeedbackView, KIND_LABEL, MODE_LABEL, Question, Session } from './commo
         <div class="ph">
           <div class="hd"><a class="c11s" routerLink="/app/entrainement">← Mes séances</a>
             <h1 class="d28">{{ s.title }}</h1>
-            <div class="row wrap"><span class="badge bd-n">{{ modeLabel[s.mode] }}</span><span class="c11 c-sec">{{ s.language === 'en' ? 'en anglais' : 'en français' }} · créée le {{ day(s.createdAt) }}</span></div></div>
+            <div class="row wrap" style="gap: 10px">
+              <div class="seg" role="radiogroup" aria-label="Mode de réponse">
+                @for (m of modes; track m.v) {
+                  <button type="button" role="radio" [attr.aria-checked]="s.mode === m.v" [class.is-active]="s.mode === m.v" [disabled]="busy()" (click)="setMode(m.v)"><svg [nrIcon]="m.icon"></svg>{{ m.label }}</button>
+                }
+              </div>
+              <span class="c11 c-sec">{{ s.language === 'en' ? 'en anglais' : 'en français' }} · créée le {{ day(s.createdAt) }}</span></div></div>
           <div class="row wrap">
             @if (answeredCount() > 0) {
               <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="finish()">Terminer et voir le rapport</button>
@@ -58,10 +68,20 @@ import { FeedbackView, KIND_LABEL, MODE_LABEL, Question, Session } from './commo
 
               <section class="card" aria-labelledby="h-answer">
                 <div class="card-h"><h2 class="h16" id="h-answer">Votre réponse</h2>
-                  @if (q.feedback) { <span class="badge bd-s"><span class="dot"></span>Avec avis</span> }
-                  @else if (q.answer) { <span class="badge bd-n">Sans avis</span> }</div>
+                  <span class="row" style="gap: 8px">
+                    @if (q.metrics && q.takes) { <span class="badge bd-n">Prise {{ q.takes }}</span> }
+                    @if (q.feedback) { <span class="badge bd-s"><span class="dot"></span>Avec avis</span> }
+                    @else if (q.answer) { <span class="badge bd-n">Sans avis</span> }</span></div>
                 @if (q.answer && !editing()) {
-                  <p class="p13" style="white-space: pre-wrap">{{ q.answer }}</p>
+                  @if (q.metrics) {
+                    @if (replays()[q.id]; as r) { <ng-container *ngTemplateOutlet="replay; context: { $implicit: r }" /> }
+                    <nr-spoken [metrics]="q.metrics" />
+                    <b class="t13">Transcription</b>
+                    <nr-transcript [text]="q.answer" [fillers]="q.metrics.fillers" />
+                    <span class="c11 c-sec">Transcription automatique, relue par vous. @if (!replays()[q.id]) { Le son n’est pas gardé : il n’est plus disponible. }</span>
+                  } @else {
+                    <p class="p13" style="white-space: pre-wrap">{{ q.answer }}</p>
+                  }
                   <div class="row wrap">
                     <button class="btn btn-secondary btn-sm" type="button" (click)="redo(q)"><svg nrIcon="refresh"></svg>Refaire cette réponse</button>
                     <button class="btn btn-ghost btn-sm" type="button" (click)="clear(q)">Supprimer cette réponse</button>
@@ -69,12 +89,32 @@ import { FeedbackView, KIND_LABEL, MODE_LABEL, Question, Session } from './commo
                 } @else if (countdown() > 0) {
                   <div class="callout brand" aria-live="polite"><svg nrIcon="timer"></svg><span>Réfléchissez : <b>{{ countdown() }} s</b>. La zone de réponse s’ouvre ensuite.</span>
                     <button class="btn btn-ghost btn-sm" type="button" (click)="stopCountdown()">Répondre maintenant</button></div>
+                } @else if (s.mode !== 'text' && !pending()) {
+                  <nr-recorder [mode]="s.mode === 'video' ? 'video' : 'audio'" [lang]="s.language" [disabled]="busy()" (recorded)="took($event)" />
+                  <ul class="c11 c-sec" style="margin: 0; padding-left: 18px">
+                    <li>Parlez comme au recruteur : la situation, ce que vous avez fait, le résultat.</li>
+                    <li>Vous relisez la transcription avant de l’envoyer. Le son reste dans ce navigateur, pour la réécoute.</li>
+                  </ul>
+                  @if (q.answer) { <div><button class="btn btn-ghost btn-sm" type="button" (click)="editing.set(false)">Annuler</button></div> }
+                } @else if (pending(); as p) {
+                  <ng-container *ngTemplateOutlet="replay; context: { $implicit: { url: p.replay, kind: p.kind } }" />
+                  <nr-spoken [metrics]="p.metrics" />
+                  <form class="col" (ngSubmit)="send(q)">
+                    <label class="field"><span class="lbl">Transcription : corrigez les mots mal reconnus</span>
+                      <span class="input area"><textarea name="answer" rows="7" maxlength="6000" [(ngModel)]="draft"></textarea></span></label>
+                    <div class="row between wrap">
+                      <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="retake()"><svg nrIcon="refresh"></svg>Refaire l’enregistrement</button>
+                      <button class="btn btn-primary" type="submit" [disabled]="busy() || !draft.trim()">{{ busy() ? 'L’IA lit votre réponse…' : 'Envoyer ma réponse' }}</button>
+                    </div>
+                  </form>
                 } @else {
                   <form class="col" (ngSubmit)="send(q)">
                     <label class="field"><span class="sr-only">Votre réponse</span>
                       <span class="input area"><textarea name="answer" rows="9" maxlength="6000" [(ngModel)]="draft"
                         placeholder="Écrivez comme vous parleriez au recruteur. Pour une situation vécue : la situation, ce que vous avez fait, le résultat."></textarea></span>
                       <span class="hint">{{ words() }} mots · environ {{ minutes() }} à l’oral</span></label>
+                    <div class="row wrap" style="gap: 8px"><nr-voice [lang]="s.language === 'en' ? 'en' : 'fr'" [disabled]="busy()" (text)="addVoice('draft', $event)" />
+                      <span class="c11 c-sec">Parlez comme en entretien ; vous relisez le texte avant de l’envoyer.</span></div>
                     <div class="row between wrap">
                       @if (q.answer) { <button class="btn btn-ghost" type="button" (click)="editing.set(false)">Annuler</button> } @else { <span></span> }
                       <button class="btn btn-primary" type="submit" [disabled]="busy() || !draft.trim()">{{ busy() ? 'L’IA lit votre réponse…' : 'Envoyer ma réponse' }}</button>
@@ -108,6 +148,10 @@ import { FeedbackView, KIND_LABEL, MODE_LABEL, Question, Session } from './commo
         </div>
       }
     </main>
+    <ng-template #replay let-r>
+      @if (r.kind === 'video') { <video class="replay" [src]="r.url" controls playsinline aria-label="Votre réponse filmée"></video> }
+      @else { <audio [src]="r.url" controls aria-label="Votre réponse enregistrée"></audio> }
+    </ng-template>
     <nr-confirm [(ask)]="confirm" />
   `,
 })
@@ -125,7 +169,21 @@ export class PracticeSession implements OnDestroy {
   protected readonly editing = signal(false);
   protected readonly countdown = signal(0);
   protected readonly confirm = signal<Ask | null>(null);
+  /** The spoken answer just recorded, before it is sent. */
+  protected readonly pending = signal<Recorded | null>(null);
+  /** Replays of this visit, by question: object URLs of this browser, never uploaded. */
+  protected readonly replays = signal<Record<string, { url: string; kind: 'audio' | 'video' }>>({});
+  protected readonly modes = [
+    { v: 'text' as const, label: 'Écrit', icon: 'pen' as const },
+    { v: 'audio' as const, label: 'Audio', icon: 'mic' as const },
+    { v: 'video' as const, label: 'Vidéo', icon: 'video' as const },
+  ];
   protected draft = '';
+  protected addVoice(prop: 'answer' | 'draft' | 'body', text: string): void {
+    const self = this as unknown as Record<string, string>;
+    self[prop] = self[prop].trim() ? `${self[prop].trim()} ${text}` : text;
+  }
+
   private timer: ReturnType<typeof setInterval> | null = null;
 
   protected readonly kindLabel = KIND_LABEL;
@@ -140,6 +198,35 @@ export class PracticeSession implements OnDestroy {
 
   ngOnDestroy(): void {
     this.stopCountdown();
+    Object.values(this.replays()).forEach((r) => URL.revokeObjectURL(r.url));
+    const p = this.pending();
+    if (p) URL.revokeObjectURL(p.replay);
+  }
+
+  protected took(r: Recorded): void {
+    this.pending.set(r);
+    this.draft = r.text;
+  }
+
+  protected retake(): void {
+    const p = this.pending();
+    if (p) URL.revokeObjectURL(p.replay);
+    this.pending.set(null);
+    this.draft = '';
+  }
+
+  protected async setMode(mode: 'text' | 'audio' | 'video'): Promise<void> {
+    if (this.session()?.mode === mode) return;
+    this.busy.set(true);
+    try {
+      const s = await this.api.put<Session>(`/api/coach/practice/sessions/${this.id()}/mode`, { mode });
+      this.session.update((old) => (old ? { ...old, mode: s.mode } : old));
+      this.retake();
+    } catch (e) {
+      this.toast.error(messageOf(e));
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   private async load(): Promise<void> {
@@ -171,6 +258,7 @@ export class PracticeSession implements OnDestroy {
   protected go(i: number): void {
     this.index.set(i);
     this.editing.set(false);
+    this.retake();
     const q = this.session()?.questions[i];
     this.draft = q?.answer ?? '';
     this.stopCountdown();
@@ -178,7 +266,8 @@ export class PracticeSession implements OnDestroy {
   }
 
   protected redo(q: Question): void {
-    this.draft = q.answer ?? '';
+    this.retake();
+    this.draft = this.session()?.mode === 'text' ? q.answer ?? '' : '';
     this.editing.set(true);
   }
 
@@ -203,9 +292,17 @@ export class PracticeSession implements OnDestroy {
   protected async send(q: Question): Promise<void> {
     this.busy.set(true);
     try {
-      const updated = await this.api.put<Question>(`/api/coach/practice/sessions/${this.id()}/questions/${q.id}/answer`, { answer: this.draft.trim() });
+      const p = this.pending();
+      const updated = await this.api.put<Question>(`/api/coach/practice/sessions/${this.id()}/questions/${q.id}/answer`,
+        { answer: this.draft.trim(), metrics: p?.metrics ?? null });
       this.replace(updated);
       this.editing.set(false);
+      if (p) {
+        const old = this.replays()[q.id];
+        if (old) URL.revokeObjectURL(old.url);
+        this.replays.update((r) => ({ ...r, [q.id]: { url: p.replay, kind: p.kind } }));
+        this.pending.set(null);
+      }
       if (updated.feedbackError) this.toast.error(updated.feedbackError);
     } catch (e) {
       this.toast.error(messageOf(e));

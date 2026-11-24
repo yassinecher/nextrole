@@ -31,6 +31,7 @@ class AiFlowTest extends ServiceIntegrationTest {
 
     private static final List<String> PROMPTS = new CopyOnWriteArrayList<>();
     private static final List<String> KEYS = new CopyOnWriteArrayList<>();
+    private static final List<String> VOICE = new CopyOnWriteArrayList<>();
     private static final HttpServer STUB = stub();
 
     @DynamicPropertySource
@@ -39,6 +40,7 @@ class AiFlowTest extends ServiceIntegrationTest {
         registry.add("nextrole.ai.key-encryption-key", () -> java.util.Base64.getEncoder().encodeToString(new byte[32]));
         registry.add("nextrole.ai.allow-local-http", () -> "true");
         registry.add("nextrole.ai.nvidia.api-key", () -> "");
+        registry.add("nextrole.ai.whisper-url", () -> "http://localhost:" + STUB.getAddress().getPort());
     }
 
     @AfterAll
@@ -113,6 +115,22 @@ class AiFlowTest extends ServiceIntegrationTest {
                 .contains("2020-2024");
     }
 
+    @Test
+    void voiceBecomesText() {
+        String user = bearer(UUID.randomUUID(), "candidate", "ai");
+        var answer = upload("/api/ai/voice?lang=fr", "audio", "answer.webm", "OggS-sound".getBytes(StandardCharsets.UTF_8), user);
+        assertThat(answer.statusCode()).as(answer.body()).isEqualTo(200);
+        assertThat(read(answer).get("text").asString()).isEqualTo("Bonjour, je suis développeuse.");
+        assertThat(VOICE.getLast()).isEqualTo("lang=fr 10");
+        assertThat(upload("/api/ai/voice?lang=xx", "audio", "a.webm", "OggS".getBytes(StandardCharsets.UTF_8), user).statusCode()).isEqualTo(200);
+        assertThat(VOICE.getLast()).startsWith("lang=auto");
+        assertThat(read(upload("/api/ai/voice", "audio", "a.webm", "BAD".getBytes(StandardCharsets.UTF_8), user)).get("error").asString())
+                .isEqualTo("unreadable_audio");
+        assertThat(read(upload("/api/ai/voice", "audio", "a.webm", "DOWN".getBytes(StandardCharsets.UTF_8), user)).get("error").asString())
+                .isEqualTo("voice_unavailable");
+        assertThat(upload("/api/ai/voice", "audio", "a.webm", "OggS".getBytes(StandardCharsets.UTF_8), null).statusCode()).isEqualTo(401);
+    }
+
     private static HttpServer stub() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
@@ -127,6 +145,18 @@ class AiFlowTest extends ServiceIntegrationTest {
                 byte[] bytes = reply.getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(down ? 503 : 200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            server.createContext("/transcribe", exchange -> {
+                byte[] audio = exchange.getRequestBody().readAllBytes();
+                VOICE.add(exchange.getRequestURI().getQuery() + " " + audio.length);
+                String head = new String(audio, StandardCharsets.UTF_8);
+                int status = head.startsWith("BAD") ? 400 : head.startsWith("DOWN") ? 503 : 200;
+                byte[] bytes = (status == 200 ? "{\"text\":\"Bonjour, je suis développeuse.\",\"language\":\"fr\",\"seconds\":4.2}"
+                        : "{\"error\":\"x\"}").getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(status, bytes.length);
                 exchange.getResponseBody().write(bytes);
                 exchange.close();
             });

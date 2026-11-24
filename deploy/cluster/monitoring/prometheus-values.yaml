@@ -1,0 +1,27 @@
+# prometheus-community/prometheus 30.0.0: the server only, 7 days, scrapes the pods annotated
+# prometheus.io/scrape (the 5 services: /actuator/prometheus) and kube-state-metrics.
+alertmanager:
+  enabled: false
+prometheus-pushgateway:
+  enabled: false
+prometheus-node-exporter:
+  enabled: false
+kube-state-metrics:
+  enabled: true
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 96Mi}
+server:
+  retention: 7d
+  global:
+    scrape_interval: 30s
+    evaluation_interval: 30s
+  persistentVolume:
+    size: 4Gi
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {memory: 448Mi}
+configmapReload:
+  prometheus:
+    resources:
+      limits: {memory: 32Mi}

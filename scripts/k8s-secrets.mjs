@@ -93,6 +93,12 @@ const items = [
     E2E_CANDIDATE_PASSWORD: optional('E2E_CANDIDATE_PASSWORD'),
     E2E_COACH_EMAIL: optional('E2E_COACH_EMAIL'),
     E2E_COACH_PASSWORD: optional('E2E_COACH_PASSWORD'),
+    GOOGLE_CLIENT_ID: optional('GOOGLE_CLIENT_ID'),
+    GOOGLE_CLIENT_SECRET: optional('GOOGLE_CLIENT_SECRET'),
+    GITHUB_CLIENT_ID: optional('GITHUB_CLIENT_ID'),
+    GITHUB_CLIENT_SECRET: optional('GITHUB_CLIENT_SECRET'),
+    MICROSOFT_CLIENT_ID: optional('MICROSOFT_CLIENT_ID'),
+    MICROSOFT_CLIENT_SECRET: optional('MICROSOFT_CLIENT_SECRET'),
   }),
   secret('nextrole', 'gateway-env', { INTERNAL_API_KEY: need('INTERNAL_API_KEY') }),
   secret('nextrole', 'ai-env', {
@@ -110,6 +116,10 @@ const items = [
 ];
 
 const only = process.argv.slice(2);
+// Servers only (the local cluster has no monitoring namespace): asked for by name.
+if (only.includes('monitoring')) {
+  items.push(secret('monitoring', 'grafana-admin', { 'admin-user': 'admin', 'admin-password': need('GRAFANA_ADMIN_PASSWORD') }));
+}
 const selected = only.length ? items.filter((s) => only.includes(s.metadata.namespace)) : items;
 const context = process.env.KUBE_CONTEXT || 'docker-desktop';
 const kubectl = process.env.KUBECTL || 'kubectl';

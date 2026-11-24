@@ -216,7 +216,7 @@ public class ExerciseService {
                     q.path("expects").isNull() ? null : CoachDirectory.blankToNull(q.path("expects").asString(""))));
         }
         UUID sessionId = tx.execute(status -> {
-            UUID session = practice.startExerciseSession(me, e.id(), e.title(), e.language(), e.thinkSeconds(), questions);
+            UUID session = practice.startExerciseSession(me, e.id(), e.title(), e.language(), e.thinkSeconds(), e.requiresVideo(), questions);
             if (repo.startExercise(e.id(), session) == 0) {
                 throw ApiException.conflict("not_available", "Cet exercice n’est plus disponible.");
             }

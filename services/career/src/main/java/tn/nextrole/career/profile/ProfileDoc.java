@@ -141,7 +141,7 @@ public final class ProfileDoc {
             }
         }
         ArrayNode entries = (ArrayNode) doc.get("entries");
-        for (JsonNode e : list(p.get("entries"), 10)) {
+        for (JsonNode e : list(p.get("entries"), 30)) {
             String key = (text(e, "kind", 20) + "|" + text(e, "title", 160) + "|" + text(e, "org", 120)).toLowerCase(Locale.ROOT);
             boolean known = false;
             for (JsonNode x : entries) {
@@ -155,7 +155,7 @@ public final class ProfileDoc {
             }
         }
         ArrayNode skills = (ArrayNode) doc.get("skills");
-        for (JsonNode s : list(p.get("skills"), 20)) {
+        for (JsonNode s : list(p.get("skills"), 40)) {
             String name = text(s, "name", 40);
             ObjectNode existing = null;
             for (JsonNode x : skills) {
@@ -183,6 +183,18 @@ public final class ProfileDoc {
                 existing.put("level", text(l, "level", 20));
             } else if (!name.isEmpty()) {
                 languages.addObject().put("name", name).put("level", text(l, "level", 20));
+            }
+        }
+        ArrayNode links = (ArrayNode) doc.get("links");
+        for (JsonNode l : list(p.get("links"), 8)) {
+            String url = text(l, "url", 200);
+            boolean known = false;
+            for (JsonNode x : links) {
+                known |= text(x, "url", 200).equalsIgnoreCase(url);
+            }
+            if (!known && URL.matcher(url).matches()) {
+                links.addObject().put("id", UUID.randomUUID().toString()).put("label", text(l, "label", 40)).put("url", url)
+                        .put("onCv", true);
             }
         }
         ArrayNode checks = (ArrayNode) doc.get("checks");

@@ -5,11 +5,14 @@ import { fmtDay, fmtDayShort, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Criterion, CRITERIA, CRITERION_LABEL, Kind, KIND_LABEL, MODE_LABEL, PracticeTabs, score, SessionItem } from './common';
 
+interface Spoken { answers: number; wpm?: number; fillers: number; pauses: number }
+
 interface Progress {
   answers: number;
   criteria: Record<Criterion, number | null>;
   kinds: { kind: Kind; answers: number; score: number | null; weakest: Criterion | null }[];
   advice: string[];
+  spoken?: { recent: Spoken | null; before: Spoken | null };
   sessions: SessionItem[];
 }
 
@@ -106,6 +109,16 @@ interface Progress {
                 </div>
               }
             </section>
+            @if (d.spoken?.recent; as r) {
+              <section class="card" aria-labelledby="h-oral">
+                <h2 class="h16" id="h-oral">À l’oral</h2>
+                <p class="c11 c-sec">Vos {{ r.answers }} dernières réponses dites{{ d.spoken?.before ? ', comparées aux précédentes' : '' }}.</p>
+                <div class="row between"><span class="t13">Débit</span><b class="t13">{{ r.wpm ?? '—' }} mots/min @if (d.spoken?.before?.wpm; as b) { <span class="c11 c-sec">(avant : {{ b }})</span> }</b></div>
+                <div class="row between"><span class="t13">« euh » et autres, par réponse</span><b class="t13">{{ per(r.fillers, r.answers) }} @if (d.spoken?.before; as b) { <span class="c11 c-sec">(avant : {{ per(b.fillers, b.answers) }})</span> }</b></div>
+                <div class="row between"><span class="t13">Longs silences, par réponse</span><b class="t13">{{ per(r.pauses, r.answers) }} @if (d.spoken?.before; as b) { <span class="c11 c-sec">(avant : {{ per(b.pauses, b.answers) }})</span> }</b></div>
+                <p class="c11 c-sec">Repère pour le débit : 110 à 170 mots par minute.</p>
+              </section>
+            }
             <section class="card" aria-label="Les derniers conseils">
               <h2 class="h16">Les derniers conseils</h2>
               @for (a of d.advice; track $index) {
@@ -119,6 +132,10 @@ interface Progress {
   `,
 })
 export class PracticeProgress {
+  protected per(n: number, answers: number): string {
+    return answers ? (Math.round((n / answers) * 10) / 10).toLocaleString('fr-FR') : '—';
+  }
+
   private readonly api = inject(Api);
 
   protected readonly data = signal<Progress | null>(null);

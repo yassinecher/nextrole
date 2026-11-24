@@ -1,0 +1,97 @@
+package tn.nextrole.ai.web;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.multipart.MultipartFile;
+import tn.nextrole.ai.AiProperties;
+import tn.nextrole.platform.web.ApiException;
+import tn.nextrole.platform.web.RateLimiter;
+import tn.nextrole.platform.web.ServiceClients;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Voice to text (S23, S35, M3): the recorded answer goes to the whisper sidecar of this pod and
+ * comes back as text, for the user to read and correct before sending. The audio is never stored
+ * nor sent outside the server; only its length is logged.
+ */
+@RestController
+class VoiceController {
+
+    /** metrics: words and silences of the recording (length, words per minute, long silences, « euh »). */
+    record Transcript(String text, String language, double seconds, JsonNode metrics) {
+    }
+
+    private static final Logger log = LoggerFactory.getLogger(VoiceController.class);
+    private static final long MAX_BYTES = 12L * 1024 * 1024;
+    private static final Set<String> LANGS = Set.of("fr", "en", "ar", "auto");
+
+    private final RestClient whisper;
+    private final RateLimiter limits;
+
+    VoiceController(AiProperties properties, RateLimiter limits) {
+        this.whisper = ServiceClients.create(properties.whisperUrl(), properties.voiceTimeout());
+        this.limits = limits;
+    }
+
+    @PostMapping(path = "/api/ai/voice", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    Transcript transcribe(@AuthenticationPrincipal Jwt jwt, @RequestParam("audio") MultipartFile audio,
+                          @RequestParam(name = "lang", defaultValue = "auto") String lang) {
+        limits.check("voice:" + jwt.getSubject(), 60, Duration.ofHours(1));
+        if (audio == null || audio.isEmpty()) {
+            throw ApiException.badRequest("no_audio", "Aucun son reçu. Vérifiez le micro.");
+        }
+        if (audio.getSize() > MAX_BYTES) {
+            throw ApiException.badRequest("audio_too_long", "L’enregistrement est trop long : 3 minutes au plus.");
+        }
+        byte[] bytes;
+        try {
+            bytes = audio.getBytes();
+        } catch (IOException e) {
+            throw ApiException.badRequest("no_audio", "Aucun son reçu. Vérifiez le micro.");
+        }
+        String language = LANGS.contains(lang) ? lang : "auto";
+        JsonNode body;
+        try {
+            body = whisper.post().uri(u -> u.path("/transcribe").queryParam("lang", language).build())
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                    .body(bytes)
+                    .retrieve()
+                    .body(JsonNode.class);
+        } catch (RestClientResponseException e) {
+            int status = e.getStatusCode().value();
+            if (status == 413) {
+                throw ApiException.badRequest("audio_too_long", "L’enregistrement est trop long : 3 minutes au plus.");
+            }
+            if (status == 400) {
+                throw ApiException.badRequest("unreadable_audio", "Ce son n’a pas pu être lu. Réessayez, ou écrivez votre réponse.");
+            }
+            log.warn("Whisper answered {}", status);
+            throw unavailable();
+        } catch (RestClientException e) {
+            log.warn("Whisper not reached: {}", e.getClass().getSimpleName());
+            throw unavailable();
+        }
+        if (body == null) {
+            throw unavailable();
+        }
+        log.info("Voice: {} s transcribed", body.path("seconds").asDouble());
+        return new Transcript(body.path("text").asString(""), body.path("language").asString(""), body.path("seconds").asDouble(),
+                body.path("metrics").isObject() ? body.get("metrics") : null);
+    }
+
+    private static ApiException unavailable() {
+        return ApiException.unavailable("voice_unavailable", "La voix n’est pas disponible pour le moment. Écrivez votre réponse.");
+    }
+}

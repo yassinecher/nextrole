@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -51,6 +52,8 @@ class CareerFlowTest extends ServiceIntegrationTest {
         String base = "http://localhost:" + STUB.getAddress().getPort();
         registry.add("nextrole.career.ai-url", () -> base);
         registry.add("nextrole.career.account-url", () -> base);
+        // Tests never start a real deep search
+        registry.add("career.search.auto-when-empty", () -> "false");
     }
 
     @AfterAll
@@ -432,6 +435,17 @@ class CareerFlowTest extends ServiceIntegrationTest {
         assertThat(read(get("/api/career/search?zone=tunisia", token)).get("items")).hasSize(1);
         assertThat(read(get("/api/career/search?zone=world", token)).get("items").get(0).get("source").asString()).isEqualTo("Remotive");
 
+        // The radar: employers learned from the offers that fit, one entry for « Vermeg SA » and « VERMEG »
+        rls.asSystem(() -> {
+            jdbc.sql("update career.jobs set company = 'Vermeg SA' where key = 'keejob:1'").update();
+            jdbc.sql("update career.jobs set company = 'VERMEG' where key = 'remotive:3'").update();
+            jdbc.sql("update career.jobs set company = 'Fiduciaire' where key = 'tanitjobs:2'").update();
+        });
+        JsonNode radar = read(get("/api/career/search/companies", token));
+        assertThat(radar.get("total").asInt()).as("the accountant's firm does not fit").isEqualTo(1);
+        assertThat(radar.get("items").get(0).get("offers").asInt()).isEqualTo(2);
+        assertThat(radar.get("items").get(0).get("bestScore").asInt()).isEqualTo(90);
+
         // An offer of the search becomes an application, once
         String jobId = keejob.get("id").asString();
         var fromSearch = post("/api/career/applications", Map.of("jobId", jobId), token);
@@ -462,6 +476,89 @@ class CareerFlowTest extends ServiceIntegrationTest {
                 JSON.readTree("{\"userId\":\"" + amine + "\"}"))));
         assertThat(read(get("/api/career/applications", token)).get("items")).isEmpty();
         assertThat(read(get("/api/career/search", token)).get("total").asInt()).as("no profile: every offer").isEqualTo(3);
+    }
+
+    @Test
+    void cvImport() throws Exception {
+        UUID nour = UUID.randomUUID();
+        String token = bearer(nour, "candidate", "career", "ai");
+        String cv = """
+                Yasmine Trabelsi
+                yasmine.t@example.com | +216 22 123 456 | linkedin.com/in/yasmine-t
+                Développeuse Angular
+                Expérience
+                Stage chez Sofrecom, Tunis, 2025
+                Application de suivi des clients en Angular et Spring Boot.
+                Formation
+                Diplôme d'ingénieur, ESPRIT, 2021 - 2026
+                """;
+        REPLIES.put("cv.import", """
+                {"profile":{"target":"Développeuse Angular","city":"Tunis"},
+                 "entries":[{"kind":"job","title":"Stage","org":"Sofrecom","place":"Tunis","dates":"2025","text":"","bullets":["Application de suivi des clients"],"tools":["Angular","Spring Boot"]},
+                            {"kind":"education","title":"Diplôme d'ingénieur","org":"ESPRIT","dates":"2021 - 2026","bullets":[]}],
+                 "skills":[{"name":"Angular","evidence":"Stage chez Sofrecom"}],"languages":[]}""");
+
+        for (String kind : List.of("pdf", "docx")) {
+            byte[] file = kind.equals("pdf") ? pdf(cv) : docx(cv);
+            HttpResponse<String> response = upload("/api/career/profile/import", "file", "cv." + kind, file, token);
+            assertThat(response.statusCode()).as(kind + ": " + response.body()).isEqualTo(200);
+            JsonNode read = read(response);
+            assertThat(read.get("entries").asInt()).isEqualTo(2);
+            assertThat(read.get("skills").asInt()).isEqualTo(1);
+            assertThat(read.get("proposal").get("links").get(0).get("label").asString()).isEqualTo("LinkedIn");
+            String call = AI_CALLS.getLast();
+            assertThat(call).contains("cv.import", "Sofrecom", "\"Yasmine\"", "\"Trabelsi\"", "\"Sarra\"")
+                    .doesNotContain("yasmine.t@example.com", "linkedin.com", "22 123 456").contains("2021 - 2026");
+        }
+
+        // Not a CV file, an empty one, a scan without text
+        assertThat(read(upload("/api/career/profile/import", "file", "photo.png", new byte[] {1, 2, 3, 4}, token)).get("error").asString())
+                .isEqualTo("unsupported_file");
+        assertThat(read(upload("/api/career/profile/import", "file", "cv.pdf", pdf("Yasmine"), token)).get("error").asString())
+                .isEqualTo("no_text");
+
+        // Nothing saved until accepted
+        assertThat(read(get("/api/career/profile", token)).get("doc").get("entries")).isEmpty();
+        JsonNode proposal = read(upload("/api/career/profile/import", "file", "cv.docx", docx(cv), token)).get("proposal");
+        JsonNode profile = read(post("/api/career/profile/import/accept", proposal, token));
+        assertThat(profile.get("doc").get("entries")).hasSize(2);
+        assertThat(profile.get("doc").get("skills").get(0).get("source").asString()).isEqualTo("cv");
+        assertThat(profile.get("doc").get("links").get(0).get("url").asString()).isEqualTo("https://linkedin.com/in/yasmine-t");
+        assertThat(profile.get("doc").get("target").asString()).isEqualTo("Développeuse Angular");
+    }
+
+    private static byte[] pdf(String text) throws IOException {
+        try (org.apache.pdfbox.pdmodel.PDDocument doc = new org.apache.pdfbox.pdmodel.PDDocument();
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            org.apache.pdfbox.pdmodel.PDPage page = new org.apache.pdfbox.pdmodel.PDPage();
+            doc.addPage(page);
+            org.apache.pdfbox.pdmodel.font.PDType1Font font = new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                    org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA);
+            try (org.apache.pdfbox.pdmodel.PDPageContentStream content = new org.apache.pdfbox.pdmodel.PDPageContentStream(doc, page)) {
+                content.beginText();
+                content.setFont(font, 11);
+                content.setLeading(15);
+                content.newLineAtOffset(50, 740);
+                for (String line : text.split("\n")) {
+                    content.showText(line);
+                    content.newLine();
+                }
+                content.endText();
+            }
+            doc.save(out);
+            return out.toByteArray();
+        }
+    }
+
+    private static byte[] docx(String text) throws IOException {
+        try (org.apache.poi.xwpf.usermodel.XWPFDocument doc = new org.apache.poi.xwpf.usermodel.XWPFDocument();
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            for (String line : text.split("\n")) {
+                doc.createParagraph().createRun().setText(line);
+            }
+            doc.write(out);
+            return out.toByteArray();
+        }
     }
 
     private void job(String key, String source, String zone, String title, String location, String description) {

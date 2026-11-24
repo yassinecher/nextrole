@@ -14,12 +14,12 @@ export const routes: Routes = [
   { path: 'a-propos', title: 'À propos', loadComponent: () => import('./pages/public/about').then((m) => m.AboutPage) },
   { path: 'confidentialite', title: 'Confidentialité', loadComponent: () => import('./pages/public/privacy').then((m) => m.PrivacyPage) },
   { path: 'devenir-coach', title: 'Devenir coach', loadComponent: () => import('./pages/coaching/become-coach').then((m) => m.BecomeCoach) },
-  { path: 'pro/releve', title: 'Relevé · PDF', canActivate: [signedIn, hasRole('coach', 'admin')], loadComponent: () => import('./pages/pro/statement').then((m) => m.EarningsStatement) },
+  { path: 'pro/releve', title: 'Relevé · PDF', canActivate: [signedIn, hasRole('coach')], loadComponent: () => import('./pages/pro/statement').then((m) => m.EarningsStatement) },
   { path: 'cv/imprimer', title: 'CV · PDF', canActivate: [signedIn], loadComponent: () => import('./pages/career/cv-print').then((m) => m.CvPrint) },
   { path: 'paiement/retour', title: 'Paiement', canActivate: [signedIn], loadComponent: () => import('./pages/candidate/payment-return').then((m) => m.PaymentReturn) },
   {
     path: 'app',
-    canActivate: [signedIn],
+    canActivate: [signedIn, hasRole('candidate')],
     data: { space: 'candidate' },
     loadComponent: shell,
     children: [
@@ -55,10 +55,11 @@ export const routes: Routes = [
   },
   {
     path: 'pro',
-    canActivate: [signedIn, hasRole('coach', 'admin')],
+    canActivate: [signedIn, hasRole('coach')],
     data: { space: 'coach' },
     loadComponent: shell,
     children: [
+      { path: 'parametres', title: 'Paramètres', loadComponent: () => import('./pages/account/settings').then((m) => m.SettingsPage) },
       { path: '', title: 'Tableau de bord', loadComponent: () => import('./pages/pro/home').then((m) => m.ProHomePage) },
       { path: 'agenda', title: 'Agenda', loadComponent: () => import('./pages/pro/agenda').then((m) => m.ProAgendaPage) },
       { path: 'seances/:id', title: 'Séance', loadComponent: () => import('./pages/pro/session').then((m) => m.ProSessionPage) },
@@ -70,6 +71,7 @@ export const routes: Routes = [
       { path: 'revenus', title: 'Revenus', loadComponent: () => import('./pages/pro/earnings').then((m) => m.ProEarningsPage) },
       { path: 'avis', title: 'Avis', loadComponent: () => import('./pages/pro/reviews').then((m) => m.ProReviewsPage) },
       { path: 'profil', title: 'Mon profil public', loadComponent: () => import('./pages/pro/profile').then((m) => m.ProProfilePage) },
+      { path: 'programmes', title: 'Programmes', data: { focus: 'formats' }, loadComponent: () => import('./pages/pro/profile').then((m) => m.ProProfilePage) },
     ],
   },
   {
@@ -78,6 +80,7 @@ export const routes: Routes = [
     data: { space: 'admin' },
     loadComponent: shell,
     children: [
+      { path: 'parametres', title: 'Paramètres', loadComponent: () => import('./pages/account/settings').then((m) => m.SettingsPage) },
       { path: '', title: 'Vue d’ensemble', loadComponent: () => import('./pages/admin/overview').then((m) => m.AdminOverview) },
       { path: 'ia', title: 'IA', loadComponent: () => import('./pages/admin/ai').then((m) => m.AdminAi) },
       { path: 'recherche', title: 'Recherche approfondie', loadComponent: () => import('./pages/admin/search').then((m) => m.AdminSearch) },

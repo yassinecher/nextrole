@@ -25,7 +25,22 @@ ingress:
   host: ""
   paths: []
 
+# Spring Boot's /actuator/prometheus, read by Prometheus in the monitoring namespace (servers only).
+metrics: true
+
 # Health checks: Spring Boot's by default; the web server answers /healthz
 probes:
   liveness: /actuator/health/liveness
   readiness: /actuator/health/readiness
+
+# Voice to text: the whisper sidecar (deploy/whisper), ai only.
+whisper:
+  enabled: false
+  image: ""
+  threads: 2
+  resources:
+    requests:
+      cpu: 50m
+      memory: 300Mi
+    limits:
+      memory: 1Gi

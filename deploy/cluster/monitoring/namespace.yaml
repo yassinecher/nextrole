@@ -1,0 +1,9 @@
+# Observability on servers (architecture §10): Prometheus (metrics), Loki (logs), Grafana (dashboards).
+# Not "restricted": the log agent reads the pods' log files on the node (hostPath).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    app.kubernetes.io/part-of: nextrole
+    pod-security.kubernetes.io/warn: baseline

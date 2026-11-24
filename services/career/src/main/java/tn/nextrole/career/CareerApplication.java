@@ -43,7 +43,7 @@ public class CareerApplication {
         @Bean
         SecurityFilterChain security(HttpSecurity http) throws Exception {
             PlatformSecurity.apply(http).authorizeHttpRequests(a -> a
-                    .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
+                    .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/error").permitAll()
                     .requestMatchers("/internal/**").permitAll()
                     .requestMatchers("/api/career/admin/**").hasRole("ADMIN")
                     .requestMatchers("/api/career/**").authenticated()

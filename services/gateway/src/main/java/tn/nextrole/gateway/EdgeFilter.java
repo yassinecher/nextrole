@@ -35,6 +35,8 @@ public class EdgeFilter extends OncePerRequestFilter {
 
     public static final String SESSION_COOKIE = "nr_session";
     public static final String CSRF_COOKIE = "XSRF-TOKEN";
+    static final String OAUTH_COOKIE = "nr_oauth";
+    private static final java.util.regex.Pattern OAUTH_VALUE = java.util.regex.Pattern.compile("[a-z]{1,12}\\.[A-Za-z0-9_-]{20,64}\\.[A-Za-z0-9_-]{20,64}");
     public static final String CSRF_HEADER = "X-XSRF-TOKEN";
     static final String LOGOUT_PATH = "/api/account/auth/logout";
     static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
@@ -87,10 +89,22 @@ public class EdgeFilter extends OncePerRequestFilter {
         MutableHeadersRequest forwarded = new MutableHeadersRequest(request);
         // X-Forwarded-For is added again by the routes, from the address Tomcat resolved.
         DROPPED.forEach(forwarded::remove);
+        // account alone gets cookies: the session, and the short sign-in cookie of Google, GitHub or Microsoft.
+        String oauth = "account".equals(service) ? cookie(request, OAUTH_COOKIE) : null;
+        if (oauth != null && !OAUTH_VALUE.matcher(oauth).matches()) {
+            oauth = null;
+        }
+        java.util.List<String> kept = new java.util.ArrayList<>();
         if ("account".equals(service) && session != null) {
-            forwarded.set(HttpHeaders.COOKIE, SESSION_COOKIE + "=" + session);
-        } else {
+            kept.add(SESSION_COOKIE + "=" + session);
+        }
+        if (oauth != null) {
+            kept.add(OAUTH_COOKIE + "=" + oauth);
+        }
+        if (kept.isEmpty()) {
             forwarded.remove(HttpHeaders.COOKIE);
+        } else {
+            forwarded.set(HttpHeaders.COOKIE, String.join("; ", kept));
         }
         if (session != null) {
             try {

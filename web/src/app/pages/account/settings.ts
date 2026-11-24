@@ -49,6 +49,9 @@ import { Toaster } from '../../core/toast';
 
           <section class="card" aria-labelledby="h-pw">
             <h2 class="h16" id="h-pw">Mot de passe</h2>
+            @if (auth.user()?.hasPassword === false) {
+              <p class="b13" style="margin: 0">Vous vous connectez avec Google, Microsoft ou GitHub : ce compte n’a pas de mot de passe nextrole.</p>
+            } @else {
             <form (ngSubmit)="changePassword()" style="display: flex; flex-direction: column; gap: 14px">
               <label class="field"><span class="lbl">Mot de passe actuel</span>
                 <span class="input" [class.is-invalid]="pwError()?.code === 'wrong_password' || pwError()?.fields?.['current']"><svg nrIcon="lock"></svg><input type="password" name="current" [(ngModel)]="current" autocomplete="current-password" required /></span>
@@ -67,16 +70,31 @@ import { Toaster } from '../../core/toast';
               <p class="c11 c-sec" style="margin: 0">Vos autres sessions seront fermées.</p>
               <div><button class="btn btn-primary" type="submit" [disabled]="busy() === 'password'">Changer le mot de passe</button></div>
             </form>
+            }
           </section>
         </div>
 
         <aside class="sc" style="display: flex; flex-direction: column; gap: 20px; min-width: 0">
           <section class="card" aria-labelledby="h-keep">
             <h2 class="h16" id="h-keep">Ce que nextrole garde</h2>
-            <span class="li b13"><svg nrIcon="check"></svg>Vos réponses à l’entretien CV</span>
-            <span class="li b13"><svg nrIcon="check"></svg>Votre CV et les CV adaptés à chaque offre</span>
-            <span class="li b13"><svg nrIcon="check"></svg>Vos candidatures, lettres et étapes</span>
-            <span class="li b13"><svg nrIcon="check"></svg>Vos entraînements et leurs rapports</span>
+            @switch (auth.user()?.role) {
+              @case ('coach') {
+                <span class="li b13"><svg nrIcon="check"></svg>Votre profil public et vos avis</span>
+                <span class="li b13"><svg nrIcon="check"></svg>Vos créneaux, séances et comptes rendus</span>
+                <span class="li b13"><svg nrIcon="check"></svg>Vos messages et exercices</span>
+                <span class="li b13"><svg nrIcon="check"></svg>Vos revenus</span>
+              }
+              @case ('admin') {
+                <span class="li b13"><svg nrIcon="check"></svg>Votre compte</span>
+                <span class="li b13"><svg nrIcon="check"></svg>Le journal de vos actions d’administration</span>
+              }
+              @default {
+                <span class="li b13"><svg nrIcon="check"></svg>Vos réponses à l’entretien CV</span>
+                <span class="li b13"><svg nrIcon="check"></svg>Votre CV et les CV adaptés à chaque offre</span>
+                <span class="li b13"><svg nrIcon="check"></svg>Vos candidatures, lettres et étapes</span>
+                <span class="li b13"><svg nrIcon="check"></svg>Vos entraînements et leurs rapports</span>
+              }
+            }
           </section>
           <section class="card" aria-labelledby="h-ai">
             <h2 class="h16" id="h-ai">Ce que l’IA reçoit</h2>

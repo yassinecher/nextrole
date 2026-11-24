@@ -14,6 +14,12 @@ spec:
     metadata:
       labels:
         {{- include "service.labels" . | nindent 8 }}
+      {{- if .Values.metrics }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /actuator/prometheus
+      {{- end }}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -70,6 +76,36 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+        {{- with .Values.whisper }}
+        {{- if .enabled }}
+        # Voice to text on 127.0.0.1:9000, for the app container only. No readiness probe: the
+        # service stays ready while the model loads, and answers « voix indisponible » meanwhile.
+        - name: whisper
+          image: {{ .image | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          env:
+            - name: WHISPER_THREADS
+              value: {{ .threads | quote }}
+            - name: OMP_NUM_THREADS
+              value: {{ .threads | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .resources | nindent 12 }}
+          livenessProbe:
+            exec:
+              command: ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=5)"]
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+        {{- end }}
+        {{- end }}
       volumes:
         - name: tmp
           emptyDir:

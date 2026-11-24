@@ -1,4 +1,5 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Voice } from '../../core/voice';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, messageOf } from '../../core/api';
@@ -16,7 +17,7 @@ interface Conversation {
 /** S49 (candidate) and S53 (coach): the conversations between a candidate and their coaches. */
 @Component({
   selector: 'nr-messages',
-  imports: [FormsModule, RouterLink, Icon],
+  imports: [FormsModule, RouterLink, Icon, Voice],
   styleUrl: '../../../design/boards/S49-messages.css',
   template: `
     <main class="main">
@@ -58,12 +59,13 @@ interface Conversation {
               } @empty {
                 <p class="b13 c-sec">Pas encore de message. Écrivez le premier.</p>
               }
+              <span class="thread-end" aria-hidden="true"></span>
             </div>
             <form class="cmp" (ngSubmit)="send(c)">
               <label class="sr-only" for="msg-body">Votre message</label>
               <span class="input area"><textarea id="msg-body" name="body" maxlength="4000" style="min-height: 64px" [(ngModel)]="body"
                 (keydown.control.enter)="send(c)" placeholder="Votre message à {{ first(c.name) }}"></textarea></span>
-              <div class="row between"><span class="c11 c-sec">Ctrl + Entrée pour envoyer</span>
+              <div class="row between"><span class="row" style="gap: 8px"><nr-voice label="Dicter" [disabled]="sending()" (text)="addVoice('body', $event)" /><span class="c11 c-sec">Ctrl + Entrée pour envoyer</span></span>
                 <button class="btn btn-primary btn-sm" type="submit" [disabled]="sending() || !body.trim()"><svg nrIcon="send"></svg>Envoyer</button></div>
             </form>
           } @else if (openId()) {
@@ -131,6 +133,11 @@ export class Messages {
   protected readonly time = fmtTime;
   protected readonly dateTime = fmtDateTime;
   protected body = '';
+  protected addVoice(prop: 'answer' | 'draft' | 'body', text: string): void {
+    const self = this as unknown as Record<string, string>;
+    self[prop] = self[prop].trim() ? `${self[prop].trim()} ${text}` : text;
+  }
+
 
   constructor() {
     const sub = this.route.queryParamMap.subscribe((q) => {
@@ -140,14 +147,27 @@ export class Messages {
       void this.loadThreads(!id);
       if (id) void this.open(id);
     });
+    // Live: the open conversation every 3 seconds, the list every 10, only while the tab is visible.
+    let tick = 0;
     const timer = setInterval(() => {
-      void this.loadThreads(false);
+      if (document.hidden) return;
+      tick++;
       const id = this.openId();
       if (id && !this.sending()) void this.open(id, true);
-    }, 30000);
+      if (tick % 3 === 0) void this.loadThreads(false);
+    }, 3000);
+    const visible = () => {
+      if (!document.hidden) {
+        void this.loadThreads(false);
+        const id = this.openId();
+        if (id) void this.open(id, true);
+      }
+    };
+    document.addEventListener('visibilitychange', visible);
     inject(DestroyRef).onDestroy(() => {
       sub.unsubscribe();
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', visible);
     });
   }
 
@@ -178,7 +198,14 @@ export class Messages {
   private async open(id: string, quiet = false): Promise<void> {
     try {
       const c = await this.api.get<Conversation>(`${this.base}/${id}`);
-      if (this.openId() === id) this.conversation.set(c);
+      const before = this.conversation();
+      const same = quiet && before?.otherId === id && before.messages.length === c.messages.length
+        && before.messages.at(-1)?.id === c.messages.at(-1)?.id
+        && before.messages.filter((m) => m.readAt).length === c.messages.filter((m) => m.readAt).length;
+      if (this.openId() === id && !same) {
+        this.conversation.set(c);
+        setTimeout(() => document.querySelector('.thread-end')?.scrollIntoView({ block: 'end' }), 0);
+      }
       if (!quiet) this.threads.update((list) => list?.map((t) => (t.otherId === id ? { ...t, unread: 0 } : t)) ?? list);
     } catch (e) {
       if (!quiet) this.error.set(messageOf(e));

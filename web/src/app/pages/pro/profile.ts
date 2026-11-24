@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Api, ApiError, messageOf } from '../../core/api';
 import { fmtDt, fmtRating } from '../../core/format';
 import { Icon } from '../../core/icons';
@@ -58,8 +58,8 @@ const STATUS: Record<string, { label: string; badge: string }> = {
               <div class="row" style="justify-content: flex-end"><button class="btn btn-primary" type="submit" [disabled]="busy()">Enregistrer</button></div>
             </form>
             <section class="card" aria-labelledby="h-formats">
-              <div class="card-h"><h2 class="h16" id="h-formats">Vos formats</h2>
-                <button class="btn btn-secondary btn-sm" type="button" (click)="editFormat(null)"><svg nrIcon="plus"></svg>Ajouter un format</button></div>
+              <div class="card-h"><h2 class="h16" id="h-formats">Vos programmes et séances</h2>
+                <button class="btn btn-secondary btn-sm" type="button" (click)="editFormat(null)"><svg nrIcon="plus"></svg>Nouveau programme</button></div>
               @for (f of p.formats; track f.id) {
                 <div class="lrow tight">
                   <div class="col" style="gap: 2px; flex: 1; min-width: 0"><b class="t13">{{ f.title }}@if (!f.active) { <span class="badge bd-o">Masqué</span> }</b>
@@ -107,6 +107,7 @@ const STATUS: Record<string, { label: string; badge: string }> = {
 export class ProProfilePage {
   private readonly api = inject(Api);
   private readonly toast = inject(Toaster);
+  private readonly route = inject(ActivatedRoute);
   protected readonly profile = signal<MyProfile | null>(null);
   protected readonly langs = signal(new Set<Language>());
   protected readonly specs = signal(new Set<Specialty>());
@@ -141,6 +142,10 @@ export class ProProfilePage {
       this.bio = p.coach.bio ?? '';
       this.langs.set(new Set(p.coach.languages));
       this.specs.set(new Set(p.coach.specialties));
+      // S44: from « Programmes » in the menu, go straight to the list.
+      if (this.route.snapshot.data['focus'] === 'formats') {
+        setTimeout(() => document.getElementById('h-formats')?.scrollIntoView({ block: 'start' }));
+      }
     } catch (e) {
       this.error.set(messageOf(e));
     }

@@ -196,6 +196,8 @@ const myApplications = await candidate.call('GET', '/api/career/applications');
 check('candidat : candidatures', myApplications.status, 200, `${myApplications.json?.items?.length ?? '?'} candidature(s)`);
 const offers = await candidate.call('GET', '/api/career/search?zone=all&limit=5');
 check('candidat : offres de la recherche', offers.status, 200, `${offers.json?.total ?? '?'} offre(s)`);
+const radar = await candidate.call('GET', '/api/career/search/companies');
+check('candidat : radar des entreprises', radar.status, 200, `${radar.json?.total ?? '?'} entreprise(s)`);
 const searchAdmin = await admin.call('GET', '/api/career/admin/search');
 check('admin : recherche approfondie', searchAdmin.status, 200, `${searchAdmin.json?.counts?.jobs ?? '?'} offre(s), programmation ${searchAdmin.json?.cron ?? '?'}`);
 check('candidat : recherche admin refusée', (await candidate.call('GET', '/api/career/admin/search')).status, 403);

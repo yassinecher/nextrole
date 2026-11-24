@@ -16,10 +16,11 @@ class AiSecurityConfig {
     @Bean
     SecurityFilterChain security(HttpSecurity http) throws Exception {
         PlatformSecurity.apply(http).authorizeHttpRequests(a -> a
-                .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
+                .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/error").permitAll()
                 // A user's internal token (aud ai) or the internal key: checked in InternalChatController
                 .requestMatchers(HttpMethod.POST, "/internal/chat").permitAll()
                 .requestMatchers("/api/ai/admin/**").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/ai/voice").authenticated()
                 .anyRequest().denyAll());
         return http.build();
     }

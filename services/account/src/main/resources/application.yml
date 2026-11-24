@@ -47,7 +47,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       probes:
@@ -75,6 +75,18 @@ nextrole:
       candidate-password: ${E2E_CANDIDATE_PASSWORD:}
       coach-email: ${E2E_COACH_EMAIL:}
       coach-password: ${E2E_COACH_PASSWORD:}
+    # Sign-in with Google, GitHub, Microsoft: a provider shows only when both values are in .env.
+    oauth:
+      public-base-url: ${PUBLIC_BASE_URL:http://localhost:3400}
+      google:
+        client-id: ${GOOGLE_CLIENT_ID:}
+        client-secret: ${GOOGLE_CLIENT_SECRET:}
+      github:
+        client-id: ${GITHUB_CLIENT_ID:}
+        client-secret: ${GITHUB_CLIENT_SECRET:}
+      microsoft:
+        client-id: ${MICROSOFT_CLIENT_ID:}
+        client-secret: ${MICROSOFT_CLIENT_SECRET:}
 
   # Konnect sandbox only; without the demo keys in .env, payments answer 503 and the rest works.
   payments:

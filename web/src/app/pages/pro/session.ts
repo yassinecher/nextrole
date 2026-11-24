@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Api, ApiError, messageOf } from '../../core/api';
@@ -11,7 +11,7 @@ import { Booking, BOOKING_STATUS, bookingTitle, GridRow, Report, Shares } from '
 interface SessionFile { booking: Booking; client: { id: string; name: string; shares: Shares; notes: string } }
 type Score = 'answers' | 'structure' | 'examples';
 
-/** S55 and S43: one session for the coach: confirm or decline, the visio link, then the report grid and its summary. */
+/** S55, S54 and S43: one session for the coach: confirm or decline, the visio link, then the report grid and its summary. */
 @Component({
   selector: 'nr-pro-session',
   imports: [FormsModule, RouterLink, Icon, Confirm],
@@ -35,6 +35,21 @@ type Score = 'answers' | 'structure' | 'examples';
           </div>
         </div>
         @if (actionError()) { <p class="callout danger" role="alert">{{ actionError() }}</p> }
+        @if (b.status === 'confirmed' && live(); as l) {
+          <section class="card" aria-labelledby="h-live" style="border-color: #173a2c; display: flex; flex-direction: column; gap: 10px">
+            <div class="row between wrap" style="gap: 12px">
+              <div><span class="badge bd-s">En cours</span>
+                <h2 class="h16" id="h-live" style="margin-top: 6px">Séance en cours · {{ l.clock }} · {{ l.left }} min restantes</h2></div>
+              <div class="row" style="gap: 8px">
+                @if (b.meetingUrl) { <a class="btn btn-secondary" [href]="b.meetingUrl" target="_blank" rel="noopener noreferrer"><svg nrIcon="video"></svg>Ouvrir la visio</a> }
+                <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="done(b)"><svg nrIcon="check"></svg>Terminer la séance</button>
+              </div>
+            </div>
+            <div class="progress" role="progressbar" aria-label="Temps écoulé" [attr.aria-valuenow]="l.pct" aria-valuemin="0" aria-valuemax="100"
+                 style="height: 6px; background: #e4e7e3; border-radius: 3px; overflow: hidden"><span [style.width.%]="l.pct" style="display: block; height: 100%; background: #173a2c"></span></div>
+            <p class="c11 c-sec">Notez chaque question dans la grille pendant la séance : tout est gardé en brouillon. Vos notes restent privées.</p>
+          </section>
+        }
         <div class="cols">
           <div class="mc">
             @if (b.status === 'requested') {
@@ -155,6 +170,21 @@ export class ProSessionPage {
     const b = this.file()?.booking;
     return !!b && new Date(b.startsAt).getTime() < Date.now();
   });
+  /** Ticks every 20 s, for the live banner (S54). */
+  private readonly now = signal(Date.now());
+  protected readonly live = computed(() => {
+    const b = this.file()?.booking;
+    if (!b) return null;
+    const start = new Date(b.startsAt).getTime();
+    const end = start + b.minutes * 60_000;
+    const now = this.now();
+    if (now < start - 5 * 60_000 || now > end + 15 * 60_000) return null;
+    return {
+      clock: fmtTime(new Date(now).toISOString()),
+      left: Math.max(0, Math.ceil((end - now) / 60_000)),
+      pct: Math.min(100, Math.max(0, Math.round(((now - start) / (end - start)) * 100))),
+    };
+  });
   protected meetingUrl = '';
   protected notes = '';
   protected acquired = '';
@@ -164,6 +194,8 @@ export class ProSessionPage {
 
   constructor() {
     void this.load();
+    const timer = setInterval(() => this.now.set(Date.now()), 20_000);
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }
 
   private async load(): Promise<void> {

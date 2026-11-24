@@ -3,6 +3,10 @@
 spring:
   application:
     name: gateway
+  # Uploads (a CV) pass through untouched: the service behind reads them.
+  servlet:
+    multipart:
+      enabled: false
   threads:
     virtual:
       enabled: true
@@ -50,7 +54,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       probes:

@@ -51,6 +51,18 @@ public class JobRepository {
                 .list();
     }
 
+    /** How many offers of the last {@code days} days are still open. */
+    int countRecent(int days) {
+        return jdbc.sql("select count(*) from career.jobs where found_at > now() - make_interval(days => ?) "
+                        + "and (valid_through is null or valid_through >= current_date)")
+                .param(days).query(Integer.class).single();
+    }
+
+    /** When the last run started, or null. */
+    OffsetDateTime lastRunStart() {
+        return jdbc.sql("select max(started_at) from career.search_runs").query(OffsetDateTime.class).list().stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
+    }
+
     Set<String> knownKeys() {
         return new HashSet<>(jdbc.sql("select key from career.jobs").query(String.class).list());
     }

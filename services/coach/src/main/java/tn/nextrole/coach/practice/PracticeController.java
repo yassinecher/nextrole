@@ -34,10 +34,15 @@ class PracticeController {
             @Min(0) @Max(30) Integer thinkSeconds,
             @Size(max = 12) List<UUID> questionIds,
             @Size(max = 12) List<UUID> bankIds,
-            UUID offerId) {
+            UUID offerId,
+            @Pattern(regexp = "text|audio|video", message = "Mode inconnu.") String mode) {
     }
 
-    record AnswerBody(@NotBlank(message = "Écrivez votre réponse.") @Size(max = 6000, message = "6 000 caractères au plus.") String answer) {
+    record AnswerBody(@NotBlank(message = "Écrivez votre réponse.") @Size(max = 6000, message = "6 000 caractères au plus.") String answer,
+                      tools.jackson.databind.JsonNode metrics) {
+    }
+
+    record ModeBody(@NotNull @Pattern(regexp = "text|audio|video", message = "Mode inconnu.") String mode) {
     }
 
     record BankBody(
@@ -75,12 +80,17 @@ class PracticeController {
             think = 0;
         }
         return practice.create(me(), new PracticeService.NewSession(body.source(), body.count(), body.language(), think,
-                body.offerId(), body.questionIds(), body.bankIds()));
+                body.offerId(), body.questionIds(), body.bankIds(), body.mode() == null ? "text" : body.mode()));
     }
 
     @GetMapping("/sessions/{id}")
     PracticeService.SessionView session(@PathVariable UUID id) {
         return practice.view(id);
+    }
+
+    @PutMapping("/sessions/{id}/mode")
+    PracticeService.SessionView mode(@PathVariable UUID id, @Valid @RequestBody ModeBody body) {
+        return practice.setMode(id, body.mode());
     }
 
     @DeleteMapping("/sessions/{id}")
@@ -103,7 +113,7 @@ class PracticeController {
     @PutMapping("/sessions/{id}/questions/{questionId}/answer")
     PracticeService.QuestionView answer(@PathVariable UUID id, @PathVariable UUID questionId,
                                         @Valid @RequestBody AnswerBody body) {
-        return practice.answer(me(), id, questionId, body.answer());
+        return practice.answer(me(), id, questionId, body.answer(), body.metrics());
     }
 
     @DeleteMapping("/sessions/{id}/questions/{questionId}/answer")

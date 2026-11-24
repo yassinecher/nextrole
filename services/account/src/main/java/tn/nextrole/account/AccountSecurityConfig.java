@@ -27,7 +27,7 @@ class AccountSecurityConfig {
     @Bean
     SecurityFilterChain security(HttpSecurity http) throws Exception {
         PlatformSecurity.apply(http).authorizeHttpRequests(a -> a
-                .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
+                .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/error").permitAll()
                 .requestMatchers(HttpMethod.POST,
                         "/api/account/auth/register", "/api/account/auth/login", "/api/account/auth/logout").permitAll()
                 // Checked with the internal key in the controller
@@ -35,6 +35,7 @@ class AccountSecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/internal/jwks").permitAll()
                 // Konnect sends the payer's browser back here; it only makes account ask Konnect.
                 .requestMatchers(HttpMethod.GET, "/api/account/payments/konnect/return").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/account/oauth/**").permitAll()
                 .requestMatchers("/api/account/payments/earnings").hasRole("COACH")
                 .requestMatchers("/api/account/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/account/**").authenticated()

@@ -43,6 +43,8 @@ abstract class AccountIntegrationTest {
     static final String INTERNAL_KEY = random() + random();
     /** Konnect sandbox and coach, played by a local stub. */
     static final KonnectStub KONNECT = new KonnectStub(INTERNAL_KEY);
+    /** Google, GitHub and Microsoft, played by a local stub. */
+    static final OAuthStub OAUTH = new OAuthStub();
 
     private static final String OWNER_PASSWORD = random();
     private static final String APP_PASSWORD = random();
@@ -85,6 +87,16 @@ abstract class AccountIntegrationTest {
         registry.add("nextrole.payments.coach-url", KONNECT::baseUrl);
         // The tests ask Konnect themselves: no sweep in the middle.
         registry.add("nextrole.payments.sweep-delay", () -> "1h");
+        registry.add("nextrole.account.oauth.public-base-url", () -> "http://app.nextrole.test");
+        for (String p : List.of("google", "github", "microsoft")) {
+            String at = "nextrole.account.oauth." + p + ".";
+            registry.add(at + "client-id", () -> p + "-client");
+            registry.add(at + "client-secret", () -> p + "-secret");
+            registry.add(at + "authorize-url", () -> OAUTH.baseUrl() + "/authorize/" + p);
+            registry.add(at + "token-url", () -> OAUTH.baseUrl() + "/token");
+            registry.add(at + "user-url", () -> OAUTH.baseUrl() + "/user");
+            registry.add(at + "emails-url", () -> OAUTH.baseUrl() + "/emails");
+        }
     }
 
     /** Migrations, and therefore the whole test, stop unless the database name ends with _test. */

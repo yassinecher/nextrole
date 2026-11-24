@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiError, toApiError } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { Icon } from '../../core/icons';
+import { SocialSignIn } from './social';
 
 /** The two halves of the login and register pages (Main, S08b): brand panel, then the form. */
 @Component({
@@ -37,7 +38,7 @@ export class AuthFrame {
 /** Main · 08 Connexion. */
 @Component({
   selector: 'nr-login',
-  imports: [AuthFrame, FormsModule, RouterLink, Icon],
+  imports: [AuthFrame, FormsModule, RouterLink, Icon, SocialSignIn],
   styleUrl: '../../../design/boards/Main.css',
   template: `
     <nr-auth-frame asideLabel="À propos de nextrole" formLabel="Connexion">
@@ -76,8 +77,10 @@ export class AuthFrame {
         </div>
         <button class="btn btn-primary btn-lg btn-block" type="submit" [disabled]="busy()">
           {{ busy() ? 'Connexion…' : 'Se connecter' }}</button>
+        <nr-social below />
         <hr class="divider" />
         <p class="b13 c-sec" style="text-align: center">Pas encore de compte&nbsp;? <a class="t13" routerLink="/inscription">Créer un compte</a></p>
+        <p class="c11 c-sec" style="text-align: center; margin: 0">Un nouveau compte par Google, Microsoft ou GitHub accepte la notice de confidentialité.</p>
       </form>
       <p class="c11 c-sec" style="text-align: center; max-width: 440px">Vos données servent uniquement à trouver des offres et à préparer vos documents.
         <a class="c11m" routerLink="/confidentialite">Notice de confidentialité</a></p>
@@ -113,7 +116,7 @@ export class Login {
 /** S08b Créer un compte. */
 @Component({
   selector: 'nr-register',
-  imports: [AuthFrame, FormsModule, RouterLink, Icon],
+  imports: [AuthFrame, FormsModule, RouterLink, Icon, SocialSignIn],
   template: `
     <nr-auth-frame asideLabel="Comment ça marche" formLabel="Créer un compte"
                    promise="Rien ne part sans vous : vous envoyez vous-même chaque candidature.">
@@ -154,10 +157,11 @@ export class Login {
           <span class="b13">J’ai lu la <a routerLink="/confidentialite">notice de confidentialité</a> et j’accepte que mes réponses servent à rédiger mon CV.</span></label>
         <button class="btn btn-primary btn-lg btn-block" type="submit" [disabled]="busy() || !consent">
           {{ busy() ? 'Création…' : 'Créer mon compte' }}</button>
+        <nr-social [disabled]="!consent" below />
         <hr class="divider" />
         <p class="b13 c-sec" style="text-align: center">Déjà un compte&nbsp;? <a class="t13" routerLink="/connexion">Se connecter</a></p>
       </form>
-      <p class="c11 c-sec" style="text-align: center; max-width: 440px">Pas de connexion par un autre service : un e-mail et un mot de passe suffisent.</p>
+      <p class="c11 c-sec" style="text-align: center; max-width: 440px">Avec Google, Microsoft ou GitHub, nextrole lit seulement votre nom et votre e-mail.</p>
     </nr-auth-frame>
   `,
 })

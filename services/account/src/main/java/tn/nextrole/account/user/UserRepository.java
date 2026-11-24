@@ -24,10 +24,10 @@ public class UserRepository {
     }
 
     public record UserRow(UUID id, String email, String displayName, Role role, String status, String locale,
-                          OffsetDateTime createdAt, OffsetDateTime lastLoginAt) {
+                          OffsetDateTime createdAt, OffsetDateTime lastLoginAt, boolean hasPassword) {
     }
 
-    private static final String COLUMNS = "id, email, display_name, role, status, locale, created_at, last_login_at";
+    private static final String COLUMNS = "id, email, display_name, role, status, locale, created_at, last_login_at, has_password";
     /** Name or e-mail contains the words; the role, when given, matches. */
     private static final String SEARCH = """
              where (cast(? as text) is null or role = cast(? as text))
@@ -52,6 +52,16 @@ public class UserRepository {
                         insert into accounts.users (email, password_hash, display_name, role)
                         values (?, ?, ?, ?) returning id""")
                 .params(email, passwordHash, displayName, role.dbName())
+                .query(UUID.class)
+                .single();
+    }
+
+    /** An account made with Google, GitHub or Microsoft: no password of its own (an unusable hash). */
+    public UUID insertExternal(String email, String unusableHash, String displayName, Role role) {
+        return jdbc.sql("""
+                        insert into accounts.users (email, password_hash, display_name, role, has_password)
+                        values (?, ?, ?, ?, false) returning id""")
+                .params(email, unusableHash, displayName, role.dbName())
                 .query(UUID.class)
                 .single();
     }
@@ -127,6 +137,7 @@ public class UserRepository {
     private static UserRow row(ResultSet rs, int n) throws SQLException {
         return new UserRow(rs.getObject("id", UUID.class), rs.getString("email"), rs.getString("display_name"),
                 Role.fromDb(rs.getString("role")), rs.getString("status"), rs.getString("locale"),
-                rs.getObject("created_at", OffsetDateTime.class), rs.getObject("last_login_at", OffsetDateTime.class));
+                rs.getObject("created_at", OffsetDateTime.class), rs.getObject("last_login_at", OffsetDateTime.class),
+                rs.getBoolean("has_password"));
     }
 }

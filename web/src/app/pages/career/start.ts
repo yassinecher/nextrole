@@ -4,7 +4,8 @@ import { Router, RouterLink } from '@angular/router';
 import { Api, ApiError, messageOf } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { Icon, IconName } from '../../core/icons';
-import { InterviewView, Lang } from './model';
+import { CvImport } from './cv-import';
+import { InterviewView, Lang, ProfileView } from './model';
 
 interface Theme { icon: IconName; title: string; text: string; minutes: number }
 
@@ -20,7 +21,7 @@ const THEMES: Theme[] = [
 /** S22: how to start the profile, with the onboarding interview or a blank CV. */
 @Component({
   selector: 'nr-career-start',
-  imports: [FormsModule, RouterLink, Icon],
+  imports: [FormsModule, RouterLink, Icon, CvImport],
   styleUrl: '../../../design/boards/S22-onboarding-start.css',
   template: `
     <main class="main" style="flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 24px">
@@ -28,7 +29,7 @@ const THEMES: Theme[] = [
         <div style="display: flex; flex-direction: column; gap: 8px">
           <span class="ov c-brand">Premiers pas</span>
           <h1 class="d28" id="h-start">Faisons connaissance</h1>
-          <p class="b14 c-sec" style="max-width: 640px">Un entretien d’environ 15 minutes, à l’écrit. L’IA pose les questions ; vos réponses remplissent votre profil et votre CV. Rien n’y entre sans votre accord.</p>
+          <p class="b14 c-sec" style="max-width: 640px">Un entretien d’environ 15 minutes, à l’écrit ou à l’oral. L’IA pose les questions ; vos réponses remplissent votre profil et votre CV. Rien n’y entre sans votre accord.</p>
         </div>
         <fieldset class="field" style="gap: 10px; border: 0; padding: 0; margin: 0">
           <legend class="lbl" style="margin-bottom: 10px">Comment voulez-vous commencer&nbsp;?</legend>
@@ -40,11 +41,11 @@ const THEMES: Theme[] = [
               <span class="p12 c-sec">Crée votre profil et votre CV, en français et en anglais, à partir de vos réponses.</span>
               <span class="meta"><svg nrIcon="clock" class="ic-12"></svg>6 thèmes · environ 15 min</span>
             </label>
-            <label class="opt" aria-disabled="true" style="cursor: default; opacity: .7">
+            <label class="opt" [class.is-on]="choice() === 'import'">
               <span class="top"><span class="lg lg-g"><svg nrIcon="file"></svg></span>
-                <input type="radio" name="start" disabled aria-label="Importer mon CV"></span>
-              <span class="row wrap" style="gap: 8px"><b class="t14">Importer mon CV</b><span class="badge bd-n">Bientôt</span></span>
-              <span class="p12 c-sec">PDF ou Word. Nous en tirerons les faits ; l’entretien ne posera que les questions qui manquent.</span>
+                <input type="radio" name="start" [checked]="choice() === 'import'" (change)="choice.set('import')" aria-label="Importer mon CV"></span>
+              <b class="t14">Importer mon CV</b>
+              <span class="p12 c-sec">PDF ou Word. Nous en tirons les faits ; l’entretien ne pose ensuite que les questions qui manquent.</span>
               <span class="meta"><svg nrIcon="clock" class="ic-12"></svg>5 à 8 min</span>
             </label>
             <label class="opt" [class.is-on]="choice() === 'blank'">
@@ -56,6 +57,16 @@ const THEMES: Theme[] = [
             </label>
           </div>
         </fieldset>
+        @if (choice() === 'import') {
+          <section class="card" aria-labelledby="h-import" style="gap: 12px">
+            <h2 class="h16" id="h-import">Votre CV</h2>
+            @if (imported()) {
+              <div class="callout brand"><svg nrIcon="check"></svg><span>Votre CV est dans votre profil (rempli à {{ imported()!.completion }} %). L’entretien va compléter ce qui manque.</span></div>
+            } @else {
+              <nr-cv-import [quiet]="true" (imported)="imported.set($event)" />
+            }
+          </section>
+        }
         <section aria-labelledby="h-themes" style="display: flex; flex-direction: column; gap: 12px">
           <div class="row between wrap"><h2 class="h16" id="h-themes">Ce que l’entretien couvre</h2>
             <span class="c11 c-sec">Les questions suivent vos réponses : on ne vous redemande pas ce que vous avez déjà dit.</span></div>
@@ -71,11 +82,8 @@ const THEMES: Theme[] = [
             <span class="sel"><select [ngModel]="language()" (ngModelChange)="language.set($event)"><option value="fr">Français</option><option value="en">English</option></select><svg nrIcon="chevron-down"></svg></span>
             <span class="hint">Le CV sera aussi proposé dans l’autre langue.</span></label>
           <div class="field"><span class="lbl">Vous répondez</span>
-            <div class="seg" role="group" aria-label="Vous répondez" style="align-self: flex-start">
-              <button class="is-active" type="button" aria-pressed="true"><svg nrIcon="pen"></svg>À l’écrit</button>
-              <button type="button" aria-pressed="false" disabled title="Bientôt"><svg nrIcon="mic"></svg>À l’oral · bientôt</button>
-            </div>
-            <span class="hint">Répondre à l’oral arrive bientôt : vous relirez la transcription avant de l’envoyer.</span></div>
+            <div class="row wrap" style="gap: 6px"><span class="pill"><svg nrIcon="pen" class="ic-12"></svg>À l’écrit</span><span class="pill"><svg nrIcon="mic" class="ic-12"></svg>ou à l’oral</span></div>
+            <span class="hint">À l’oral, le micro écrit votre réponse ; vous la relisez avant de l’envoyer. Le son n’est pas gardé.</span></div>
         </div>
         <div class="grid2" style="gap: 12px">
           <div class="callout brand"><svg nrIcon="lock"></svg><span>Vos coordonnées restent ici : elles ne sont jamais envoyées à l’IA.</span></div>
@@ -85,9 +93,10 @@ const THEMES: Theme[] = [
         <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; border-top: 1px solid #e2e8e3">
           <a class="btn btn-ghost" routerLink="/app"><svg nrIcon="arrow-left"></svg>Retour</a>
           <div class="row wrap" style="gap: 8px">
-            <a class="btn btn-secondary" routerLink="/app">Plus tard</a>
-            <button class="btn btn-primary btn-lg" type="button" [disabled]="busy()" (click)="go()">
-              {{ choice() === 'blank' ? 'Ouvrir mon CV' : active() ? 'Reprendre l’entretien' : 'Commencer l’entretien' }}<svg nrIcon="arrow-right"></svg></button>
+            @if (choice() === 'import' && imported()) { <a class="btn btn-secondary" routerLink="/app/profil">Voir mon profil</a> }
+            @else { <a class="btn btn-secondary" routerLink="/app">Plus tard</a> }
+            <button class="btn btn-primary btn-lg" type="button" [disabled]="busy() || (choice() === 'import' && !imported())" (click)="go()">
+              {{ choice() === 'blank' ? 'Ouvrir mon CV' : choice() === 'import' ? 'Compléter avec l’entretien' : active() ? 'Reprendre l’entretien' : 'Commencer l’entretien' }}<svg nrIcon="arrow-right"></svg></button>
           </div>
         </div>
       </section>
@@ -114,7 +123,8 @@ export class CareerStart {
   private readonly router = inject(Router);
 
   protected readonly themes = THEMES;
-  protected readonly choice = signal<'interview' | 'blank'>('interview');
+  protected readonly choice = signal<'interview' | 'import' | 'blank'>('interview');
+  protected readonly imported = signal<ProfileView | null>(null);
   protected readonly language = signal<Lang>('fr');
   protected readonly active = signal(false);
   protected readonly busy = signal(false);

@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, ApiError, messageOf } from '../../core/api';
 import { fmtDay, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
@@ -14,10 +14,11 @@ interface Home {
   sessions: SessionItem[];
 }
 
-/** S14 and S34: start a session, see the past ones. Written answers for now; voice comes with transcription. */
+/** S14 and S34: start a session (written, audio or video; general questions or an offer), see the past ones. */
 @Component({
   selector: 'nr-practice-home',
   imports: [FormsModule, RouterLink, Icon, PracticeTabs],
+  styleUrl: '../../../design/boards/S34-coach-new.css',
   template: `
     <main class="main">
       <nr-practice-tabs />
@@ -32,9 +33,11 @@ interface Home {
               <button class="btn btn-ghost btn-sm" type="button" (click)="more.set(!more())" [attr.aria-expanded]="more()">{{ more() ? 'Moins d’options' : 'Plus d’options' }}</button></div>
             <label class="field"><span class="lbl">Questions</span>
               <span class="sel"><select name="source" [(ngModel)]="source">
+                @for (o of offers(); track o.id) { <option [value]="'offer:' + o.id">Pour une offre : {{ o.title }}@if (o.company) { · {{ o.company }} }</option> }
                 <option value="general">Entretien général (questions classiques)</option>
               </select><svg nrIcon="chevron-down"></svg></span>
-              <span class="hint">Les questions d’une offre arrivent avec la page Offres. Pour vos propres questions : <a routerLink="/app/entrainement/questions">Mes questions</a>.</span></label>
+              <span class="hint">{{ source.startsWith('offer:') ? 'Les questions partent de l’offre et de votre CV.' : 'Des questions classiques d’entretien.' }}
+                Pour vos propres questions : <a routerLink="/app/entrainement/questions">Mes questions</a>.</span></label>
             <div class="field"><span class="lbl">Langue de l’entretien</span>
               <div class="seg" role="group" aria-label="Langue de l’entretien">
                 <button type="button" [class.is-active]="language === 'fr'" [attr.aria-pressed]="language === 'fr'" (click)="language = 'fr'">Français</button>
@@ -55,7 +58,18 @@ interface Home {
                 </div>
                 <span class="hint">Avant chaque réponse. La zone de réponse s’ouvre ensuite.</span></div>
             }
-            <div class="callout"><svg nrIcon="info"></svg><span>Vous répondez par écrit. Les réponses à voix haute (audio, vidéo), avec le débit et les silences, arriveront avec la transcription automatique.</span></div>
+            <fieldset class="field" style="border: 0; padding: 0; margin: 0; gap: 10px">
+              <legend class="lbl" style="margin-bottom: 10px">Vous répondez</legend>
+              <div class="grid3" style="gap: 12px">
+                @for (m of modes; track m.v) {
+                  <label class="opt" [class.on]="mode === m.v">
+                    <span class="row" style="gap: 8px"><input type="radio" name="mode" [value]="m.v" [(ngModel)]="mode"><svg [nrIcon]="m.icon"></svg><b class="t13">{{ m.label }}</b></span>
+                    <span class="p12 c-sec">{{ m.text }}</span>
+                  </label>
+                }
+              </div>
+              <span class="hint">Vous pouvez changer de mode pendant la séance.</span>
+            </fieldset>
             @if (error()) { <p class="callout danger" role="alert">{{ error() }}@if (needsPass()) { <a class="c11s" routerLink="/app/pass"> Voir les pass</a> }</p> }
             <div class="row between wrap">
               <span class="b12 c-sec">
@@ -130,6 +144,8 @@ interface Home {
             <h2 class="h16">Ce que vous recevez</h2>
             <ul>
               <li class="li"><svg nrIcon="check"></svg>Les questions d’un vrai entretien, et ce qu’on attend d’une bonne réponse</li>
+              <li class="li"><svg nrIcon="check"></svg>À l’oral : la transcription, votre débit, vos « euh » et vos longs silences</li>
+              <li class="li"><svg nrIcon="check"></svg>En vidéo : un contrôle de la lumière de l’image</li>
               <li class="li"><svg nrIcon="check"></svg>Un avis de l’IA sur le contenu de chaque réponse</li>
               <li class="li"><svg nrIcon="check"></svg>Trois notes : répond à la question, structure, exemples concrets</li>
               <li class="li"><svg nrIcon="check"></svg>Vos points forts et quoi améliorer</li>
@@ -163,6 +179,13 @@ export class PracticeHome {
   private readonly router = inject(Router);
 
   protected source = 'general';
+  protected mode: 'text' | 'audio' | 'video' = 'text';
+  protected readonly modes = [
+    { v: 'text' as const, label: 'Écrit', icon: 'pen' as const, text: 'Vous écrivez comme vous parleriez au recruteur.' },
+    { v: 'audio' as const, label: 'Audio (micro)', icon: 'mic' as const, text: 'Vous parlez ; vous relisez la transcription avant l’envoi.' },
+    { v: 'video' as const, label: 'Vidéo (caméra et micro)', icon: 'video' as const, text: 'Comme un entretien en visio. La vidéo reste dans ce navigateur.' },
+  ];
+  protected readonly offers = signal<{ id: string; title: string; company: string }[]>([]);
   protected language: 'fr' | 'en' = 'fr';
   protected count = 5;
   protected think = 0;
@@ -182,6 +205,12 @@ export class PracticeHome {
   constructor() {
     void this.load();
     this.api.get<Exercise[]>('/api/coach/exercises').then((list) => this.exercises.set(list), () => this.exercises.set([]));
+    const wanted = inject(ActivatedRoute).snapshot.queryParamMap.get('offre');
+    this.api.get<{ items: { id: string; title: string; company: string; stage: string }[] }>('/api/career/applications').then((l) => {
+      const open = l.items.filter((a) => a.stage !== 'rejected' && a.stage !== 'dropped').slice(0, 30);
+      this.offers.set(open);
+      if (wanted && open.some((o) => o.id === wanted)) this.source = 'offer:' + wanted;
+    }, () => this.offers.set([]));
   }
 
   protected async startExercise(e: Exercise): Promise<void> {
@@ -229,8 +258,11 @@ export class PracticeHome {
     this.error.set('');
     this.needsPass.set(false);
     try {
-      const session = await this.api.post<Session>('/api/coach/practice/sessions',
-        { source: this.source, count: this.count, language: this.language, thinkSeconds: this.think });
+      const offer = this.source.startsWith('offer:') ? this.source.slice(6) : null;
+      const session = await this.api.post<Session>('/api/coach/practice/sessions', {
+        source: offer ? 'offer' : this.source, offerId: offer, count: this.count, language: this.language,
+        thinkSeconds: this.think, mode: this.mode,
+      });
       await this.router.navigate(['/app/entrainement/seances', session.id]);
     } catch (e) {
       this.error.set(messageOf(e));

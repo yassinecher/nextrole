@@ -116,6 +116,26 @@ class PracticeFlowTest extends ServiceIntegrationTest {
                 Map.of("source", "bank", "questionIds", List.of(q1), "bankIds", List.of(bankId)), token));
         assertThat(picked.get("questions")).hasSize(2);
 
+        // Spoken: the mode changes, the figures of the recording are kept (cleaned), never the sound
+        String pickedId = picked.get("id").asString();
+        assertThat(read(put("/api/coach/practice/sessions/" + pickedId + "/mode", Map.of("mode", "audio"), token)).get("mode").asString())
+                .isEqualTo("audio");
+        assertThat(put("/api/coach/practice/sessions/" + pickedId + "/mode", Map.of("mode", "voice"), token).statusCode()).isEqualTo(400);
+        String p1 = picked.get("questions").get(0).get("id").asString();
+        JsonNode spoken = read(put("/api/coach/practice/sessions/" + pickedId + "/questions/" + p1 + "/answer", Map.of(
+                "answer", "Euh, j'ai écrit des tests avec Jest, en fait.",
+                "metrics", Map.of("seconds", 42.37, "speechSeconds", 38, "wpm", 118, "pauses", 2, "longestPause", 4.2,
+                        "fillers", Map.of("euh", 1, "en fait", 1, "<b>", 3), "light", "ok", "emotion", "calm")), token));
+        assertThat(spoken.get("metrics").get("seconds").asDouble()).isEqualTo(42.4);
+        assertThat(spoken.get("metrics").get("fillers")).hasSize(2);
+        assertThat(spoken.get("metrics").has("emotion")).isFalse();
+        assertThat(spoken.get("takes").asInt()).isEqualTo(1);
+        assertThat(AI_CALLS.getLast()).contains("transcrite automatiquement");
+        JsonNode spokenDone = read(post("/api/coach/practice/sessions/" + pickedId + "/finish", Map.of(), token));
+        assertThat(spokenDone.get("summary").get("spoken").get("wpm").asInt()).isEqualTo(118);
+        assertThat(spokenDone.get("summary").get("spoken").get("fillers").asInt()).isEqualTo(2);
+        assertThat(read(get("/api/coach/practice/progress", token)).get("spoken").get("recent").get("pauses").asInt()).isEqualTo(2);
+
         // Two free sessions a week: the third waits for a Pass Coach
         JsonNode home = read(get("/api/coach/practice", token));
         assertThat(home.get("freeLeft").asInt()).isZero();

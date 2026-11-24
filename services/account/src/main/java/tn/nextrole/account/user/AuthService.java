@@ -92,6 +92,9 @@ public class AuthService {
     public Opened changePassword(UUID userId, String current, String next) {
         UserRepository.UserRow row = rls.asSystem(() -> users.findById(userId)).orElseThrow(ApiException::notFound);
         UserRepository.Credentials credentials = rls.asSystem(() -> users.findCredentials(row.email())).orElseThrow(ApiException::notFound);
+        if (!row.hasPassword()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "no_password", "Ce compte se connecte avec Google, GitHub ou Microsoft : il n’a pas de mot de passe.");
+        }
         if (!encoder.matches(current, credentials.passwordHash())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "wrong_password", "Le mot de passe actuel n’est pas le bon.");
         }
@@ -99,6 +102,32 @@ public class AuthService {
         rls.asSystem(() -> users.updatePassword(userId, hash));
         sessions.deleteAllFor(userId);
         rls.as(Actor.of(userId, credentials.role()), () -> audit.record("account.password_changed", "user", userId));
+        return open(userId);
+    }
+
+    /** The account of this e-mail, if any (the system reads it: nobody is signed in yet). */
+    public Optional<UUID> findIdByEmail(String email) {
+        return rls.asSystem(() -> users.findCredentials(normalizeEmail(email))).map(UserRepository.Credentials::id);
+    }
+
+    /** A candidate account made with Google, GitHub or Microsoft: nobody knows its password hash. */
+    @Transactional
+    public UUID registerExternal(String email, String displayName, String provider) {
+        String unusable = encoder.encode("external-" + UUID.randomUUID() + UUID.randomUUID());
+        UUID id = rls.asSystem(() -> users.insertExternal(normalizeEmail(email), unusable, displayName.strip(), Role.CANDIDATE));
+        rls.as(Actor.of(id, Role.CANDIDATE), () -> audit.record("account.registered", "user", id));
+        return id;
+    }
+
+    /** A sign-in with an outside account: the same checks and journal as with a password. */
+    @Transactional
+    public Opened openExternal(UUID userId, String provider) {
+        UserRepository.UserRow row = rls.asSystem(() -> users.findById(userId)).orElseThrow(ApiException::notFound);
+        if (!"active".equals(row.status())) {
+            refused(userId, "disabled");
+            throw new ApiException(HttpStatus.FORBIDDEN, "account_disabled", "Ce compte est désactivé.");
+        }
+        rls.as(Actor.of(userId, row.role()), () -> audit.record("account.login", "user", userId));
         return open(userId);
     }
 

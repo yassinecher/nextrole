@@ -16,6 +16,17 @@
   <description>Career: onboarding interview, profile, skills, links, CV and versions; offers and applications next</description>
 
   <dependencies>
+    <!-- CV import (S26): the text of a PDF or a Word file, read on the server -->
+    <dependency>
+      <groupId>org.apache.pdfbox</groupId>
+      <artifactId>pdfbox</artifactId>
+      <version>3.0.5</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.poi</groupId>
+      <artifactId>poi-ooxml</artifactId>
+      <version>5.4.1</version>
+    </dependency>
     <dependency>
       <groupId>tn.nextrole</groupId>
       <artifactId>platform-starter</artifactId>

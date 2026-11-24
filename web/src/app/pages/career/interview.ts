@@ -1,4 +1,5 @@
 import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Voice } from '../../core/voice';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Api, ApiError, messageOf } from '../../core/api';
@@ -23,7 +24,7 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
 /** S23: the onboarding interview, one question at a time, with what the AI proposes to add. */
 @Component({
   selector: 'nr-career-interview',
-  imports: [FormsModule, RouterLink, Icon, Modal, Confirm],
+  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, Voice],
   styleUrl: '../../../design/boards/S23-onboarding-interview.css',
   template: `
     @if (error()) {
@@ -133,6 +134,8 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
               <label class="input area"><textarea #box rows="4" [(ngModel)]="answer" [disabled]="busy()" maxlength="4000"
                   aria-label="Votre réponse" placeholder="Votre réponse, avec vos mots. Ctrl + Entrée pour envoyer."
                   (keydown.control.enter)="send(c)"></textarea></label>
+              <div class="row wrap" style="gap: 8px"><nr-voice [lang]="iv()?.language ?? 'auto'" [disabled]="busy()" (text)="addVoice('answer', $event)" />
+                <span class="c11 c-sec">À l’oral, vous relisez le texte avant de l’envoyer. Le son n’est pas gardé.</span></div>
               <p class="c11 c-sec">Vous pouvez répondre en français ou en anglais. Pas besoin de donner votre nom, votre téléphone ou votre adresse.</p>
               <div class="row between wrap" style="gap: 8px">
                 <button class="btn btn-ghost btn-sm" type="button" [disabled]="busy()" (click)="skip(c)">Passer ce thème</button>
@@ -238,6 +241,11 @@ export class CareerInterview {
   protected readonly draft = signal<Draft | null>(null);
   protected readonly ask = signal<Ask | null>(null);
   protected answer = '';
+  protected addVoice(prop: 'answer' | 'draft' | 'body', text: string): void {
+    const self = this as unknown as Record<string, string>;
+    self[prop] = self[prop].trim() ? `${self[prop].trim()} ${text}` : text;
+  }
+
 
   protected readonly fields = FIELDS;
   protected readonly levels = LEVELS;
