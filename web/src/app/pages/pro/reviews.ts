@@ -5,6 +5,7 @@ import { fmtDay, fmtRating, plural, stars } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Ask, Confirm } from '../../core/modal';
 import { Toaster } from '../../core/toast';
+import { pageOf, Pager } from '../../core/pager';
 
 interface ReviewItem {
   bookingId: string; author: string; formatTitle: string; stars: number; text: string | null; reply: string | null;
@@ -15,7 +16,7 @@ interface Reviews { rating: number | null; count: number; stars: number[]; forma
 /** S46: the coach's reviews: the rating, one public reply per review, and the flag for the team. */
 @Component({
   selector: 'nr-pro-reviews',
-  imports: [FormsModule, Icon, Confirm],
+  imports: [FormsModule, Icon, Confirm, Pager],
   styleUrl: '../../../design/boards/S46-pro-reviews.css',
   template: `
     <main class="main">
@@ -46,7 +47,7 @@ interface Reviews { rating: number | null; count: number; stars: number[]; forma
           <div class="mc">
             <section class="card" aria-labelledby="h-list">
               <h2 class="h16" id="h-list">Tous les avis</h2>
-              @for (r of d.items; track r.bookingId) {
+              @for (r of pageOf(d.items, pgReviews(), 20); track r.bookingId) {
                 <div class="rv">
                   <div class="row between wrap"><span class="b13"><span class="stars" [attr.aria-label]="r.stars + ' sur 5'">{{ stars(r.stars) }}</span> <b>{{ r.author }}</b> · {{ r.formatTitle }}</span>
                     <span class="row" style="gap: 6px">
@@ -76,6 +77,7 @@ interface Reviews { rating: number | null; count: number; stars: number[]; forma
               } @empty {
                 <p class="b13 c-sec">Pas encore d’avis. Ils arrivent après vos premières séances.</p>
               }
+              <nr-pager [total]="d.items.length" [size]="20" [(page)]="pgReviews" label="Pages des avis" />
             </section>
           </div>
           <aside class="sc">
@@ -94,6 +96,8 @@ interface Reviews { rating: number | null; count: number; stars: number[]; forma
   `,
 })
 export class ProReviewsPage {
+  protected readonly pgReviews = signal(0);
+  protected readonly pageOf = pageOf;
   private readonly api = inject(Api);
   private readonly toast = inject(Toaster);
   protected readonly data = signal<Reviews | null>(null);

@@ -36,7 +36,7 @@ export interface Question {
 }
 export interface Session {
   id: string; source: 'general' | 'offer' | 'bank' | 'exercise'; title: string; offerId: string | null; exerciseId: string | null;
-  language: 'fr' | 'en'; thinkSeconds: number; mode: 'text' | 'audio' | 'video'; status: 'open' | 'done';
+  language: 'fr' | 'en' | 'tn'; thinkSeconds: number; mode: 'text' | 'audio' | 'video'; status: 'open' | 'done';
   summary: {
     total: number; answered: number; score?: number; scores?: Partial<Record<Criterion, number>>;
     spoken?: { answers: number; wpm?: number; fillers: number; pauses: number; fillerWords: Record<string, number> };

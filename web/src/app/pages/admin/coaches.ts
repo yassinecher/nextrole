@@ -6,6 +6,7 @@ import { Icon } from '../../core/icons';
 import { Modal } from '../../core/modal';
 import { Toaster } from '../../core/toast';
 import { EXPERIENCE_LABEL, Specialty, SPECIALTY_LABEL } from '../coaching/common';
+import { pageOf, Pager } from '../../core/pager';
 
 type Tab = 'pending' | 'approved' | 'suspended' | 'reviews' | 'disputes';
 interface AdminCoach {
@@ -27,7 +28,7 @@ function toLocalInput(iso: string | null): string {
 /** S57: check the new coaches, watch the reviews, settle disputes. The content of sessions stays private. */
 @Component({
   selector: 'nr-admin-coaches',
-  imports: [FormsModule, Icon, Modal],
+  imports: [FormsModule, Icon, Modal, Pager],
   styleUrl: '../../../design/boards/S57-admin-coaches.css',
   template: `
     <main class="main">
@@ -50,7 +51,7 @@ function toLocalInput(iso: string | null): string {
       @if (error()) { <div class="callout danger" role="alert">{{ error() }}</div> }
       @switch (tab()) {
         @case ('reviews') {
-          @for (r of reviews(); track r.bookingId) {
+          @for (r of pageOf(reviews(), pgReviews(), 20); track r.bookingId) {
             <section class="card" [attr.aria-label]="'Avis sur ' + r.coachName">
               <div class="row between wrap"><span class="b13"><span style="color: #d99a1e">{{ stars(r.stars) }}</span> <b>{{ r.author }}</b> sur <b>{{ r.coachName }}</b> · {{ r.formatTitle }}</span>
                 <span class="c11 c-sec">{{ day(r.createdAt) }}</span></div>
@@ -61,6 +62,7 @@ function toLocalInput(iso: string | null): string {
                   <button class="btn btn-danger btn-sm" type="button" [disabled]="busy()" (click)="moderate(r, 'hide')">Masquer</button></span></div>
             </section>
           } @empty { <div class="empty card"><b>Aucun avis signalé</b><span class="b13 c-sec">Les coachs peuvent signaler un avis : il arrive ici.</span></div> }
+          <nr-pager [total]="reviews().length" [size]="20" [(page)]="pgReviews" label="Pages des avis" />
         }
         @case ('disputes') {
           <div class="empty card"><b>Aucun litige</b><span class="b13 c-sec">Un client peut ouvrir un litige après une séance payée. Il arrive ici avec le paiement concerné.</span></div>
@@ -69,7 +71,7 @@ function toLocalInput(iso: string | null): string {
           @if (!list()) {
             <div class="loading"><span class="spin"></span>Chargement…</div>
           } @else {
-            @for (c of list()!.items; track c.id) {
+            @for (c of pageOf(list()!.items, pgCoaches(), 20); track c.id) {
               <section class="card" [attr.aria-label]="c.name">
                 <div class="row between wrap" style="align-items: flex-start">
                   <div class="row" style="gap: 12px"><span class="av av-l">{{ initials(c.name) }}</span>
@@ -104,6 +106,7 @@ function toLocalInput(iso: string | null): string {
               <div class="empty card"><b>{{ tab() === 'pending' ? 'Aucune candidature à vérifier' : 'Personne ici' }}</b>
                 <span class="b13 c-sec">{{ tab() === 'pending' ? 'Les nouvelles candidatures de coach arrivent ici.' : 'La liste est vide.' }}</span></div>
             }
+            <nr-pager [total]="list()!.items.length" [size]="20" [(page)]="pgCoaches" label="Pages des coachs" />
           }
         }
       }
@@ -120,6 +123,9 @@ function toLocalInput(iso: string | null): string {
   `,
 })
 export class AdminCoaches {
+  protected readonly pgReviews = signal(0);
+  protected readonly pgCoaches = signal(0);
+  protected readonly pageOf = pageOf;
   private readonly api = inject(Api);
   private readonly toast = inject(Toaster);
   protected readonly tab = signal<Tab>('pending');

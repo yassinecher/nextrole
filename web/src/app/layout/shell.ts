@@ -1,5 +1,5 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { Api } from '../core/api';
@@ -84,8 +84,18 @@ const OTHER_SPACES: Record<Role, Space['id'][]> = {
   selector: 'nr-shell',
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon],
   template: `
-    <div class="ds app">
+    <div class="ds app" [class.menu-open]="menuOpen()">
+      <div class="mbar">
+        <a class="brand" [routerLink]="space().home">nextrole<svg nrIcon="arrow-up-right"></svg></a>
+        <div class="row" style="gap: 6px">
+          <a class="umenu" [routerLink]="space().home + (space().home.endsWith('/') ? '' : '/') + 'parametres'" aria-label="Paramètres du compte"><span class="av">{{ userInitials() }}</span></a>
+          <button class="ib ib-ghost mburger" type="button" aria-label="Ouvrir le menu" [attr.aria-expanded]="menuOpen()" (click)="menuOpen.set(true)"><svg nrIcon="menu"></svg>
+            @if (unread()) { <i class="dot" [attr.aria-label]="unread() + ' message(s) non lu(s)'"></i> }</button>
+        </div>
+      </div>
+      @if (menuOpen()) { <div class="mscrim" aria-hidden="true" (click)="menuOpen.set(false)"></div> }
       <aside class="side" aria-label="Menu">
+        <button class="ib mclose" type="button" aria-label="Fermer le menu" (click)="menuOpen.set(false)"><svg nrIcon="x"></svg></button>
         <div style="display: flex; flex-direction: column; gap: 28px">
           <div style="display: flex; flex-direction: column; gap: 8px">
             <a class="brand" [routerLink]="space().home">nextrole<svg nrIcon="arrow-up-right"></svg></a>
@@ -106,6 +116,7 @@ const OTHER_SPACES: Record<Role, Space['id'][]> = {
               @for (item of space().account; track item.link) {
                 <a [routerLink]="item.link" routerLinkActive="is-active" ariaCurrentWhenActive="page"><svg [nrIcon]="item.icon"></svg>{{ item.label }}</a>
               }
+              <button class="mout" type="button" (click)="logout()"><svg nrIcon="logout"></svg>Déconnexion</button>
             </nav>
           }
           @switch (space().id) {
@@ -131,13 +142,13 @@ const OTHER_SPACES: Record<Role, Space['id'][]> = {
           <div class="crumb"><span>{{ space().label }}</span><svg nrIcon="chevron-right" class="ic-12"></svg><b>{{ crumb() }}</b></div>
           <div class="row" style="gap: 16px">
             @for (other of others(); track other.id) {
-              <a class="tnote" [routerLink]="other.home"><svg nrIcon="arrow-right" class="ic-14"></svg>{{ other.label }}</a>
+              <a class="tnote hide-m" [routerLink]="other.home"><svg nrIcon="arrow-right" class="ic-14"></svg>{{ other.label }}</a>
             }
             @if (others().length) {
-              <span class="vsep" aria-hidden="true"></span>
+              <span class="vsep hide-m" aria-hidden="true"></span>
             }
-            <a class="umenu" [routerLink]="space().home + (space().home.endsWith('/') ? '' : '/') + 'parametres'"><span class="av">{{ userInitials() }}</span>{{ auth.user()?.displayName }}</a>
-            <button class="btn btn-ghost btn-sm" type="button" (click)="logout()"><svg nrIcon="logout" class="ic-14"></svg>Déconnexion</button>
+            <a class="umenu" [routerLink]="space().home + (space().home.endsWith('/') ? '' : '/') + 'parametres'"><span class="av">{{ userInitials() }}</span><span class="hide-m">{{ auth.user()?.displayName }}</span></a>
+            <button class="btn btn-ghost btn-sm" type="button" (click)="logout()" aria-label="Déconnexion"><svg nrIcon="logout" class="ic-14"></svg><span class="hide-m">Déconnexion</span></button>
           </div>
         </header>
         <router-outlet />
@@ -158,9 +169,12 @@ export class Shell {
   protected readonly userInitials = computed(() => initials(this.auth.user()?.displayName));
   /** Unread messages, for the menu: every 15 seconds while the tab is visible. */
   protected readonly unread = signal(0);
+  /** The menu as a drawer, on phones. Closes on every navigation. */
+  protected readonly menuOpen = signal(false);
   private readonly api = inject(Api);
 
   constructor() {
+    this.router.events.pipe(filter((e) => e instanceof NavigationEnd), takeUntilDestroyed()).subscribe(() => this.menuOpen.set(false));
     const base = this.space().id === 'coach' ? '/api/coach/pro/messages' : this.space().id === 'candidate' ? '/api/coach/messages' : null;
     if (!base) return;
     const count = async () => {

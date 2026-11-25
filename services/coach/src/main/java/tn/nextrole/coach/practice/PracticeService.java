@@ -137,7 +137,7 @@ public class PracticeService {
 
     SessionView create(UUID userId, NewSession request) {
         requireAllowance(userId);
-        String language = "en".equals(request.language()) ? "en" : "fr";
+        String language = Prompts.language(request.language());
         int think = request.thinkSeconds() == null ? 0 : request.thinkSeconds();
         List<NewQuestion> questions;
         String title;
@@ -191,12 +191,13 @@ public class PracticeService {
 
     QuestionView feedback(UUID userId, UUID sessionId, UUID questionId) {
         QuestionRow q = repo.question(sessionId, questionId).orElseThrow(ApiException::notFound);
+        String language = repo.session(sessionId).map(SessionRow::language).orElse("fr");
         if (q.answer() == null || q.answer().isBlank()) {
             throw ApiException.badRequest("no_answer", "Répondez d’abord à la question.");
         }
         try {
             AiClient.Result result = ai.chat("practice.feedback", List.of(
-                            new AiClient.Message("system", Prompts.FEEDBACK_SYSTEM),
+                            new AiClient.Message("system", Prompts.feedbackSystem(language)),
                             new AiClient.Message("user", Prompts.feedbackUser(q.kind(), q.text(), q.expects(), q.answer(),
                                     q.metrics() != null))),
                     900, 0.2, true, account.nameParts(userId));

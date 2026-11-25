@@ -49,7 +49,8 @@ if (-not $SkipBuild) {
 # 2. Send and import
 $images = @($Services | ForEach-Object { "nextrole.local/${_}:$Tag" })
 # The whisper sidecar of ai (deploy/whisper): sent once, when the server does not have it yet
-$whisper = 'nextrole.local/whisper:small-1'
+$whisper = ((Get-Content (Join-Path $root 'deploy\helm\values\ai.yaml')) -match '^\s*image:\s*nextrole\.local/whisper:' | Select-Object -First 1) -replace '^\s*image:\s*', ''
+if (-not $whisper) { throw 'whisper image not found in deploy/helm/values/ai.yaml' }
 if ($Services -contains 'ai') {
   $has = ssh -i $key -o BatchMode=yes $server "sudo k3s ctr -n k8s.io images ls -q name==$whisper"
   if (-not ($has -match 'whisper')) { $images += $whisper }

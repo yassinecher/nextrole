@@ -6,11 +6,12 @@ import { fmtDateTime, fmtDt, fmtRating, initials, stars } from '../../core/forma
 import { Icon } from '../../core/icons';
 import { PracticeTabs } from '../practice/common';
 import { Booking, BOOKING_STATUS, CoachCard, LANGUAGE_LABEL, LANGUAGES, SPECIALTIES, SPECIALTY_LABEL } from './common';
+import { pageOf, Pager } from '../../core/pager';
 
 /** S47 Trouver un coach: the directory, the filters, and the candidate's bookings. */
 @Component({
   selector: 'nr-find-coach',
-  imports: [FormsModule, RouterLink, Icon, PracticeTabs],
+  imports: [FormsModule, RouterLink, Icon, PracticeTabs, Pager],
   styleUrl: '../../../design/boards/S47-find-coach.css',
   template: `
     <main class="main">
@@ -48,7 +49,7 @@ import { Booking, BOOKING_STATUS, CoachCard, LANGUAGE_LABEL, LANGUAGES, SPECIALT
             <div class="empty card"><b>Aucun coach pour ces filtres</b><span class="b13 c-sec">Essayez une autre spécialité, ou tous les prix.</span></div>
           } @else {
             <div class="cg">
-              @for (c of coaches(); track c.id) {
+              @for (c of pageOf(coaches() ?? [], pgCoaches(), 20); track c.id) {
                 <article class="card cc" [attr.aria-label]="c.name">
                   <div class="hd2">
                     <span class="av av-l">{{ initials(c.name) }}</span>
@@ -72,6 +73,7 @@ import { Booking, BOOKING_STATUS, CoachCard, LANGUAGE_LABEL, LANGUAGES, SPECIALT
                   </div>
                 </article>
               }
+              <nr-pager [total]="coaches()?.length ?? 0" [size]="20" [(page)]="pgCoaches" label="Pages des coachs" />
             </div>
           }
         </div>
@@ -106,6 +108,8 @@ import { Booking, BOOKING_STATUS, CoachCard, LANGUAGE_LABEL, LANGUAGES, SPECIALT
   `,
 })
 export class FindCoach {
+  protected readonly pgCoaches = signal(0);
+  protected readonly pageOf = pageOf;
   private readonly api = inject(Api);
 
   protected readonly coaches = signal<CoachCard[] | null>(null);

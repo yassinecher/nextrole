@@ -79,7 +79,7 @@ const THEMES: Theme[] = [
         </section>
         <div class="grid2" style="gap: 16px; align-items: start">
           <label class="field"><span class="lbl">Langue de l’entretien</span>
-            <span class="sel"><select [ngModel]="language()" (ngModelChange)="language.set($event)"><option value="fr">Français</option><option value="en">English</option></select><svg nrIcon="chevron-down"></svg></span>
+            <span class="sel"><select [ngModel]="language()" (ngModelChange)="language.set($event)"><option value="fr">Français</option><option value="en">English</option><option value="tn">تونسي (derja)</option></select><svg nrIcon="chevron-down"></svg></span>
             <span class="hint">Le CV sera aussi proposé dans l’autre langue.</span></label>
           <div class="field"><span class="lbl">Vous répondez</span>
             <div class="row wrap" style="gap: 6px"><span class="pill"><svg nrIcon="pen" class="ic-12"></svg>À l’écrit</span><span class="pill"><svg nrIcon="mic" class="ic-12"></svg>ou à l’oral</span></div>
@@ -111,7 +111,7 @@ const THEMES: Theme[] = [
         <hr style="border: 0; height: 1px; background: rgba(255, 255, 255, 0.14); margin: 0">
         <span class="ov c-onbs">Première question</span>
         <div class="dk"><span class="who"><svg nrIcon="sparkle" class="ic-14"></svg></span>
-          <p class="p13">{{ language() === 'en' ? 'What job are you looking for right now, and in which city would you like to work?' : 'Quel poste cherchez-vous en ce moment, et dans quelle ville aimeriez-vous travailler ?' }}</p></div>
+          <p class="p13">{{ language() === 'tn' ? 'شنوّة الخدمة اللي تلوّج عليها توّا، وفي أنا مدينة تحب تخدم؟' : language() === 'en' ? 'What job are you looking for right now, and in which city would you like to work?' : 'Quel poste cherchez-vous en ce moment, et dans quelle ville aimeriez-vous travailler ?' }}</p></div>
         <p class="b12 c-onbs">Vous pouvez arrêter quand vous voulez : vos réponses sont gardées, et vous reprenez là où vous en étiez.</p>
       </aside>
     </main>
@@ -125,7 +125,7 @@ export class CareerStart {
   protected readonly themes = THEMES;
   protected readonly choice = signal<'interview' | 'import' | 'blank'>('interview');
   protected readonly imported = signal<ProfileView | null>(null);
-  protected readonly language = signal<Lang>('fr');
+  protected readonly language = signal<Lang | 'tn'>('fr');
   protected readonly active = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
@@ -145,7 +145,7 @@ export class CareerStart {
     try {
       if (this.choice() === 'blank') {
         try {
-          await this.api.post('/api/career/cv/create', { empty: true, language: this.language(), email: this.auth.user()?.email ?? '' });
+          await this.api.post('/api/career/cv/create', { empty: true, language: this.language() === 'tn' ? 'fr' : this.language(), email: this.auth.user()?.email ?? '' });
         } catch (e) {
           if (!(e instanceof ApiError && e.code === 'cv_exists')) throw e;
         }

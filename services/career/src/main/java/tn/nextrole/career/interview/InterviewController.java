@@ -20,7 +20,7 @@ import tools.jackson.databind.JsonNode;
 @RequestMapping("/api/career/interview")
 class InterviewController {
 
-    record StartBody(@Pattern(regexp = "fr|en", message = "Langue inconnue.") String language) {
+    record StartBody(@Pattern(regexp = "fr|en|tn", message = "Langue inconnue.") String language) {
     }
 
     record AnswerBody(@NotBlank(message = "Écrivez votre réponse.")

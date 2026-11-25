@@ -7,6 +7,7 @@ import { Icon } from '../../core/icons';
 import { Ask, Confirm, Modal } from '../../core/modal';
 import { Toaster } from '../../core/toast';
 import { Kind, KIND_LABEL, KINDS, PracticeTabs, score, Session } from './common';
+import { pageOf, Pager } from '../../core/pager';
 
 interface Asked { id: string; kind: Kind; text: string; expects: string | null; sessionTitle: string; source: string; answeredAt: string | null; score: number | null }
 interface Mine { id: string; kind: Kind; text: string; expects: string | null; createdAt: string }
@@ -15,7 +16,7 @@ interface Row { key: string; id: string; mine: boolean; kind: Kind; text: string
 /** S37: every question of the sessions and the candidate's own; pick some for a new session. */
 @Component({
   selector: 'nr-practice-bank',
-  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, PracticeTabs],
+  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, PracticeTabs, Pager],
   template: `
     <main class="main">
       <nr-practice-tabs />
@@ -60,7 +61,7 @@ interface Row { key: string; id: string; mine: boolean; kind: Kind; text: string
             <table class="tbl">
               <thead><tr><th scope="col">Choisir</th><th scope="col">Question</th><th scope="col">Source</th><th scope="col">Dernière réponse</th><th scope="col">Avis</th><th scope="col">Statut</th></tr></thead>
               <tbody>
-                @for (r of visible(); track r.key) {
+                @for (r of pageOf(visible(), pgBank(), 20); track r.key) {
                   <tr>
                     <td><input type="checkbox" [checked]="picked().has(r.key)" (change)="toggle(r.key)" [attr.aria-label]="'Choisir : ' + r.text"></td>
                     <td class="wr"><span class="col" style="gap: 2px"><span class="c11 c-sec">{{ kindLabel[r.kind] }}</span><b class="t13">{{ r.text }}</b></span></td>
@@ -73,6 +74,7 @@ interface Row { key: string; id: string; mine: boolean; kind: Kind; text: string
                 }
               </tbody>
             </table>
+                <nr-pager [total]="visible().length" [size]="20" [(page)]="pgBank" label="Pages des questions" />
           </div>
           <p class="c11 c-sec">« À refaire » : un avis moyen sous 3 sur 5. Une séance reprend au plus 12 questions.</p>
         }
@@ -100,6 +102,8 @@ interface Row { key: string; id: string; mine: boolean; kind: Kind; text: string
   `,
 })
 export class PracticeBank {
+  protected readonly pgBank = signal(0);
+  protected readonly pageOf = pageOf;
   private readonly api = inject(Api);
   private readonly router = inject(Router);
   private readonly toast = inject(Toaster);

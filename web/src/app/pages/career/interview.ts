@@ -1,4 +1,5 @@
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { canSpeak, hush, speak } from '../../core/speech';
 import { Voice } from '../../core/voice';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -56,10 +57,6 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
           <div style="padding: 12px 22px; border-bottom: 1px solid #e2e8e3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
             <div><b class="t14">{{ current() ? i.themes[current()!.theme].label : (i.status === 'done' ? 'Entretien terminé' : 'Fin de l’entretien') }}</b>
               <p class="c11 c-sec">{{ headerNote() }}</p></div>
-            <div class="seg" role="group" aria-label="Vous répondez">
-              <button class="is-active" type="button" aria-pressed="true"><svg nrIcon="pen"></svg>Écrire</button>
-              <button type="button" aria-pressed="false" disabled title="Bientôt"><svg nrIcon="mic"></svg>Parler · bientôt</button>
-            </div>
           </div>
           <div #log style="padding: 20px 22px; display: flex; flex-direction: column; gap: 16px; max-height: calc(100vh - 330px); min-height: 280px; overflow-y: auto" aria-live="polite">
             @for (t of i.turns; track t.id) {
@@ -134,9 +131,14 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
               <label class="input area"><textarea #box rows="4" [(ngModel)]="answer" [disabled]="busy()" maxlength="4000"
                   aria-label="Votre réponse" placeholder="Votre réponse, avec vos mots. Ctrl + Entrée pour envoyer."
                   (keydown.control.enter)="send(c)"></textarea></label>
-              <div class="row wrap" style="gap: 8px"><nr-voice [lang]="iv()?.language ?? 'auto'" [disabled]="busy()" (text)="addVoice('answer', $event)" />
-                <span class="c11 c-sec">À l’oral, vous relisez le texte avant de l’envoyer. Le son n’est pas gardé.</span></div>
-              <p class="c11 c-sec">Vous pouvez répondre en français ou en anglais. Pas besoin de donner votre nom, votre téléphone ou votre adresse.</p>
+              <div class="row wrap" style="gap: 8px"><nr-voice #voice [lang]="iv()?.language ?? 'auto'" [auto]="call()" [disabled]="busy() || speaking()" (text)="heard($event)" />
+                <span class="c11 c-sec">{{ call() ? 'Mode appel : la réponse part après un silence de 3 secondes.' : 'À l’oral, vous relisez le texte avant de l’envoyer. Le son n’est pas gardé.' }}</span>
+                @if (speechOk) {
+                  <label class="check" style="gap: 6px; margin-left: auto"><input type="checkbox" [checked]="call()" (change)="toggleCall()" /><span class="b13"><b>Mode appel</b></span></label>
+                }</div>
+              @if (speaking()) { <div class="callout brand" aria-live="polite"><svg nrIcon="sparkle"></svg><span>L’IA lit la question…</span>
+                <button class="btn btn-ghost btn-sm" type="button" (click)="skipSpeech()">Passer</button></div> }
+              <p class="c11 c-sec">Vous pouvez répondre en français, en anglais ou en derja. Pas besoin de donner votre nom, votre téléphone ou votre adresse.</p>
               <div class="row between wrap" style="gap: 8px">
                 <button class="btn btn-ghost btn-sm" type="button" [disabled]="busy()" (click)="skip(c)">Passer ce thème</button>
                 <div class="row wrap" style="gap: 8px">
@@ -289,8 +291,50 @@ export class CareerInterview {
     return inTheme > 1 ? 'Une précision sur ce thème' : 'Première question de ce thème';
   });
 
+  /** « Mode appel »: the browser's voice reads each new question, then the microphone opens by itself. */
+  protected readonly speechOk = canSpeak();
+  protected readonly call = signal(false);
+  protected readonly speaking = signal(false);
+  private readonly voice = viewChild<Voice>('voice');
+  private callRun = 0;
+
   constructor() {
     void this.load();
+    effect(() => {
+      const c = this.current();
+      if (!this.call() || !c) return;
+      untracked(() => void this.askAloud(c.question));
+    });
+  }
+
+  protected toggleCall(): void {
+    this.call.update((v) => !v);
+    if (!this.call()) {
+      this.callRun++;
+      hush();
+      this.speaking.set(false);
+    }
+  }
+
+  protected skipSpeech(): void {
+    hush();
+  }
+
+  private async askAloud(question: string): Promise<void> {
+    const run = ++this.callRun;
+    this.speaking.set(true);
+    const l = this.iv()?.language;
+    await speak(question, l === 'en' || l === 'tn' ? l : 'fr');
+    this.speaking.set(false);
+    if (run !== this.callRun || !this.call()) return;
+    setTimeout(() => void this.voice()?.begin(), 50);
+  }
+
+  /** The words heard: added to the answer; in mode appel, sent at once. */
+  protected heard(text: string): void {
+    this.addVoice('answer', text);
+    const c = this.current();
+    if (this.call() && c) void this.send(c);
   }
 
   private async load(): Promise<void> {

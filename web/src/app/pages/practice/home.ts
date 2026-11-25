@@ -6,6 +6,7 @@ import { fmtDay, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Exercise, exerciseFacts } from '../coaching/common';
 import { MODE_LABEL, PracticeTabs, score, Session, SessionItem } from './common';
+import { pageOf, Pager } from '../../core/pager';
 
 interface Home {
   pass: { orderId: string; days: number; startsAt: string; endsAt: string } | null;
@@ -17,7 +18,7 @@ interface Home {
 /** S14 and S34: start a session (written, audio or video; general questions or an offer), see the past ones. */
 @Component({
   selector: 'nr-practice-home',
-  imports: [FormsModule, RouterLink, Icon, PracticeTabs],
+  imports: [FormsModule, RouterLink, Icon, PracticeTabs, Pager],
   styleUrl: '../../../design/boards/S34-coach-new.css',
   template: `
     <main class="main">
@@ -42,6 +43,7 @@ interface Home {
               <div class="seg" role="group" aria-label="Langue de l’entretien">
                 <button type="button" [class.is-active]="language === 'fr'" [attr.aria-pressed]="language === 'fr'" (click)="language = 'fr'">Français</button>
                 <button type="button" [class.is-active]="language === 'en'" [attr.aria-pressed]="language === 'en'" (click)="language = 'en'">English</button>
+                <button type="button" [class.is-active]="language === 'tn'" [attr.aria-pressed]="language === 'tn'" (click)="language = 'tn'" lang="ar">تونسي</button>
               </div></div>
             @if (more()) {
               <div class="field"><span class="lbl">Contenu de la séance</span>
@@ -120,7 +122,7 @@ interface Home {
                 <table class="tbl">
                   <thead><tr><th scope="col">Date</th><th scope="col">Questions</th><th scope="col">Mode</th><th scope="col">Réponses</th><th scope="col">Avis</th><th scope="col"><span class="sr-only">Rapport</span></th></tr></thead>
                   <tbody>
-                    @for (s of home()!.sessions; track s.id) {
+                    @for (s of pageOf(home()!.sessions, pgSessions(), 20); track s.id) {
                       <tr>
                         <td>{{ day(s.createdAt) }}</td>
                         <td>{{ s.title }}</td>
@@ -135,6 +137,7 @@ interface Home {
                     }
                   </tbody>
                 </table>
+                    <nr-pager [total]="home()!.sessions.length" [size]="20" [(page)]="pgSessions" label="Pages des séances" />
               </div>
             }
           </section>
@@ -175,6 +178,8 @@ interface Home {
   `,
 })
 export class PracticeHome {
+  protected readonly pgSessions = signal(0);
+  protected readonly pageOf = pageOf;
   private readonly api = inject(Api);
   private readonly router = inject(Router);
 
@@ -186,7 +191,7 @@ export class PracticeHome {
     { v: 'video' as const, label: 'Vidéo (caméra et micro)', icon: 'video' as const, text: 'Comme un entretien en visio. La vidéo reste dans ce navigateur.' },
   ];
   protected readonly offers = signal<{ id: string; title: string; company: string }[]>([]);
-  protected language: 'fr' | 'en' = 'fr';
+  protected language: 'fr' | 'en' | 'tn' = 'fr';
   protected count = 5;
   protected think = 0;
   protected readonly more = signal(false);

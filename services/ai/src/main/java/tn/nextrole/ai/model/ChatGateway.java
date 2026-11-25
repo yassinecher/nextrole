@@ -203,6 +203,11 @@ public class ChatGateway {
         body.put("max_tokens", request.maxTokens() == null ? 1200 : Math.min(request.maxTokens(), 6000));
         body.put("temperature", request.temperature() == null ? 0.3 : request.temperature());
         body.put("stream", false);
+        if (request.json() && step.provider().baseUrl().contains("nvidia.com")) {
+            // A JSON answer needs no « thinking » first: on the free NVIDIA models it takes 4 to 30 s
+            // instead of timing out on a CV import (measured 2026-11-25).
+            body.putObject("chat_template_kwargs").put("enable_thinking", false);
+        }
         HttpRequest call = HttpRequest.newBuilder(URI.create(step.provider().baseUrl() + "/chat/completions"))
                 .timeout(properties.callTimeout())
                 .header("Authorization", "Bearer " + key)

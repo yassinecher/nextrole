@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { Api, messageOf } from '../../core/api';
 import { fmtDt, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
+import { pageOf, Pager } from '../../core/pager';
 
 export interface Week { monday: string; paidMillimes: number; current: boolean }
 export interface Payout { on: string; netMillimes: number; count: number; done: boolean }
@@ -31,7 +32,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** S45: what clients paid, nextrole's commission, and the payouts (simulated in the demo). */
 @Component({
   selector: 'nr-pro-earnings',
-  imports: [FormsModule, Icon, RouterLink],
+  imports: [FormsModule, Icon, RouterLink, Pager],
   styleUrl: '../../../design/boards/S45-pro-earnings.css',
   template: `
     <main class="main">
@@ -85,7 +86,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
                   <thead><tr><th scope="col">Date</th><th scope="col">Client</th><th scope="col">Prestation</th><th scope="col" style="text-align: right">Payé</th>
                     <th scope="col" style="text-align: right">Commission</th><th scope="col" style="text-align: right">Pour vous</th><th scope="col">Versement</th></tr></thead>
                   <tbody>
-                    @for (l of d.lines; track l.id) {
+                    @for (l of pageOf(d.lines, pgLines(), 20); track l.id) {
                       <tr>
                         <td>{{ paidDay(l.paidAt) }}</td><td>{{ l.client }}</td><td class="wr">{{ l.title }}</td>
                         <td class="num">{{ dt(l.paidMillimes) }}</td><td class="num c-sec">{{ dt(l.commissionMillimes) }}</td>
@@ -98,7 +99,8 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
                       </tr>
                     }
                   </tbody>
-                </table></div>
+                </table>
+                    <nr-pager [total]="d.lines.length" [size]="20" [(page)]="pgLines" label="Pages des lignes" /></div>
                 <div class="row between wrap" style="padding: 4px 2px"><span class="b13 c-sec">Total de {{ monthShort(d.month) }}</span>
                   <span class="b13"><b>{{ dt(d.paidMillimes) }}</b> payés · <b>{{ dt(d.commissionMillimes) }}</b> de commission · <b class="c-brand">{{ dt(d.netMillimes) }}</b> pour vous</span></div>
               } @else {
@@ -136,6 +138,8 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   `,
 })
 export class ProEarningsPage {
+  protected readonly pgLines = signal(0);
+  protected readonly pageOf = pageOf;
   private readonly api = inject(Api);
 
   protected readonly data = signal<Earnings | null>(null);

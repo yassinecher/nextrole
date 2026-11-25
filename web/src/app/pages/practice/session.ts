@@ -1,4 +1,5 @@
-import { Component, computed, inject, input, OnDestroy, signal } from '@angular/core';
+import { Component, computed, inject, input, OnDestroy, signal, viewChild } from '@angular/core';
+import { canSpeak, hush, speak, SpeechLang, whisperLang } from '../../core/speech';
 import { Voice } from '../../core/voice';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -34,7 +35,11 @@ import { NgTemplateOutlet } from '@angular/common';
                   <button type="button" role="radio" [attr.aria-checked]="s.mode === m.v" [class.is-active]="s.mode === m.v" [disabled]="busy()" (click)="setMode(m.v)"><svg [nrIcon]="m.icon"></svg>{{ m.label }}</button>
                 }
               </div>
-              <span class="c11 c-sec">{{ s.language === 'en' ? 'en anglais' : 'en français' }} · créée le {{ day(s.createdAt) }}</span></div></div>
+              <span class="c11 c-sec">{{ s.language === 'en' ? 'en anglais' : s.language === 'tn' ? 'en derja' : 'en français' }} · créée le {{ day(s.createdAt) }}</span>
+              @if (s.mode !== 'text' && speechOk) {
+                <label class="check" style="gap: 8px"><input type="checkbox" [checked]="call()" (change)="toggleCall()" />
+                  <span class="b13"><b>Mode appel</b> · l’IA lit la question, le micro s’ouvre seul</span></label>
+              }</div></div>
           <div class="row wrap">
             @if (answeredCount() > 0) {
               <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="finish()">Terminer et voir le rapport</button>
@@ -90,7 +95,12 @@ import { NgTemplateOutlet } from '@angular/common';
                   <div class="callout brand" aria-live="polite"><svg nrIcon="timer"></svg><span>Réfléchissez : <b>{{ countdown() }} s</b>. La zone de réponse s’ouvre ensuite.</span>
                     <button class="btn btn-ghost btn-sm" type="button" (click)="stopCountdown()">Répondre maintenant</button></div>
                 } @else if (s.mode !== 'text' && !pending()) {
-                  <nr-recorder [mode]="s.mode === 'video' ? 'video' : 'audio'" [lang]="s.language" [disabled]="busy()" (recorded)="took($event)" />
+                  @if (call()) {
+                    <div class="callout brand" aria-live="polite"><svg [nrIcon]="calling() === 'speaking' ? 'sparkle' : 'mic'"></svg>
+                      <span>{{ calling() === 'speaking' ? 'L’IA lit la question…' : 'À vous : parlez, l’enregistrement s’arrête après un silence de 3 secondes.' }}</span>
+                      @if (calling() === 'speaking') { <button class="btn btn-ghost btn-sm" type="button" (click)="skipSpeech()">Passer</button> }</div>
+                  }
+                  <nr-recorder #rec [mode]="s.mode === 'video' ? 'video' : 'audio'" [lang]="s.language" [auto]="call()" [disabled]="busy() || calling() === 'speaking'" (recorded)="took($event)" />
                   <ul class="c11 c-sec" style="margin: 0; padding-left: 18px">
                     <li>Parlez comme au recruteur : la situation, ce que vous avez fait, le résultat.</li>
                     <li>Vous relisez la transcription avant de l’envoyer. Le son reste dans ce navigateur, pour la réécoute.</li>
@@ -113,7 +123,7 @@ import { NgTemplateOutlet } from '@angular/common';
                       <span class="input area"><textarea name="answer" rows="9" maxlength="6000" [(ngModel)]="draft"
                         placeholder="Écrivez comme vous parleriez au recruteur. Pour une situation vécue : la situation, ce que vous avez fait, le résultat."></textarea></span>
                       <span class="hint">{{ words() }} mots · environ {{ minutes() }} à l’oral</span></label>
-                    <div class="row wrap" style="gap: 8px"><nr-voice [lang]="s.language === 'en' ? 'en' : 'fr'" [disabled]="busy()" (text)="addVoice('draft', $event)" />
+                    <div class="row wrap" style="gap: 8px"><nr-voice [lang]="voiceLang(s.language)" [disabled]="busy()" (text)="addVoice('draft', $event)" />
                       <span class="c11 c-sec">Parlez comme en entretien ; vous relisez le texte avant de l’envoyer.</span></div>
                     <div class="row between wrap">
                       @if (q.answer) { <button class="btn btn-ghost" type="button" (click)="editing.set(false)">Annuler</button> } @else { <span></span> }
@@ -197,6 +207,7 @@ export class PracticeSession implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.endCall();
     this.stopCountdown();
     Object.values(this.replays()).forEach((r) => URL.revokeObjectURL(r.url));
     const p = this.pending();
@@ -206,6 +217,78 @@ export class PracticeSession implements OnDestroy {
   protected took(r: Recorded): void {
     this.pending.set(r);
     this.draft = r.text;
+    // Mode appel: no review step, the answer goes at once, like in a real call.
+    const q = this.current();
+    if (this.call() && q) void this.send(q).then(() => this.afterCallAnswer());
+  }
+
+  /** « Mode appel »: the browser's voice reads each question, then the microphone opens by itself. */
+  protected readonly speechOk = canSpeak();
+  protected readonly call = signal(false);
+  protected readonly calling = signal<'idle' | 'speaking' | 'listening'>('idle');
+  private readonly rec = viewChild<Recorder>('rec');
+  private callRun = 0;
+  protected voiceLang = whisperLang;
+
+  private lang(): SpeechLang {
+    const l = this.session()?.language;
+    return l === 'en' || l === 'tn' ? l : 'fr';
+  }
+
+  protected toggleCall(): void {
+    this.call.update((v) => !v);
+    if (this.call()) void this.askAloud();
+    else this.endCall();
+  }
+
+  protected skipSpeech(): void {
+    hush();
+  }
+
+  private endCall(): void {
+    this.callRun++;
+    hush();
+    this.calling.set('idle');
+  }
+
+  /** Reads the current question aloud, then starts the recording. */
+  private async askAloud(): Promise<void> {
+    const q = this.current();
+    if (!this.call() || !q || q.answer) return;
+    const run = ++this.callRun;
+    this.stopCountdown();
+    this.calling.set('speaking');
+    await speak(q.text, this.lang());
+    if (run !== this.callRun || !this.call()) return;
+    this.calling.set('listening');
+    // The recorder is drawn once « speaking » is over.
+    setTimeout(() => void this.rec()?.begin(), 50);
+  }
+
+  /** After an answer in mode appel: one tip aloud, then the next question, or the end. */
+  private async afterCallAnswer(): Promise<void> {
+    const run = this.callRun;
+    const q = this.current();
+    const s = this.session();
+    if (!this.call() || !q || !s) return;
+    const lang = this.lang();
+    const tip = q.feedback?.improve?.[0] ?? q.feedback?.strengths?.[0] ?? '';
+    const next = s.questions.findIndex((x, i) => i > this.index() && !x.answer);
+    const after = next >= 0 ? s.questions.findIndex((x) => !x.answer) : -1;
+    const bridge = lang === 'tn' ? (next >= 0 ? 'باهي. السؤال الجاي.' : 'يعطيك الصحة، كمّلنا.')
+      : lang === 'en' ? (next >= 0 ? 'Thank you. Next question.' : 'Thank you, that was the last one.')
+      : next >= 0 ? 'Merci. Question suivante.' : 'Merci, c’était la dernière question.';
+    this.calling.set('speaking');
+    await speak(tip ? `${tip} ${bridge}` : bridge, lang);
+    if (run !== this.callRun || !this.call()) return;
+    const target = next >= 0 ? next : after;
+    if (target >= 0) {
+      this.go(target);
+      void this.askAloud();
+    } else {
+      this.endCall();
+      this.call.set(false);
+    }
   }
 
   protected retake(): void {

@@ -15,9 +15,11 @@ final class CoachPrompts {
     }
 
     static String exerciseSystem(int count, String language, List<String> kinds) {
-        String lang = "en".equals(language)
-                ? "Write the questions in English. Write \"expects\" in simple French."
-                : "Écris les questions et « expects » en français simple, au « vous ».";
+        String lang = switch (tn.nextrole.coach.practice.Prompts.language(language)) {
+            case "en" -> "Write the questions in English. Write \"expects\" in simple French.";
+            case "tn" -> "Écris les questions " + tn.nextrole.coach.practice.Prompts.DERJA + ". Écris « expects » en français simple.";
+            default -> "Écris les questions et « expects » en français simple, au « vous ».";
+        };
         String types = kinds.stream().map(k -> k + " (" + Prompts.KIND_LABELS.getOrDefault(k, k) + ")")
                 .collect(Collectors.joining(", "));
         return """

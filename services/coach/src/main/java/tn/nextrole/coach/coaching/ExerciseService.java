@@ -115,7 +115,7 @@ public class ExerciseService {
             throw ApiException.conflict("already_sent", "Cet exercice est déjà envoyé : il ne change plus.");
         }
         ExerciseInput clean = new ExerciseInput(in.title().strip(), CoachDirectory.blankToNull(in.instructions()),
-                CoachDirectory.blankToNull(in.companyNotes()), "en".equals(in.language()) ? "en" : "fr",
+                CoachDirectory.blankToNull(in.companyNotes()), tn.nextrole.coach.practice.Prompts.language(in.language()),
                 in.thinkSeconds(), questions(in.questions()), in.requiresVideo(), in.dueOn());
         repo.updateExercise(id, clean);
         return coachView(repo.exercise(id).orElseThrow());

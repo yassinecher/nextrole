@@ -130,16 +130,245 @@ button:focus-visible,
   height: 100vh;
   overflow-y: auto;
 }
+.mbar,
+.mscrim,
+.mclose,
+.mout {
+  display: none;
+}
+
+/* Phones and small tablets: the menu is a drawer, a tab bar sits at the bottom. */
 @media (max-width: 900px) {
+  .app {
+    display: block;
+    overflow-x: clip;
+  }
+  .mbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    padding: 10px 12px 10px 16px;
+    background: var(--bg-brand-strong, #173a2c);
+    color: #fff;
+  }
+  .mbar .ib {
+    color: #fff;
+  }
+  .mbar .umenu .av {
+    width: 32px;
+    height: 32px;
+  }
   .side {
-    position: static;
-    height: auto;
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 60;
+    width: min(300px, 86vw);
+    height: 100dvh;
+    min-height: 0;
+    padding: 20px 18px 28px;
+    overflow-y: auto;
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+  }
+  .app.menu-open .side {
+    transform: none;
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.3);
+  }
+  .side .nav {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+  .mclose {
+    display: inline-flex;
+    align-self: flex-end;
+    color: #fff;
+    background: transparent;
+  }
+  .mscrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background: rgba(10, 20, 15, 0.45);
+  }
+  .mburger {
+    position: relative;
+  }
+  .mburger .dot {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #e5484d;
+  }
+  .mout {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+  .mout svg {
+    width: 16px;
+    height: 16px;
+  }
+  /* The top bar of the desktop is replaced by .mbar: one bar only. */
+  .topbar {
+    display: none !important;
+  }
+  .hide-m {
+    display: none !important;
+  }
+  /* Wide content never pushes the page sideways. */
+  .main {
+    padding: 16px 12px 28px;
+    gap: 16px;
+  }
+  .card {
+    padding: 16px;
+  }
+  table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .ph {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .ph > .row,
+  .ph > div:last-child {
+    flex-wrap: wrap;
+  }
+  .d28 {
+    font-size: 23px;
+    line-height: 29px;
+  }
+  .d40 {
+    font-size: 30px !important;
+    line-height: 36px !important;
+  }
+  .seg {
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+  .seg > * {
+    flex: none;
+  }
+  img,
+  video,
+  canvas {
+    max-width: 100%;
+  }
+}
+@media (max-width: 600px) {
+  /* The sign-in and sign-up halves stack, with less padding. */
+  .auth-aside {
+    padding: 28px 20px !important;
+    gap: 24px !important;
+  }
+  .auth-form {
+    padding: 24px 16px !important;
+  }
+  .cols > .sc,
+  .cols > .mc {
+    flex-basis: 100%;
+  }
+  .row.between {
+    flex-wrap: wrap;
+  }
+  .btn-lg {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    white-space: normal;
+  }
+}
+
+/* The public pages (landing, about, coaches, privacy) on phones. Their board styles are scoped
+   to the component, hence !important. */
+@media (max-width: 760px) {
+  .lp .ctn {
+    padding-left: 18px !important;
+    padding-right: 18px !important;
+  }
+  .lp .hdr {
+    height: auto !important;
+    padding-top: 14px !important;
+    padding-bottom: 14px !important;
+    flex-wrap: wrap;
+  }
+  .lp .hdr nav {
+    display: none !important;
+  }
+  .lp .lhero {
+    grid-template-columns: 1fr !important;
+    gap: 28px !important;
+    padding: 36px 18px 56px !important;
+  }
+  .lp {
+    overflow-x: clip;
+  }
+  .lp .stage,
+  .lp .stg {
+    display: none !important;
+  }
+  .lp .dk {
+    padding-left: 18px !important;
+    padding-right: 18px !important;
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+  .lp .h1 {
+    font-size: 40px !important;
+    line-height: 46px !important;
+  }
+  .lp .h1 .srf {
+    font-size: 48px !important;
+    line-height: 52px !important;
+  }
+  .lp h2 {
+    font-size: 30px !important;
+    line-height: 36px !important;
+  }
+  .lp .ch {
+    grid-template-columns: 1fr !important;
+    gap: 16px !important;
+    padding: 28px 0 !important;
+  }
+  .lp .ch .num {
+    font-size: 56px !important;
+  }
+  .lp .foot {
+    flex-direction: column !important;
+  }
+  .lp section {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+  .lp [style*="grid-template-columns"] {
+    grid-template-columns: 1fr !important;
   }
 }
 
 /* The CV printed from the browser: only the sheet */
 @media print {
   .side,
+  .mbar,
   .topbar,
   .no-print {
     display: none !important;

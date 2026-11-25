@@ -67,6 +67,7 @@ export const ICONS = {
   'video': 'M16 13l5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5M4 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z',
   'wallet': 'M3 7h18v13H3zM3 7l2-4h14l2 4M16 13h2',
   'x': 'M18 6 6 18M6 6l12 12',
+  'menu': 'M4 6h16M4 12h16M4 18h16',
 } as const;
 
 export type IconName = keyof typeof ICONS;

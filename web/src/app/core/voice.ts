@@ -1,6 +1,7 @@
 import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { Api, messageOf } from './api';
 import { Icon } from './icons';
+import { onSilence, whisperLang } from './speech';
 
 const MAX_SECONDS = 180;
 
@@ -39,7 +40,10 @@ const MAX_SECONDS = 180;
 })
 export class Voice {
   private readonly api = inject(Api);
-  readonly lang = input<'fr' | 'en' | 'ar' | 'auto'>('auto');
+  /** fr, en, tn (Derja, sent to Whisper as Arabic), ar or auto. */
+  readonly lang = input<string>('auto');
+  /** Mode appel: stops by itself after a silence. */
+  readonly auto = input(false);
   readonly label = input('Répondre à l’oral');
   readonly disabled = input(false);
   readonly text = output<string>();
@@ -51,6 +55,12 @@ export class Voice {
   private stream: MediaStream | null = null;
   private chunks: Blob[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
+  private unlisten: (() => void) | null = null;
+
+  /** Starts recording from the page (mode appel). */
+  async begin(): Promise<void> {
+    if (this.state() === 'idle') await this.start();
+  }
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.release(true));
@@ -79,6 +89,7 @@ export class Voice {
     this.recorder.ondataavailable = (e) => { if (e.data.size) this.chunks.push(e.data); };
     this.recorder.onstop = () => void this.send();
     this.recorder.start(1000);
+    if (this.auto()) this.unlisten = onSilence(this.stream, () => this.stop());
     this.seconds.set(0);
     this.state.set('recording');
     this.timer = setInterval(() => {
@@ -93,6 +104,8 @@ export class Voice {
   }
 
   private release(drop: boolean): void {
+    this.unlisten?.();
+    this.unlisten = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.stream?.getTracks().forEach((t) => t.stop());
@@ -117,7 +130,7 @@ export class Voice {
     const form = new FormData();
     form.append('audio', blob, type.includes('mp4') ? 'reponse.mp4' : type.includes('ogg') ? 'reponse.ogg' : 'reponse.webm');
     try {
-      const r = await this.api.post<{ text: string }>(`/api/ai/voice?lang=${this.lang()}`, form);
+      const r = await this.api.post<{ text: string }>(`/api/ai/voice?lang=${whisperLang(this.lang())}`, form);
       if (r.text.trim()) this.text.emit(r.text.trim());
       else this.error.set('Rien n’a été entendu. Rapprochez-vous du micro.');
     } catch (e) {

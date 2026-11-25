@@ -11,4 +11,4 @@ env:
 # Voice to text: faster-whisper « small » in the same pod (deploy/whisper/Dockerfile).
 whisper:
   enabled: true
-  image: nextrole.local/whisper:small-1
+  image: nextrole.local/whisper:small-2

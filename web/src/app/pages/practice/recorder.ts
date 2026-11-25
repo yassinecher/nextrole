@@ -1,5 +1,6 @@
 import { Component, DestroyRef, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
 import { Api, messageOf } from '../../core/api';
+import { onSilence, whisperLang } from '../../core/speech';
 import { Icon } from '../../core/icons';
 
 export interface Metrics {
@@ -62,7 +63,9 @@ export interface Recorded { text: string; metrics: Metrics; replay: string; kind
 export class Recorder {
   private readonly api = inject(Api);
   readonly mode = input<'audio' | 'video'>('audio');
-  readonly lang = input<'fr' | 'en'>('fr');
+  readonly lang = input<string>('fr');
+  /** Mode appel: starts straight away and stops by itself after a silence. */
+  readonly auto = input(false);
   readonly max = input(120);
   readonly disabled = input(false);
   readonly recorded = output<Recorded>();
@@ -79,6 +82,7 @@ export class Recorder {
   private filmChunks: Blob[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
   private lightSamples: number[] = [];
+  private unlisten: (() => void) | null = null;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.close());
@@ -87,6 +91,11 @@ export class Recorder {
   protected clock(): string {
     const s = this.seconds();
     return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  /** Opens the microphone (and the camera) and records: what the call mode calls. */
+  async begin(): Promise<void> {
+    if (this.state() === 'idle') await this.open();
   }
 
   protected async open(): Promise<void> {
@@ -106,13 +115,14 @@ export class Recorder {
         : 'Le micro est refusé ou absent. Autorisez-le dans le navigateur, ou passez en mode écrit.');
       return;
     }
-    if (video) {
+    if (video && !this.auto()) {
       this.state.set('preview');
       queueMicrotask(() => {
         const el = this.live()?.nativeElement;
         if (el) el.srcObject = this.stream;
       });
     } else {
+      if (video) queueMicrotask(() => { const el = this.live()?.nativeElement; if (el) el.srcObject = this.stream; });
       this.record();
     }
   }
@@ -132,6 +142,7 @@ export class Recorder {
       this.film.start(1000);
     }
     this.sound.start(1000);
+    if (this.auto()) this.unlisten = onSilence(this.stream, () => this.stop());
     this.seconds.set(0);
     this.lightSamples = [];
     this.state.set('recording');
@@ -143,6 +154,8 @@ export class Recorder {
   }
 
   protected stop(): void {
+    this.unlisten?.();
+    this.unlisten = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     if (this.film?.state === 'recording') this.film.stop();
@@ -150,6 +163,8 @@ export class Recorder {
   }
 
   protected close(): void {
+    this.unlisten?.();
+    this.unlisten = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     for (const r of [this.sound, this.film]) {
@@ -199,7 +214,7 @@ export class Recorder {
     const form = new FormData();
     form.append('audio', blob, type.includes('mp4') ? 'reponse.mp4' : type.includes('ogg') ? 'reponse.ogg' : 'reponse.webm');
     try {
-      const r = await this.api.post<{ text: string; metrics: Metrics | null }>(`/api/ai/voice?lang=${this.lang()}`, form);
+      const r = await this.api.post<{ text: string; metrics: Metrics | null }>(`/api/ai/voice?lang=${whisperLang(this.lang())}`, form);
       if (!r.text.trim()) {
         this.error.set('Rien n’a été entendu. Rapprochez-vous du micro et réessayez.');
         return;

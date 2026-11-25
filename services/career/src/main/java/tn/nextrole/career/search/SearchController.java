@@ -25,9 +25,12 @@ class SearchController {
 
     @GetMapping("/api/career/search")
     SearchService.CandidateView offers(@RequestParam(defaultValue = "all") String zone,
-                                       @RequestParam(defaultValue = "60") int limit) {
+                                       @RequestParam(defaultValue = "60") int limit,
+                                       @RequestParam(defaultValue = "0") int page) {
         UUID me = ActorContext.current().userId();
-        return search.forCandidate(me, zone, Math.max(1, Math.min(limit, 100)), applications.appliedJobs(me));
+        int size = Math.max(1, Math.min(limit, 100));
+        int offset = Math.max(0, Math.min(page, 1000)) * size;
+        return search.forCandidate(me, zone, offset, size, applications.appliedJobs(me));
     }
 
     @GetMapping("/api/career/search/companies")

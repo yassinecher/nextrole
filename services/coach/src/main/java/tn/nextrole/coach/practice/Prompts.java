@@ -23,10 +23,22 @@ public final class Prompts {
     private Prompts() {
     }
 
+    /** fr, en or tn (Tunisian Derja in Arabic letters); anything else is fr. */
+    public static String language(String requested) {
+        return "en".equals(requested) || "tn".equals(requested) ? requested : "fr";
+    }
+
+    /** How to write Derja: the way people speak in Tunis, in Arabic letters. */
+    public static final String DERJA = "en derja tunisienne (le dialecte parlé à Tunis), écrite en lettres arabes, naturelle et polie,"
+            + " comme un recruteur tunisien qui parle à un candidat ; les mots techniques restent en français ou en anglais"
+            + " comme on les dit en Tunisie (par exemple « API », « base de données »)";
+
     static String questionsSystem(int count, String language) {
-        String lang = "en".equals(language)
-                ? "Write the questions in English. Write \"expects\" in simple French."
-                : "Écris les questions et « expects » en français simple, au « vous ».";
+        String lang = switch (language(language)) {
+            case "en" -> "Write the questions in English. Write \"expects\" in simple French.";
+            case "tn" -> "Écris les questions " + DERJA + ". Écris « expects » en français simple.";
+            default -> "Écris les questions et « expects » en français simple, au « vous ».";
+        };
         return """
                 Tu prépares un entretien d’embauche réaliste, comme le ferait un recruteur en Tunisie.
                 Écris %d questions qu’un vrai recruteur poserait, dans l’ordre d’un vrai entretien.
@@ -45,6 +57,14 @@ public final class Prompts {
         return context == null || context.isBlank()
                 ? "Entretien général pour un poste dans le métier du candidat. Questions classiques d’un premier entretien."
                 : "Contexte de l’entretien :\n" + context;
+    }
+
+    static String feedbackSystem(String language) {
+        return "tn".equals(language)
+                ? FEEDBACK_SYSTEM.replace("Écris en français simple, au « vous », sans formule de politesse.",
+                        "Écris les commentaires, les points forts et les conseils " + DERJA + ", sans formule de politesse."
+                                + " La réponse du candidat est en derja : c’est normal, ne le reprochez pas.")
+                : FEEDBACK_SYSTEM;
     }
 
     static final String FEEDBACK_SYSTEM = """

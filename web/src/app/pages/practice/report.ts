@@ -21,7 +21,7 @@ import { CRITERIA, CRITERION_LABEL, FeedbackView, SpokenView, TranscriptView, KI
         @let s = session()!;
         <div class="ph">
           <div class="hd"><h1 class="d28">Rapport de séance</h1>
-            <p class="b13 c-sec">{{ s.title }} · réponses {{ (modeLabel[s.mode] ?? '').toLowerCase() }}s ·{{ answered() }} réponse{{ answered() > 1 ? 's' : '' }} · {{ s.language === 'en' ? 'anglais' : 'français' }} · {{ day(s.createdAt) }}</p></div>
+            <p class="b13 c-sec">{{ s.title }} · réponses {{ (modeLabel[s.mode] ?? '').toLowerCase() }}s ·{{ answered() }} réponse{{ answered() > 1 ? 's' : '' }} · {{ s.language === 'en' ? 'anglais' : s.language === 'tn' ? 'derja' : 'français' }} · {{ day(s.createdAt) }}</p></div>
           <div class="row wrap">
             <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="retry()"><svg nrIcon="rotate"></svg>Refaire cette séance</button>
             <a class="btn btn-primary" routerLink="/app/entrainement"><svg nrIcon="plus"></svg>Nouvelle séance</a>

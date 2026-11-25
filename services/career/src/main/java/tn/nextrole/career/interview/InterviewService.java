@@ -87,7 +87,7 @@ class InterviewService {
         if (active.isPresent()) {
             return view(active.get(), null);
         }
-        String lang = "en".equals(language) ? "en" : "fr";
+        String lang = "en".equals(language) || "tn".equals(language) ? language : "fr";
         try {
             tx.executeWithoutResult(s -> {
                 UUID id = repo.create(userId, lang);

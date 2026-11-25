@@ -13,7 +13,7 @@ import { SocialSignIn } from './social';
   styleUrl: '../../../design/boards/Main.css',
   template: `
     <div class="ds" style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #ffffff">
-      <section [attr.aria-label]="asideLabel()"
+      <section class="auth-aside" [attr.aria-label]="asideLabel()"
                style="flex: 0 1 620px; min-width: 0; background: #173a2c; color: #ffffff; padding: 56px 64px; display: flex; flex-direction: column; justify-content: space-between; gap: 48px">
         <a class="brand" routerLink="/">nextrole<svg nrIcon="arrow-up-right"></svg></a>
         <ng-content select="[aside]" />
@@ -22,7 +22,7 @@ import { SocialSignIn } from './social';
           <p class="c11 c-onbf">© 2026 nextrole</p>
         </div>
       </section>
-      <section [attr.aria-label]="formLabel()"
+      <section class="auth-form" [attr.aria-label]="formLabel()"
                style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px; padding: 32px 48px">
         <ng-content />
       </section>

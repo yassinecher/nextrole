@@ -21,7 +21,7 @@ import {
     <nav class="tabs" aria-label="Profil et CV">
       <a class="tab" routerLink="/app/profil" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page">Profil</a>
       <a class="tab" routerLink="/app/profil/cv" routerLinkActive="is-active" ariaCurrentWhenActive="page">Mon CV</a>
-      <span class="tab" aria-disabled="true" title="Avec les offres, bientôt" style="opacity: .6; cursor: default">CV par offre <span class="n">bientôt</span></span>
+      <a class="tab" routerLink="/app/candidatures" title="Un CV adapté à chaque offre, depuis vos candidatures">CV par offre</a>
       <a class="tab" routerLink="/app/profil/competences" routerLinkActive="is-active" ariaCurrentWhenActive="page">Compétences</a>
       <a class="tab" routerLink="/app/profil/liens" routerLinkActive="is-active" ariaCurrentWhenActive="page">Liens et portfolio</a>
     </nav>
@@ -217,8 +217,8 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
             <section class="card" aria-labelledby="h-use">
               <h2 class="h16" id="h-use">Où sert votre profil</h2>
               <div class="lrow tight"><svg nrIcon="file-text"></svg><span class="b13 grow">Écrire votre CV, en français et en anglais</span></div>
-              <div class="lrow tight"><svg nrIcon="search"></svg><span class="b13 grow">Classer les offres (bientôt)</span></div>
-              <div class="lrow tight"><svg nrIcon="letter"></svg><span class="b13 grow">Écrire vos lettres (bientôt)</span></div>
+              <div class="lrow tight"><svg nrIcon="search"></svg><span class="b13 grow">Classer les offres</span></div>
+              <div class="lrow tight"><svg nrIcon="letter"></svg><span class="b13 grow">Écrire vos lettres</span></div>
               <div class="lrow tight"><svg nrIcon="mic"></svg><span class="b13 grow">Préparer vos entraînements</span></div>
             </section>
             <section class="card" aria-labelledby="h-share">
@@ -445,7 +445,8 @@ export class ProfilePage extends ProfileBase {
           <aside class="sc">
             <section class="card" aria-labelledby="h-gap">
               <h2 class="h16" id="h-gap">Les écarts avec vos offres</h2>
-              <p class="p12 c-sec">Bientôt : avec vos offres, vous verrez les compétences demandées qui manquent à votre profil, et comment vous mettre à niveau.</p>
+              <p class="p12 c-sec">Chaque candidature montre les compétences demandées par l’offre que votre CV ne montre pas encore.</p>
+              <a class="btn btn-secondary btn-sm" routerLink="/app/candidatures">Voir mes candidatures</a>
             </section>
             <section class="card" aria-labelledby="h-tip">
               <h2 class="h16" id="h-tip">Un bon exemple</h2>

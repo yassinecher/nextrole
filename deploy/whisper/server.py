@@ -117,11 +117,13 @@ class Handler(BaseHTTPRequestHandler):
 PROMPTS = {
     "fr": "Euh, alors, en fait, euh, je vais vous expliquer, du coup.",
     "en": "Um, so, uh, you know, I will explain.",
-    "ar": "",
+    # Tunisian Derja: keeps the hesitations in the text, like « euh » in French.
+    "ar": "إيه، يعني، أممم، هاكا، باش نحكيلك.",
 }
 FILLERS = {
     "fr": ["euh", "heu", "hum", "bah", "en fait", "du coup", "genre"],
     "en": ["um", "uh", "er", "erm", "you know", "basically"],
+    "ar": ["يعني", "أمم", "أممم", "ممم", "إيه", "هاكا", "أه"],
 }
 
 

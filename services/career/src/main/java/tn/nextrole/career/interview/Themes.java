@@ -11,7 +11,11 @@ final class Themes {
     record Theme(int n, String label, String questionFr, String questionEn, int followUps, String fills) {
 
         String question(String language) {
-            return "en".equals(language) ? questionEn : questionFr;
+            return switch (language == null ? "fr" : language) {
+                case "en" -> questionEn;
+                case "tn" -> DERJA_QUESTIONS.get(n);
+                default -> questionFr;
+            };
         }
     }
 
@@ -41,15 +45,29 @@ final class Themes {
                     "To finish: which contract are you looking for, on site or remote, and when can you start?", 2,
                     "profile.contracts, profile.workModes, profile.available, profile.priorities"));
 
+    /** The same six first questions in Tunisian Derja, in Arabic letters. */
+    static final List<String> DERJA_QUESTIONS = List.of(
+            "شنوّة الخدمة اللي تلوّج عليها توّا، وفي أنا مدينة تحب تخدم؟",
+            "احكيلي على قرايتك: الديبلوم، المدرسة ولا الفاك، والسنين.",
+            "احكيلي على آخر تجربة عملتها: ستاج، خدمة ولا ميسيون. شنوّة عملت بالضبط؟",
+            "احكيلي على بروجي يهمّك: الهدف متاعو، الدور متاعك، الأدوات اللي خدمت بيهم والنتيجة.",
+            "شنوّة الأدوات والمهارات اللي تعرفهم خير؟ وشنوّة اللغات اللي تحكيهم؟",
+            "باش نكمّلو: شنوّة نوع الكونترا اللي تحب عليه، في البيرو ولا من الدار، ووقتاش تنجم تبدا؟");
+
     static final int LAST = ALL.size() - 1;
 
     private Themes() {
     }
 
     static String system(String language) {
-        String lang = "en".equals(language)
-                ? "Write followUp and every text of the proposal in simple English."
-                : "Écris followUp et les textes de la proposition en français simple, au « vous ».";
+        String lang = switch (language == null ? "fr" : language) {
+            case "en" -> "Write followUp and every text of the proposal in simple English.";
+            case "tn" -> "Le candidat parle en derja tunisienne. Écris followUp en derja tunisienne (le dialecte parlé à Tunis),"
+                    + " en lettres arabes, naturelle et polie ; les mots techniques restent comme on les dit en Tunisie."
+                    + " Mais écris tous les textes de la proposition (y compris quote) en français simple : c’est le CV."
+                    + " Traduis fidèlement ce que le candidat a dit, sans rien ajouter.";
+            default -> "Écris followUp et les textes de la proposition en français simple, au « vous ».";
+        };
         return """
                 Tu mènes l’« entretien de départ » d’un candidat en Tunisie. Le but : remplir son profil avec ses propres mots, pour faire son CV.
                 Tu reçois le thème, ce qui est déjà dans le profil, l’échange de ce thème et la dernière réponse.

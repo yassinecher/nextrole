@@ -41,7 +41,7 @@ export interface Turn {
   proposal: Proposal | null; proposalStatus: 'pending' | 'added' | 'rejected' | null; answeredAt: string | null;
 }
 export interface InterviewView {
-  id: string; language: Lang; status: 'active' | 'done'; createdAt: string; finishedAt: string | null;
+  id: string; language: Lang | 'tn'; status: 'active' | 'done'; createdAt: string; finishedAt: string | null;
   themes: { n: number; label: string; state: 'done' | 'current' | 'todo' | 'skipped' }[];
   turns: Turn[]; currentTurnId: string | null; complete: boolean; pending: number; aiError: string | null;
 }

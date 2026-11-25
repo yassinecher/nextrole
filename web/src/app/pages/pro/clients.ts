@@ -9,6 +9,7 @@ import { Booking, BOOKING_STATUS, bookingTitle, EXERCISE_STATUS, ExerciseStatus,
 import { CRITERIA, CRITERION_LABEL, KIND_LABEL, score } from '../practice/common';
 import { CvPreview } from '../career/cv-sheet';
 import { CvView } from '../career/model';
+import { pageOf, Pager } from '../../core/pager';
 
 interface ClientRow {
   id: string; name: string; done: number; booked: number; pending: boolean; nextAt: string | null; firstAt: string | null;
@@ -27,7 +28,7 @@ interface SharedOffer {
 /** S41: the coach's clients, with what each one shares. */
 @Component({
   selector: 'nr-pro-clients',
-  imports: [FormsModule, RouterLink, Icon],
+  imports: [FormsModule, RouterLink, Icon, Pager],
   styleUrl: '../../../design/boards/S41-pro-clients.css',
   template: `
     <main class="main">
@@ -52,7 +53,7 @@ interface SharedOffer {
           <table class="tbl">
             <thead><tr><th scope="col">Client</th><th scope="col">Séances</th><th scope="col">Prochaine séance</th><th scope="col">Progrès</th><th scope="col">Partage</th><th scope="col"><span class="sr-only">Fiche</span></th></tr></thead>
             <tbody>
-              @for (c of shown(); track c.id) {
+              @for (c of pageOf(shown(), pgClients(), 20); track c.id) {
                 <tr [class.req]="c.pending">
                   <td><div class="row" style="gap: 10px"><span class="av">{{ initials(c.name) }}</span>
                     <span class="col" style="gap: 0"><b class="t13">{{ c.name }}</b><span class="c11 c-sec">{{ c.lastFormat }}</span></span></div></td>
@@ -68,12 +69,15 @@ interface SharedOffer {
               }
             </tbody>
           </table>
+              <nr-pager [total]="shown().length" [size]="20" [(page)]="pgClients" label="Pages des clients" />
         </div>
       }
     </main>
   `,
 })
 export class ProClientsPage {
+  protected readonly pgClients = signal(0);
+  protected readonly pageOf = pageOf;
   private readonly api = inject(Api);
   protected readonly clients = signal<ClientRow[] | null>(null);
   protected readonly error = signal('');

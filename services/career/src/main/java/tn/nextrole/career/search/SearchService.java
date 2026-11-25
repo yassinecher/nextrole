@@ -279,6 +279,11 @@ public class SearchService {
 
     /** The offers of the last weeks, ranked against the candidate's CV and profile (S02, S25). */
     CandidateView forCandidate(UUID userId, String zone, int limit, Map<UUID, UUID> applied) {
+        return forCandidate(userId, zone, 0, limit, applied);
+    }
+
+    /** One page of the ranked offers: {@code offset} offers skipped, at most {@code limit} given. */
+    CandidateView forCandidate(UUID userId, String zone, int offset, int limit, Map<UUID, UUID> applied) {
         JsonNode profile = profiles.doc(userId);
         JsonNode cv = cvs.find(userId).map(CvService.CvView::tree).orElse(null);
         List<String> own = new ArrayList<>();
@@ -333,6 +338,6 @@ public class SearchService {
         ranked.sort(Comparator.comparingInt(Ranked::score).reversed().thenComparing(Ranked::foundAt, Comparator.reverseOrder()));
         String lastRun = rls.asSystem(() -> jobs.runs(1).stream().findFirst()
                 .map(r -> r.finishedAt() == null ? null : r.finishedAt().toString()).orElse(null));
-        return new CandidateView(ranked.stream().limit(limit).toList(), total, targets, lastRun);
+        return new CandidateView(ranked.stream().skip(offset).limit(limit).toList(), total, targets, lastRun);
     }
 }

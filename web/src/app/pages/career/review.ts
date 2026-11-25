@@ -86,7 +86,7 @@ import { CONTRACTS, CvView, InterviewView, Lang, ProfileView, WORK_MODES, draft,
             @if (interview()?.status === 'active') { <a class="btn btn-secondary btn-block" routerLink="/app/entretien-de-depart">Revenir à l’entretien</a> }
             <p class="c11 c-sec">Vous pourrez tout modifier dans Profil et CV. {{ hasCv() ? 'Votre CV actuel reste dans l’historique des versions.' : '' }}</p>
             <div class="hero"><span class="ov c-lime">Ensuite</span><b class="t14">Vos premières offres</b>
-              <p class="p13 c-onbm">Bientôt : la recherche partira de votre profil, et les offres les plus proches arriveront en premier.</p></div>
+              <p class="p13 c-onbm">Les offres les plus proches de votre profil arrivent en premier.</p></div>
           </aside>
         </div>
       }
@@ -159,7 +159,7 @@ export class CareerReview {
         this.api.get<CvView>('/api/career/cv').catch(() => null),
       ]);
       this.interview.set(iv);
-      this.lang.set(iv?.language ?? 'fr');
+      this.lang.set(iv?.language === 'en' ? 'en' : 'fr');
       this.hasCv.set(!!cv);
     } catch (e) {
       this.error.set(messageOf(e));

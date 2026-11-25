@@ -172,6 +172,7 @@ export class ProExercisesPage {
                     <div class="seg" role="group" aria-label="Langue">
                       <button type="button" [class.is-active]="language === 'fr'" [attr.aria-pressed]="language === 'fr'" (click)="language = 'fr'">Français</button>
                       <button type="button" [class.is-active]="language === 'en'" [attr.aria-pressed]="language === 'en'" (click)="language = 'en'">English</button>
+                <button type="button" [class.is-active]="language === 'tn'" [attr.aria-pressed]="language === 'tn'" (click)="language = 'tn'" lang="ar">تونسي</button>
                     </div>
                     <button class="btn btn-accent btn-sm" type="button" [disabled]="suggesting() || questions().length >= 12" (click)="suggest()">
                       <svg nrIcon="sparkle"></svg>{{ suggesting() ? 'L’IA prépare les questions…' : 'Proposer des questions' }}</button>
@@ -290,7 +291,7 @@ export class ProExercisePage {
   protected title = '';
   protected instructions = '';
   protected companyNotes = '';
-  protected language: 'fr' | 'en' = 'fr';
+  protected language: 'fr' | 'en' | 'tn' = 'fr';
   protected think = 0;
   protected dueOn = '';
   protected requiresVideo = false;

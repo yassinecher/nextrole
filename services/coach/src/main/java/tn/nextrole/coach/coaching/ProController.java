@@ -87,14 +87,14 @@ class ProController {
             @NotBlank(message = "Donnez un titre.") @Size(min = 3, max = 120, message = "Entre 3 et 120 caractères.") String title,
             @Size(max = 1000, message = "1 000 caractères au plus.") String instructions,
             @Size(max = 2000, message = "2 000 caractères au plus.") String companyNotes,
-            @Pattern(regexp = "fr|en") String language,
+            @Pattern(regexp = "fr|en|tn") String language,
             Integer thinkSeconds,
             JsonNode questions,
             Boolean requiresVideo,
             LocalDate dueOn) {
     }
 
-    record SuggestBody(@Size(max = 7) List<String> kinds, @Min(1) @Max(8) Integer count, @Pattern(regexp = "fr|en") String language,
+    record SuggestBody(@Size(max = 7) List<String> kinds, @Min(1) @Max(8) Integer count, @Pattern(regexp = "fr|en|tn") String language,
                        @Size(max = 2000) String companyNotes, @Size(max = 1000) String instructions) {
     }
 

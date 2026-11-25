@@ -5,6 +5,7 @@ import { fmtDay, fmtDayShort, initials } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Toaster } from '../../core/toast';
 import { CompaniesView, Detail, Ranked, SearchView } from './model';
+import { pageOf, Pager } from '../../core/pager';
 
 type Zone = 'all' | 'tunisia' | 'world';
 
@@ -63,9 +64,9 @@ abstract class SearchBase {
   protected readonly adding = signal('');
   protected readonly fmtDay = fmtDay;
 
-  protected async fetch(zone: Zone, limit: number): Promise<void> {
+  protected async fetch(zone: Zone, limit: number, page = 0): Promise<void> {
     try {
-      this.data.set(await this.api.get<SearchView>('/api/career/search', { zone, limit }));
+      this.data.set(await this.api.get<SearchView>('/api/career/search', { zone, limit, page }));
       this.error.set('');
     } catch (e) {
       this.error.set(messageOf(e));
@@ -93,7 +94,7 @@ abstract class SearchBase {
 /** S02: the offers of the deep search, ranked against the candidate's CV and profile. */
 @Component({
   selector: 'nr-job-search',
-  imports: [RouterLink, Icon, JobCard],
+  imports: [RouterLink, Icon, JobCard, Pager],
   styleUrl: '../../../design/boards/S02-job-search.css',
   template: `
     <main class="main">
@@ -137,7 +138,7 @@ abstract class SearchBase {
         @if (companies(); as c) {
           <p class="b13"><b>{{ c.total }} entreprise(s)</b><span class="c-sec">, apprises des offres qui vous correspondent. Meilleure correspondance d’abord.</span></p>
           <div style="display: flex; flex-direction: column; gap: 10px">
-            @for (co of c.items; track co.name) {
+            @for (co of pageOf(c.items, companyPage(), pageSize); track co.name) {
               <details class="card">
                 <summary class="row between" style="cursor: pointer; gap: 12px">
                   <span class="row" style="gap: 10px"><span class="av av-s" aria-hidden="true">{{ initials(co.name) }}</span>
@@ -154,6 +155,7 @@ abstract class SearchBase {
               <div class="card"><p class="b13">Pas encore d’entreprise. Elles apparaissent avec les offres trouvées par la recherche.</p></div>
             }
           </div>
+          <nr-pager [total]="c.items.length" [size]="pageSize" [(page)]="companyPage" label="Pages des entreprises" />
           <p class="c11 c-sec">Le radar n’apprend que des offres publiées. Il ne visite pas les sites des entreprises et ne devine aucune adresse e-mail.</p>
         } @else if (!error()) {
           <div class="loading"><span class="spin"></span>Chargement…</div>
@@ -181,6 +183,7 @@ abstract class SearchBase {
             <div class="card"><p class="b13">Aucune offre pour l’instant. La recherche est partagée par tous les membres et passe régulièrement : revenez bientôt, ou collez une offre dans <a routerLink="/app/candidatures">Mes candidatures</a>.</p></div>
           }
         </div>
+        <nr-pager [total]="d.total" [size]="pageSize" [page]="page()" (pageChange)="goPage($event)" label="Pages des offres" />
       } @else if (!error()) {
         <div class="loading"><span class="spin"></span>Chargement…</div>
       }
@@ -213,6 +216,15 @@ export class JobSearch extends SearchBase {
   }
   protected readonly companies = signal<CompaniesView | null>(null);
   protected readonly initials = initials;
+  protected readonly pageOf = pageOf;
+  protected readonly pageSize = 20;
+  protected readonly page = signal(0);
+  protected readonly companyPage = signal(0);
+
+  protected goPage(p: number): void {
+    this.page.set(p);
+    void this.fetch(this.zone(), this.pageSize, p);
+  }
 
   protected async show(v: 'offers' | 'companies' | 'google'): Promise<void> {
     this.view.set(v);
@@ -228,13 +240,14 @@ export class JobSearch extends SearchBase {
 
   constructor() {
     super();
-    void this.fetch('all', 60);
+    void this.fetch('all', this.pageSize);
   }
 
   protected go(z: Zone): void {
     this.zone.set(z);
+    this.page.set(0);
     this.data.set(null);
-    void this.fetch(z, 60);
+    void this.fetch(z, this.pageSize);
   }
 }
 
