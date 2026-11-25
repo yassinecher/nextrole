@@ -133,6 +133,15 @@ abstract class SearchBase {
               }
             </div>
           </section>
+          <section class="card" aria-labelledby="h-lijobs" style="display: flex; flex-direction: column; gap: 10px">
+            <div><h2 class="h16" id="h-lijobs">LinkedIn Emplois</h2>
+              <p class="b13 c-sec">Les offres LinkedIn en Tunisie, des 7 derniers jours. Le lien ouvre LinkedIn dans votre navigateur : nextrole n’y va pas.</p></div>
+            <div class="row wrap" style="gap: 8px">
+              @for (k of keywords(); track k) {
+                <a class="chip" [href]="linkedinUrl(k)" target="_blank" rel="noopener noreferrer">{{ k }}<svg nrIcon="arrow-up-right"></svg></a>
+              }
+            </div>
+          </section>
         }
       } @else if (view() === 'companies') {
         @if (companies(); as c) {
@@ -210,6 +219,11 @@ export class JobSearch extends SearchBase {
     ];
     return list.map((g) => ({ ...g, url: 'https://www.google.com/search?q=' + encodeURIComponent(g.query) + (g.when ? '&tbs=' + g.when : '') }));
   });
+
+  /** LinkedIn's own job search, opened by the user: Tunisia, last 7 days. */
+  protected linkedinUrl(k: string): string {
+    return 'https://www.linkedin.com/jobs/search/?keywords=' + encodeURIComponent(k) + '&location=' + encodeURIComponent('Tunisie') + '&f_TPR=r604800';
+  }
 
   protected jobsUrl(k: string): string {
     return 'https://www.google.com/search?ibp=htl;jobs&q=' + encodeURIComponent(k + ' Tunis');

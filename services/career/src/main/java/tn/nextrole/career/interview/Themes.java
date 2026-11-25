@@ -13,7 +13,7 @@ final class Themes {
         String question(String language) {
             return switch (language == null ? "fr" : language) {
                 case "en" -> questionEn;
-                case "tn" -> DERJA_QUESTIONS.get(n);
+                case "ar" -> ARABIC_QUESTIONS.get(n);
                 default -> questionFr;
             };
         }
@@ -45,14 +45,14 @@ final class Themes {
                     "To finish: which contract are you looking for, on site or remote, and when can you start?", 2,
                     "profile.contracts, profile.workModes, profile.available, profile.priorities"));
 
-    /** The same six first questions in Tunisian Derja, in Arabic letters. */
-    static final List<String> DERJA_QUESTIONS = List.of(
-            "شنوّة الخدمة اللي تلوّج عليها توّا، وفي أنا مدينة تحب تخدم؟",
-            "احكيلي على قرايتك: الديبلوم، المدرسة ولا الفاك، والسنين.",
-            "احكيلي على آخر تجربة عملتها: ستاج، خدمة ولا ميسيون. شنوّة عملت بالضبط؟",
-            "احكيلي على بروجي يهمّك: الهدف متاعو، الدور متاعك، الأدوات اللي خدمت بيهم والنتيجة.",
-            "شنوّة الأدوات والمهارات اللي تعرفهم خير؟ وشنوّة اللغات اللي تحكيهم؟",
-            "باش نكمّلو: شنوّة نوع الكونترا اللي تحب عليه، في البيرو ولا من الدار، ووقتاش تنجم تبدا؟");
+    /** The same six first questions in simple standard Arabic (fusha): the voices read it well. */
+    static final List<String> ARABIC_QUESTIONS = List.of(
+            "ما هو العمل الذي تبحث عنه حاليًا؟ وفي أيّ مدينة تودّ أن تعمل؟",
+            "حدّثني عن دراستك: الشهادة، والمدرسة أو الجامعة، والسنوات.",
+            "حدّثني عن آخر تجربة مهنية لك: تربّص، أو عمل، أو مهمّة. ماذا فعلت بالضبط؟",
+            "حدّثني عن مشروع يهمّك: هدفه، ودورك فيه، والأدوات التي استعملتها، والنتيجة.",
+            "ما هي الأدوات والمهارات التي تتقنها أكثر؟ وما هي اللغات التي تتحدّثها؟",
+            "لنُكمل: ما نوع العقد الذي تفضّله، العمل في المكتب أم عن بُعد، ومتى يمكنك أن تبدأ؟");
 
     static final int LAST = ALL.size() - 1;
 
@@ -62,8 +62,9 @@ final class Themes {
     static String system(String language) {
         String lang = switch (language == null ? "fr" : language) {
             case "en" -> "Write followUp and every text of the proposal in simple English.";
-            case "tn" -> "Le candidat parle en derja tunisienne. Écris followUp en derja tunisienne (le dialecte parlé à Tunis),"
-                    + " en lettres arabes, naturelle et polie ; les mots techniques restent comme on les dit en Tunisie."
+            case "ar" -> "L’entretien est en arabe. Écris followUp en arabe standard moderne (الفصحى), simple, clair et poli,"
+                    + " en phrases courtes faciles à lire à voix haute. Le candidat peut répondre en derja tunisienne ou en français :"
+                    + " c’est normal."
                     + " Mais écris tous les textes de la proposition (y compris quote) en français simple : c’est le CV."
                     + " Traduis fidèlement ce que le candidat a dit, sans rien ajouter.";
             default -> "Écris followUp et les textes de la proposition en français simple, au « vous ».";

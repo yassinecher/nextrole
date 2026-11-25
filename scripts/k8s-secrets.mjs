@@ -109,6 +109,8 @@ const items = [
     NVIDIA_API_KEY: optional('NVIDIA_API_KEY'),
     NVIDIA_BASE_URL: optional('NVIDIA_BASE_URL'),
     NVIDIA_MODEL: optional('NVIDIA_MODEL'),
+    AZURE_SPEECH_KEY: optional('AZURE_SPEECH_KEY'),
+    AZURE_SPEECH_REGION: optional('AZURE_SPEECH_REGION'),
   }),
   secret('nextrole', 'coach-env', { ...db('coach'), ...rabbit('coach'), INTERNAL_API_KEY: need('INTERNAL_API_KEY') }),
   secret('nextrole', 'career-env', { ...db('career'), ...rabbit('career'), INTERNAL_API_KEY: need('INTERNAL_API_KEY') }),

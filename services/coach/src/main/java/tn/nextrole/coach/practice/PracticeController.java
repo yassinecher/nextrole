@@ -30,7 +30,7 @@ class PracticeController {
     record NewSessionBody(
             @NotNull @Pattern(regexp = "general|bank|offer", message = "Type de séance inconnu.") String source,
             @Min(1) @Max(8) Integer count,
-            @Pattern(regexp = "fr|en|tn", message = "Langue inconnue.") String language,
+            @Pattern(regexp = "fr|en|ar", message = "Langue inconnue.") String language,
             @Min(0) @Max(30) Integer thinkSeconds,
             @Size(max = 12) List<UUID> questionIds,
             @Size(max = 12) List<UUID> bankIds,

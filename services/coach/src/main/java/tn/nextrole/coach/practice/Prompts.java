@@ -23,20 +23,19 @@ public final class Prompts {
     private Prompts() {
     }
 
-    /** fr, en or tn (Tunisian Derja in Arabic letters); anything else is fr. */
+    /** fr, en or ar (standard Arabic, fusha); anything else is fr. */
     public static String language(String requested) {
-        return "en".equals(requested) || "tn".equals(requested) ? requested : "fr";
+        return "en".equals(requested) || "ar".equals(requested) ? requested : "fr";
     }
 
-    /** How to write Derja: the way people speak in Tunis, in Arabic letters. */
-    public static final String DERJA = "en derja tunisienne (le dialecte parlé à Tunis), écrite en lettres arabes, naturelle et polie,"
-            + " comme un recruteur tunisien qui parle à un candidat ; les mots techniques restent en français ou en anglais"
-            + " comme on les dit en Tunisie (par exemple « API », « base de données »)";
+    /** How to write Arabic: simple standard Arabic, read aloud well by the voices. */
+    public static final String ARABIC = "en arabe standard moderne (الفصحى), simple, clair et poli, avec des phrases courtes"
+            + " faciles à lire à voix haute ; les mots techniques peuvent rester en français ou en anglais (par exemple « API »)";
 
     static String questionsSystem(int count, String language) {
         String lang = switch (language(language)) {
             case "en" -> "Write the questions in English. Write \"expects\" in simple French.";
-            case "tn" -> "Écris les questions " + DERJA + ". Écris « expects » en français simple.";
+            case "ar" -> "Écris les questions " + ARABIC + ". Écris « expects » en français simple.";
             default -> "Écris les questions et « expects » en français simple, au « vous ».";
         };
         return """
@@ -60,10 +59,10 @@ public final class Prompts {
     }
 
     static String feedbackSystem(String language) {
-        return "tn".equals(language)
+        return "ar".equals(language)
                 ? FEEDBACK_SYSTEM.replace("Écris en français simple, au « vous », sans formule de politesse.",
-                        "Écris les commentaires, les points forts et les conseils " + DERJA + ", sans formule de politesse."
-                                + " La réponse du candidat est en derja : c’est normal, ne le reprochez pas.")
+                        "Écris les commentaires, les points forts et les conseils " + ARABIC + ", sans formule de politesse."
+                                + " La réponse du candidat peut être en derja tunisienne ou en français : c’est normal, ne le reprochez pas.")
                 : FEEDBACK_SYSTEM;
     }
 

@@ -32,6 +32,7 @@ class AiFlowTest extends ServiceIntegrationTest {
     private static final List<String> PROMPTS = new CopyOnWriteArrayList<>();
     private static final List<String> KEYS = new CopyOnWriteArrayList<>();
     private static final List<String> VOICE = new CopyOnWriteArrayList<>();
+    private static final List<String> SPEAK = new CopyOnWriteArrayList<>();
     private static final HttpServer STUB = stub();
 
     @DynamicPropertySource
@@ -41,6 +42,8 @@ class AiFlowTest extends ServiceIntegrationTest {
         registry.add("nextrole.ai.allow-local-http", () -> "true");
         registry.add("nextrole.ai.nvidia.api-key", () -> "");
         registry.add("nextrole.ai.whisper-url", () -> "http://localhost:" + STUB.getAddress().getPort());
+        registry.add("nextrole.ai.azure.key", () -> "azure-test-key");
+        registry.add("nextrole.ai.azure.url", () -> "http://localhost:" + STUB.getAddress().getPort());
     }
 
     @AfterAll
@@ -131,6 +134,26 @@ class AiFlowTest extends ServiceIntegrationTest {
         assertThat(upload("/api/ai/voice", "audio", "a.webm", "OggS".getBytes(StandardCharsets.UTF_8), null).statusCode()).isEqualTo(401);
     }
 
+    @Test
+    void questionBecomesVoice() {
+        String user = bearer(UUID.randomUUID(), "candidate", "ai");
+        assertThat(read(get("/api/ai/speak", user)).get("voices").get("ar").asString()).isEqualTo("ar-TN-ReemNeural");
+        var audio = post("/api/ai/speak", Map.of("text", "شنوّة الخدمة <اللي> تلوّج عليها؟ اكتب لي على ali@example.com", "lang", "ar"), user);
+        assertThat(audio.statusCode()).as(audio.body()).isEqualTo(200);
+        assertThat(audio.headers().firstValue("Content-Type").orElse("")).startsWith("audio/mpeg");
+        String sent = SPEAK.getLast();
+        assertThat(sent).contains("key=azure-test-key", "format=audio-24khz-48kbitrate-mono-mp3", "name='ar-TN-ReemNeural'", "&lt;اللي&gt;", "[e-mail]")
+                .doesNotContain("ali@example.com");
+        // The same question again: from the cache, Azure is not called
+        int calls = SPEAK.size();
+        assertThat(post("/api/ai/speak", Map.of("text", "شنوّة الخدمة <اللي> تلوّج عليها؟ اكتب لي على ali@example.com", "lang", "ar"), user).statusCode())
+                .isEqualTo(200);
+        assertThat(SPEAK).hasSize(calls);
+        assertThat(post("/api/ai/speak", Map.of("text", "Bonjour", "lang", "xx"), user).statusCode()).isEqualTo(200);
+        assertThat(SPEAK.getLast()).contains("fr-FR-DeniseNeural");
+        assertThat(post("/api/ai/speak", Map.of("text", "Bonjour", "lang", "fr"), null).statusCode()).isEqualTo(401);
+    }
+
     private static HttpServer stub() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
@@ -157,6 +180,16 @@ class AiFlowTest extends ServiceIntegrationTest {
                         : "{\"error\":\"x\"}").getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(status, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            server.createContext("/cognitiveservices/v1", exchange -> {
+                String ssml = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                SPEAK.add("key=" + exchange.getRequestHeaders().getFirst("Ocp-Apim-Subscription-Key")
+                        + " format=" + exchange.getRequestHeaders().getFirst("X-Microsoft-OutputFormat") + " " + ssml);
+                byte[] bytes = "ID3-fake-mp3".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "audio/mpeg");
+                exchange.sendResponseHeaders(200, bytes.length);
                 exchange.getResponseBody().write(bytes);
                 exchange.close();
             });

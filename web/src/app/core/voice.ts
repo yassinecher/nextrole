@@ -40,7 +40,7 @@ const MAX_SECONDS = 180;
 })
 export class Voice {
   private readonly api = inject(Api);
-  /** fr, en, tn (Derja, sent to Whisper as Arabic), ar or auto. */
+  /** fr, en, ar or auto. */
   readonly lang = input<string>('auto');
   /** Mode appel: stops by itself after a silence. */
   readonly auto = input(false);

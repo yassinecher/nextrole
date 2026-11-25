@@ -21,6 +21,7 @@ class AiSecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/internal/chat").permitAll()
                 .requestMatchers("/api/ai/admin/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/ai/voice").authenticated()
+                .requestMatchers("/api/ai/speak").authenticated()
                 .anyRequest().denyAll());
         return http.build();
     }

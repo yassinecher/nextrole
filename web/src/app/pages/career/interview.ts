@@ -1,6 +1,7 @@
-import { Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
-import { canSpeak, hush, speak } from '../../core/speech';
+import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { SpeechLang, speak, unlockSpeech, voiceName } from '../../core/speech';
 import { Voice } from '../../core/voice';
+import { VoiceAgent } from './voice-agent';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Api, ApiError, messageOf } from '../../core/api';
@@ -25,21 +26,48 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
 /** S23: the onboarding interview, one question at a time, with what the AI proposes to add. */
 @Component({
   selector: 'nr-career-interview',
-  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, Voice],
+  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, Voice, VoiceAgent],
   styleUrl: '../../../design/boards/S23-onboarding-interview.css',
   template: `
     @if (error()) {
       <main class="main"><div class="callout danger" role="alert">{{ error() }}</div></main>
     } @else if (!iv()) {
       <main class="main"><div class="loading"><span class="spin"></span>Chargement…</div></main>
+    } @else if (mode() === 'ask') {
+      <main class="vchoice">
+        <div class="vc-card">
+          <span class="vc-orb" aria-hidden="true"><svg nrIcon="mic"></svg></span>
+          <span class="ov c-brand">Entretien de départ · 6 thèmes</span>
+          <h1 class="h22">On le fait à la voix ?</h1>
+          <p class="p13 c-sec">L’IA vous pose les questions à voix haute. Vous répondez en parlant, comme un appel. Seul le texte est gardé, jamais le son.</p>
+          <div class="vc-lang">
+            <span class="c11s c-sec">L’IA parle</span>
+            <div class="seg" role="group" aria-label="Langue de l’entretien">
+              @for (l of langs; track l.v) {
+                <button type="button" [class.is-active]="speechLang() === l.v" [attr.aria-pressed]="speechLang() === l.v" [attr.lang]="l.v === 'ar' ? 'ar' : null"
+                  [disabled]="busy()" (click)="setLang(l.v)">{{ l.label }}</button>
+              }
+            </div>
+            <button class="btn btn-ghost btn-sm" type="button" (click)="tryVoice()"><svg nrIcon="play"></svg>Écouter la voix{{ voice() ? ' · ' + voice() : '' }}</button>
+          </div>
+          <button class="btn btn-primary btn-lg vc-btn" type="button" (click)="startVoice()"><svg nrIcon="mic"></svg>Oui, à la voix</button>
+          <button class="btn btn-ghost vc-btn" type="button" (click)="mode.set('text')"><svg nrIcon="pen"></svg>Non, je préfère écrire</button>
+          <p class="c11 c-sec">Il faut un micro. Vous pouvez passer à l’écrit à tout moment.</p>
+        </div>
+      </main>
     } @else {
       @let i = iv()!;
+      @if (mode() === 'voice') {
+        <nr-voice-agent [question]="current()?.question ?? null" [theme]="current() ? i.themes[current()!.theme].label : 'Fin de l’entretien'"
+          [step]="'Thème ' + (themeIndex() + 1) + ' sur 6'" [progress]="progress()" [lang]="speechLang()" [thinking]="busy()"
+          (answered)="voiceAnswer($event)" (skip)="voiceSkip()" (closed)="mode.set('text'); scroll()" />
+      }
       <main class="grid-iv">
         <nav class="card" aria-label="Thèmes de l’entretien" style="padding: 18px 16px; gap: 14px">
           <span class="ov c-brand">Entretien de départ</span>
           <div><div class="row between"><b class="t13">Thème {{ themeIndex() + 1 }} sur 6</b><span class="c11 c-sec">{{ answered() }} {{ answered() > 1 ? 'réponses' : 'réponse' }}</span></div>
             <div class="prog" role="img" [attr.aria-label]="progress() + ' % de l’entretien'"><span [style.width.%]="progress()"></span></div></div>
-          <ol class="tl">
+          <ol class="tl hide-m">
             @for (t of i.themes; track t.n) {
               <li [class.done]="t.state === 'done' || t.state === 'skipped'" [class.cur]="t.state === 'current'" [class.up]="t.state === 'todo'"
                   [attr.aria-current]="t.state === 'current' ? 'step' : null">
@@ -48,9 +76,15 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
               </li>
             }
           </ol>
-          <hr class="divider">
-          <a class="btn btn-secondary btn-block" routerLink="/app">Reprendre plus tard</a>
-          <button class="btn btn-ghost btn-sm" type="button" (click)="askRestart()">Recommencer</button>
+          <hr class="divider hide-m">
+          <div class="iv-acts">
+            @if (canRecord && current()) {
+              <button class="btn btn-primary btn-block" type="button" (click)="startVoice()"><svg nrIcon="mic"></svg>À la voix</button>
+            }
+            <a class="btn btn-secondary btn-block" routerLink="/app/entretien-de-depart/relire">Terminer et relire</a>
+          </div>
+          <a class="btn btn-ghost btn-block hide-m" routerLink="/app">Reprendre plus tard</a>
+          <button class="btn btn-ghost btn-sm hide-m" type="button" (click)="askRestart()">Recommencer</button>
         </nav>
 
         <section class="card" aria-label="Conversation" style="padding: 0; gap: 0">
@@ -58,7 +92,7 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
             <div><b class="t14">{{ current() ? i.themes[current()!.theme].label : (i.status === 'done' ? 'Entretien terminé' : 'Fin de l’entretien') }}</b>
               <p class="c11 c-sec">{{ headerNote() }}</p></div>
           </div>
-          <div #log style="padding: 20px 22px; display: flex; flex-direction: column; gap: 16px; max-height: calc(100vh - 330px); min-height: 280px; overflow-y: auto" aria-live="polite">
+          <div #log class="iv-log" aria-live="polite">
             @for (t of i.turns; track t.id) {
               <div class="msg"><span class="who"><svg nrIcon="sparkle" class="ic-14"></svg></span><div class="bub">{{ t.question }}</div></div>
               @if (t.answer) {
@@ -126,31 +160,23 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
             }
           </div>
           @if (current(); as c) {
-            <div style="padding: 14px 22px 16px; border-top: 1px solid #e2e8e3; display: flex; flex-direction: column; gap: 10px">
+            <div class="iv-box">
               @if (aiError()) { <div class="callout warn" role="status">{{ aiError() }}</div> }
-              <label class="input area"><textarea #box rows="4" [(ngModel)]="answer" [disabled]="busy()" maxlength="4000"
-                  aria-label="Votre réponse" placeholder="Votre réponse, avec vos mots. Ctrl + Entrée pour envoyer."
+              <label class="input area"><textarea #box rows="3" [(ngModel)]="answer" [disabled]="busy()" maxlength="4000"
+                  aria-label="Votre réponse" placeholder="Votre réponse, avec vos mots (français, anglais, arabe ou derja)"
                   (keydown.control.enter)="send(c)"></textarea></label>
-              <div class="row wrap" style="gap: 8px"><nr-voice #voice [lang]="iv()?.language ?? 'auto'" [auto]="call()" [disabled]="busy() || speaking()" (text)="heard($event)" />
-                <span class="c11 c-sec">{{ call() ? 'Mode appel : la réponse part après un silence de 3 secondes.' : 'À l’oral, vous relisez le texte avant de l’envoyer. Le son n’est pas gardé.' }}</span>
-                @if (speechOk) {
-                  <label class="check" style="gap: 6px; margin-left: auto"><input type="checkbox" [checked]="call()" (change)="toggleCall()" /><span class="b13"><b>Mode appel</b></span></label>
-                }</div>
-              @if (speaking()) { <div class="callout brand" aria-live="polite"><svg nrIcon="sparkle"></svg><span>L’IA lit la question…</span>
-                <button class="btn btn-ghost btn-sm" type="button" (click)="skipSpeech()">Passer</button></div> }
-              <p class="c11 c-sec">Vous pouvez répondre en français, en anglais ou en derja. Pas besoin de donner votre nom, votre téléphone ou votre adresse.</p>
-              <div class="row between wrap" style="gap: 8px">
-                <button class="btn btn-ghost btn-sm" type="button" [disabled]="busy()" (click)="skip(c)">Passer ce thème</button>
-                <div class="row wrap" style="gap: 8px">
-                  <a class="btn btn-secondary btn-sm" routerLink="/app/entretien-de-depart/relire">Terminer et relire</a>
-                  <button class="btn btn-primary btn-sm" type="button" [disabled]="busy() || !answer.trim()" (click)="send(c)"><svg nrIcon="send"></svg>Envoyer</button>
+              <div class="row between" style="gap: 8px">
+                <div class="row" style="gap: 6px">
+                  <nr-voice [lang]="iv()?.language ?? 'auto'" label="Dicter" [disabled]="busy()" (text)="addVoice('answer', $event)" />
+                  <button class="btn btn-ghost btn-sm" type="button" [disabled]="busy()" (click)="skip(c)">Passer</button>
                 </div>
+                <button class="btn btn-primary btn-sm" type="button" [disabled]="busy() || !answer.trim()" (click)="send(c)"><svg nrIcon="send"></svg>Envoyer</button>
               </div>
             </div>
           }
         </section>
 
-        <aside style="display: flex; flex-direction: column; gap: 16px; min-width: 0">
+        <aside class="iv-side" style="display: flex; flex-direction: column; gap: 16px; min-width: 0">
           @if (profile(); as pv) {
             <section class="card" aria-labelledby="h-prof">
               <div class="card-h"><h2 class="h16" id="h-prof">Votre profil prend forme</h2><span class="c11m c-sec">{{ pv.completion }}&nbsp;%</span></div>
@@ -225,6 +251,28 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
     .grid-iv { flex: 1; width: 100%; max-width: 1400px; margin: 0 auto; padding: 28px 36px 40px; box-sizing: border-box; display: grid;
       grid-template-columns: 250px minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
     @media (max-width: 1180px) { .grid-iv { grid-template-columns: minmax(0, 1fr); padding: 20px; } }
+    .iv-acts { display: flex; flex-direction: column; gap: 10px; }
+    .iv-log { padding: 20px 22px; display: flex; flex-direction: column; gap: 16px; max-height: calc(100vh - 330px); min-height: 280px; overflow-y: auto; }
+    .iv-box { padding: 14px 22px 16px; border-top: 1px solid #e2e8e3; display: flex; flex-direction: column; gap: 10px; }
+    .vchoice { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
+    .vc-card { max-width: 420px; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+    .vc-orb { width: 112px; height: 112px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 6px;
+      background: radial-gradient(circle at 35% 30%, #effcb4 0%, #d7f968 40%, #8fbf4a 100%); color: #12291f;
+      box-shadow: 0 0 0 12px rgba(215, 249, 104, .18), 0 0 0 26px rgba(215, 249, 104, .08); }
+    .vc-orb svg { width: 36px; height: 36px; }
+    .vc-lang { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+    .vc-lang .seg { justify-content: center; }
+    .vc-btn { width: 100%; justify-content: center; box-sizing: border-box; }
+    @media (max-width: 900px) {
+      .grid-iv { padding: 12px; gap: 12px; }
+      .grid-iv > nav { padding: 14px !important; gap: 10px !important; }
+      .iv-side { display: none !important; }
+      .iv-acts { flex-direction: row; }
+      .iv-acts > * { flex: 1; min-width: 0; padding-left: 8px; padding-right: 8px; }
+      .vchoice { padding-top: 40px; }
+      .iv-log { padding: 14px; max-height: 52vh; min-height: 200px; }
+      .iv-box { padding: 12px 14px 14px; }
+    }
   `,
 })
 export class CareerInterview {
@@ -291,50 +339,70 @@ export class CareerInterview {
     return inTheme > 1 ? 'Une précision sur ce thème' : 'Première question de ce thème';
   });
 
-  /** « Mode appel »: the browser's voice reads each new question, then the microphone opens by itself. */
-  protected readonly speechOk = canSpeak();
-  protected readonly call = signal(false);
-  protected readonly speaking = signal(false);
-  private readonly voice = viewChild<Voice>('voice');
-  private callRun = 0;
+  /** ask: the first screen (voice or writing); voice: the voice agent; text: the written interview. */
+  protected readonly mode = signal<'ask' | 'voice' | 'text'>('text');
+  protected readonly canRecord = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
+  protected readonly speechLang = computed<SpeechLang>(() => {
+    const l = this.iv()?.language;
+    return l === 'en' || l === 'ar' ? l : 'fr';
+  });
 
   constructor() {
     void this.load();
-    effect(() => {
-      const c = this.current();
-      if (!this.call() || !c) return;
-      untracked(() => void this.askAloud(c.question));
+  }
+
+  protected readonly langs: { v: SpeechLang; label: string }[] = [
+    { v: 'fr', label: 'Français' }, { v: 'ar', label: 'عربي' }, { v: 'en', label: 'English' },
+  ];
+  /** The device voice that will speak (Edge has Tunisian ones: Hedi, Reem). */
+  protected readonly voice = signal('');
+
+  private readonly sample: Record<SpeechLang, string> = {
+    fr: 'Bonjour ! On commence quand vous voulez.',
+    ar: 'مرحبًا! يمكننا أن نبدأ متى شئت.',
+    en: 'Hello! We can start whenever you like.',
+  };
+
+  protected async tryVoice(): Promise<void> {
+    unlockSpeech();
+    await speak(this.sample[this.speechLang()], this.speechLang());
+  }
+
+  /** Another language: the interview starts again in it (what the profile has stays). */
+  protected async setLang(lang: SpeechLang): Promise<void> {
+    if (lang === this.speechLang() || this.busy()) return;
+    const go = async () => {
+      this.iv.set(await this.api.post<InterviewView>('/api/career/interview/restart', { language: lang }));
+      this.aiError.set('');
+      this.voice.set(await voiceName(lang));
+    };
+    if (!this.answered()) {
+      await this.run(go);
+      return;
+    }
+    this.ask.set({
+      title: 'Changer de langue ?',
+      text: 'L’entretien repart du premier thème dans cette langue. Ce que vous avez déjà ajouté à votre profil reste.',
+      confirm: 'Changer',
+      run: go,
     });
   }
 
-  protected toggleCall(): void {
-    this.call.update((v) => !v);
-    if (!this.call()) {
-      this.callRun++;
-      hush();
-      this.speaking.set(false);
-    }
+  protected startVoice(): void {
+    unlockSpeech();
+    this.mode.set('voice');
   }
 
-  protected skipSpeech(): void {
-    hush();
-  }
-
-  private async askAloud(question: string): Promise<void> {
-    const run = ++this.callRun;
-    this.speaking.set(true);
-    const l = this.iv()?.language;
-    await speak(question, l === 'en' || l === 'tn' ? l : 'fr');
-    this.speaking.set(false);
-    if (run !== this.callRun || !this.call()) return;
-    setTimeout(() => void this.voice()?.begin(), 50);
-  }
-
-  /** The words heard: added to the answer; in mode appel, sent at once. */
-  protected heard(text: string): void {
-    this.addVoice('answer', text);
+  protected voiceAnswer(text: string): void {
     const c = this.current();
-    if (this.call() && c) void this.send(c);
+    if (!c) return;
+    this.answer = text;
+    void this.send(c);
+  }
+
+  protected voiceSkip(): void {
+    const c = this.current();
+    if (c) void this.skip(c);
   }
 
   private async load(): Promise<void> {
@@ -345,6 +413,8 @@ export class CareerInterview {
       ]);
       this.iv.set(iv);
       this.profile.set(profile);
+      if (this.canRecord && this.current()) this.mode.set('ask');
+      void voiceName(this.speechLang()).then((v) => this.voice.set(v));
       this.scroll();
     } catch (e) {
       if (e instanceof ApiError && e.code === 'no_interview') {
@@ -493,7 +563,7 @@ export class CareerInterview {
     }
   }
 
-  private scroll(): void {
+  protected scroll(): void {
     setTimeout(() => {
       const el = this.log()?.nativeElement;
       if (el) el.scrollTop = el.scrollHeight;

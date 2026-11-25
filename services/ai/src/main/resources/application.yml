@@ -72,6 +72,11 @@ nextrole:
       base-url: ${NVIDIA_BASE_URL:https://integrate.api.nvidia.com/v1}
       models: ${NVIDIA_MODEL:}
     whisper-url: ${WHISPER_URL:http://127.0.0.1:9000}
+    # Text to voice: the user's Azure AI Speech resource (free tier F0). Empty: the browser's voice.
+    azure:
+      key: ${AZURE_SPEECH_KEY:}
+      region: ${AZURE_SPEECH_REGION:}
+      url: ${AZURE_SPEECH_URL:}
 
 logging:
   pattern:

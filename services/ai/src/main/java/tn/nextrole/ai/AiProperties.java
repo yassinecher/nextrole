@@ -13,6 +13,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param allowLocalHttp   tests only: a provider may answer on http://localhost
  * @param whisperUrl       voice to text: the whisper sidecar of the same pod
  * @param voiceTimeout     how long one transcription may take on the CPU
+ * @param azure            text to voice (Azure AI Speech); off without a key
  */
 @ConfigurationProperties("nextrole.ai")
 public record AiProperties(
@@ -21,11 +22,24 @@ public record AiProperties(
         @DefaultValue Nvidia nvidia,
         @DefaultValue("false") boolean allowLocalHttp,
         @DefaultValue("http://127.0.0.1:9000") String whisperUrl,
-        @DefaultValue("150s") Duration voiceTimeout) {
+        @DefaultValue("150s") Duration voiceTimeout,
+        @DefaultValue Azure azure) {
 
     public AiProperties {
         if (keyEncryptionKey == null || keyEncryptionKey.isBlank()) {
             throw new IllegalStateException("KEY_ENCRYPTION_KEY must be set (node scripts/make-env.mjs)");
+        }
+    }
+
+    /** @param url tests only: another host than https://{region}.tts.speech.microsoft.com */
+    public record Azure(String key, String region, String url) {
+
+        public boolean enabled() {
+            return key != null && !key.isBlank() && ((region != null && region.matches("[a-z0-9]{3,30}")) || (url != null && !url.isBlank()));
+        }
+
+        public String baseUrl() {
+            return url != null && !url.isBlank() ? url : "https://" + region + ".tts.speech.microsoft.com";
         }
     }
 
