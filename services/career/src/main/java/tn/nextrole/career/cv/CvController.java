@@ -21,7 +21,7 @@ import tn.nextrole.platform.web.ApiException;
 import tn.nextrole.platform.web.InternalKey;
 import tools.jackson.databind.JsonNode;
 
-/** The signed-in candidate's CV (S24, S05, S28). */
+/** The signed-in candidate's primary CV (S24, S05, S28); « Mes CV » is {@link CvLibraryController}. */
 @RestController
 @RequestMapping("/api/career/cv")
 class CvController {
@@ -76,7 +76,7 @@ class CvController {
 
     @GetMapping("/versions/{id}")
     Map<String, JsonNode> version(@PathVariable UUID id) {
-        return Map.of("tree", cvs.version(id));
+        return Map.of("tree", cvs.version(me(), id));
     }
 
     @PostMapping("/versions/{id}/restore")
@@ -89,7 +89,7 @@ class CvController {
         return cvs.translate(me(), body.to(), body.version());
     }
 
-    /** coach reads the CV of a candidate who shares it (the share is checked in coach). */
+    /** coach reads the primary CV of a candidate who shares it (the share is checked in coach). */
     @RestController
     @RequestMapping("/internal/cvs")
     static class InternalCvs {

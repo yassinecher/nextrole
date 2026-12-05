@@ -33,6 +33,7 @@ class AiFlowTest extends ServiceIntegrationTest {
     private static final List<String> KEYS = new CopyOnWriteArrayList<>();
     private static final List<String> VOICE = new CopyOnWriteArrayList<>();
     private static final List<String> SPEAK = new CopyOnWriteArrayList<>();
+    private static final List<String> LIVE = new CopyOnWriteArrayList<>();
     private static final HttpServer STUB = stub();
 
     @DynamicPropertySource
@@ -42,6 +43,8 @@ class AiFlowTest extends ServiceIntegrationTest {
         registry.add("nextrole.ai.allow-local-http", () -> "true");
         registry.add("nextrole.ai.nvidia.api-key", () -> "");
         registry.add("nextrole.ai.whisper-url", () -> "http://localhost:" + STUB.getAddress().getPort());
+        registry.add("nextrole.ai.gemini.key", () -> "gemini-test-key");
+        registry.add("nextrole.ai.gemini.url", () -> "http://localhost:" + STUB.getAddress().getPort());
         registry.add("nextrole.ai.azure.key", () -> "azure-test-key");
         registry.add("nextrole.ai.azure.url", () -> "http://localhost:" + STUB.getAddress().getPort());
     }
@@ -69,6 +72,7 @@ class AiFlowTest extends ServiceIntegrationTest {
         var answer = post("/internal/chat", Map.of(
                 "task", "practice.questions",
                 "json", true,
+                "schema", Map.of("type", "object", "required", List.of("questions")),
                 "redact", List.of("Sarra Mansour"),
                 "messages", List.of(Map.of("role", "user",
                         "content", "Je suis Sarra Mansour, sarra@example.com, +216 22 123 456, chez Medina Soft de 2019 - 2023."))),
@@ -79,6 +83,7 @@ class AiFlowTest extends ServiceIntegrationTest {
         assertThat(result.get("data").get("questions").get(0).asString()).isEqualTo("Parlez-moi d’un projet.");
 
         String sent = PROMPTS.getLast();
+        assertThat(sent).contains("\"json_schema\"", "\"required\":[\"questions\"]");
         assertThat(sent).contains("[e-mail]", "[téléphone]", "[nom]", "2019 - 2023", "Medina Soft")
                 .doesNotContain("sarra@example.com", "22 123 456", "Mansour");
         assertThat(KEYS).allMatch("Bearer stub-key-123456789"::equals);
@@ -99,6 +104,36 @@ class AiFlowTest extends ServiceIntegrationTest {
                 "messages", List.of(Map.of("role", "user", "content", "Bonjour"))), internal()).statusCode()).isEqualTo(200);
         assertThat(post("/internal/chat", Map.of("task", "offer.match",
                 "messages", List.of(Map.of("role", "user", "content", "Bonjour"))), null).statusCode()).isEqualTo(403);
+    }
+
+    /** Somebody waits for the answer: the model that writes fastest goes first, unless the admin chose an order for the task. */
+    @Test
+    void quickestModelFirstWhenSomebodyWaits() {
+        String base = "http://localhost:" + STUB.getAddress().getPort();
+        String provider = read(post("/api/ai/admin/providers",
+                Map.of("name", "Vitesse", "baseUrl", base, "apiKey", "stub-key-123456789"), admin)).get("id").asString();
+        String slow = read(post("/api/ai/admin/models", Map.of("providerId", provider, "model", "slow-model"), admin)).get("id").asString();
+        String quick = read(post("/api/ai/admin/models", Map.of("providerId", provider, "model", "quick-model"), admin)).get("id").asString();
+        put("/api/ai/admin/chains/*", Map.of("modelIds", List.of(slow, quick)), admin);
+        assertThat(model("cv.chat")).as("nothing measured yet: the admin's order").isEqualTo("slow-model");
+
+        put("/api/ai/admin/chains/cv.offer", Map.of("modelIds", List.of(quick)), admin);
+        for (int i = 0; i < 3; i++) {
+            assertThat(model("cv.write")).isEqualTo("slow-model");
+            assertThat(model("cv.offer")).isEqualTo("quick-model");
+        }
+        assertThat(model("cv.chat")).isEqualTo("quick-model");
+        assertThat(model("letter.write")).isEqualTo("slow-model");
+        put("/api/ai/admin/chains/cv.chat", Map.of("modelIds", List.of(slow, quick)), admin);
+        assertThat(model("cv.chat")).isEqualTo("slow-model");
+        put("/api/ai/admin/chains/cv.chat", Map.of("modelIds", List.of()), admin);
+        put("/api/ai/admin/chains/cv.offer", Map.of("modelIds", List.of()), admin);
+    }
+
+    private String model(String task) {
+        var answer = post("/internal/chat", Map.of("task", task, "messages", List.of(Map.of("role", "user", "content", "Bonjour"))), internal());
+        assertThat(answer.statusCode()).as(answer.body()).isEqualTo(200);
+        return read(answer).get("model").asString();
     }
 
     @Test
@@ -125,6 +160,11 @@ class AiFlowTest extends ServiceIntegrationTest {
         assertThat(answer.statusCode()).as(answer.body()).isEqualTo(200);
         assertThat(read(answer).get("text").asString()).isEqualTo("Bonjour, je suis développeuse.");
         assertThat(VOICE.getLast()).isEqualTo("lang=fr 10");
+        // A piece of a voice call: the words before it help the transcription
+        var piece = read(upload("/api/ai/voice?lang=fr&live=true&context=" + java.net.URLEncoder.encode("Spring Boot & Angular", StandardCharsets.UTF_8),
+                "audio", "p.webm", "OggS".getBytes(StandardCharsets.UTF_8), user));
+        assertThat(piece.get("spans").get(0).get(1).asDouble()).isEqualTo(3.9);
+        assertThat(VOICE.getLast()).isEqualTo("lang=fr&live=1&context=Spring Boot & Angular 4");
         assertThat(upload("/api/ai/voice?lang=xx", "audio", "a.webm", "OggS".getBytes(StandardCharsets.UTF_8), user).statusCode()).isEqualTo(200);
         assertThat(VOICE.getLast()).startsWith("lang=auto");
         assertThat(read(upload("/api/ai/voice", "audio", "a.webm", "BAD".getBytes(StandardCharsets.UTF_8), user)).get("error").asString())
@@ -142,7 +182,7 @@ class AiFlowTest extends ServiceIntegrationTest {
         assertThat(audio.statusCode()).as(audio.body()).isEqualTo(200);
         assertThat(audio.headers().firstValue("Content-Type").orElse("")).startsWith("audio/mpeg");
         String sent = SPEAK.getLast();
-        assertThat(sent).contains("key=azure-test-key", "format=audio-24khz-48kbitrate-mono-mp3", "name='ar-TN-ReemNeural'", "&lt;اللي&gt;", "[e-mail]")
+        assertThat(sent).contains("key=azure-test-key", "format=audio-24khz-48kbitrate-mono-mp3", "name='ar-TN-ReemNeural'", "<prosody rate='-20%'>", "&lt;اللي&gt;", "[e-mail]")
                 .doesNotContain("ali@example.com");
         // The same question again: from the cache, Azure is not called
         int calls = SPEAK.size();
@@ -154,6 +194,36 @@ class AiFlowTest extends ServiceIntegrationTest {
         assertThat(post("/api/ai/speak", Map.of("text", "Bonjour", "lang", "fr"), null).statusCode()).isEqualTo(401);
     }
 
+    @Test
+    void callGetsShortLivedDoors() {
+        String user = bearer(UUID.randomUUID(), "candidate", "ai");
+        assertThat(read(get("/api/ai/live", user)).get("enabled").asBoolean()).isTrue();
+
+        // The ear: text only, the names of the CV, the session's language (Derja: with French, Tunisians mix both)
+        JsonNode ear = read(post("/api/ai/live", Map.of("lang", "fr", "words", List.of("Spring Boot", "ali@example.com")), user));
+        assertThat(ear.get("url").asString()).startsWith("wss://generativelanguage.googleapis.com/").endsWith("?access_token=auth_tokens/t1");
+        assertThat(LIVE.getLast()).contains("key=gemini-test-key", "gemini-3.5-transcribe-live", "\"Spring Boot\"", "fr-FR", "\"uses\":1", "\"disabled\":true")
+                .doesNotContain("ali@example.com");
+        post("/api/ai/live", Map.of("lang", "tn"), user);
+        assertThat(LIVE.getLast()).contains("\"languageCodes\":[\"ar-TN\",\"fr-FR\"]");
+
+        // The voice: coach writes the instructions, they leave without the candidate's identity
+        JsonNode voice = read(post("/internal/live", Map.of("lang", "en", "system", "You speak with Sarra Mansour, +216 22 123 456.",
+                "redact", List.of("Sarra Mansour")), user));
+        assertThat(voice.toString()).doesNotContain("gemini-test-key");
+        assertThat(LIVE.getLast()).contains("gemini-4-live", "en-US", "[nom]").doesNotContain("Sarra", "22 123 456");
+        assertThat(post("/api/ai/live", Map.of("lang", "fr"), null).statusCode()).isEqualTo(401);
+        assertThat(post("/internal/live", Map.of("lang", "fr", "system", "x"), null).statusCode()).isEqualTo(401);
+    }
+
+    private static void pause() {
+        try {
+            Thread.sleep(150);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private static HttpServer stub() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
@@ -162,6 +232,9 @@ class AiFlowTest extends ServiceIntegrationTest {
                 KEYS.add(exchange.getRequestHeaders().getFirst("Authorization"));
                 PROMPTS.add(body);
                 boolean down = body.contains("\"down-model\"");
+                if (body.contains("\"slow-model\"")) {
+                    pause();
+                }
                 String reply = down ? "{\"error\":\"busy\"}" : """
                         {"choices":[{"message":{"content":"<think>hmm</think>Voici : ```json\\n{\\"questions\\":[\\"Parlez-moi d’un projet.\\"]}\\n```"}}],
                          "usage":{"prompt_tokens":40,"completion_tokens":12}}""";
@@ -176,10 +249,19 @@ class AiFlowTest extends ServiceIntegrationTest {
                 VOICE.add(exchange.getRequestURI().getQuery() + " " + audio.length);
                 String head = new String(audio, StandardCharsets.UTF_8);
                 int status = head.startsWith("BAD") ? 400 : head.startsWith("DOWN") ? 503 : 200;
-                byte[] bytes = (status == 200 ? "{\"text\":\"Bonjour, je suis développeuse.\",\"language\":\"fr\",\"seconds\":4.2}"
+                byte[] bytes = (status == 200 ? "{\"text\":\"Bonjour, je suis développeuse.\",\"language\":\"fr\",\"seconds\":4.2,\"spans\":[[0.2,3.9]]}"
                         : "{\"error\":\"x\"}").getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(status, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            server.createContext("/v1beta/auth_tokens", exchange -> {
+                LIVE.add("key=" + exchange.getRequestHeaders().getFirst("x-goog-api-key") + " "
+                        + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                byte[] bytes = "{\"name\":\"auth_tokens/t1\"}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, bytes.length);
                 exchange.getResponseBody().write(bytes);
                 exchange.close();
             });

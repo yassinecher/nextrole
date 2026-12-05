@@ -38,7 +38,7 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
         <div class="vc-card">
           <span class="vc-orb" aria-hidden="true"><svg nrIcon="mic"></svg></span>
           <span class="ov c-brand">Entretien de départ · 6 thèmes</span>
-          <h1 class="h22">On le fait à la voix ?</h1>
+          <h1 class="h22">On le fait à la voix ?</h1>
           <p class="p13 c-sec">L’IA vous pose les questions à voix haute. Vous répondez en parlant, comme un appel. Seul le texte est gardé, jamais le son.</p>
           <div class="vc-lang">
             <span class="c11s c-sec">L’IA parle</span>
@@ -69,9 +69,9 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
             <div class="prog" role="img" [attr.aria-label]="progress() + ' % de l’entretien'"><span [style.width.%]="progress()"></span></div></div>
           <ol class="tl hide-m">
             @for (t of i.themes; track t.n) {
-              <li [class.done]="t.state === 'done' || t.state === 'skipped'" [class.cur]="t.state === 'current'" [class.up]="t.state === 'todo'"
+              <li [class.done]="t.state === 'done' || t.state === 'skipped' || t.state === 'known'" [class.cur]="t.state === 'current'" [class.up]="t.state === 'todo'"
                   [attr.aria-current]="t.state === 'current' ? 'step' : null">
-                <span class="d">@if (t.state === 'done' || t.state === 'skipped') {<svg nrIcon="check" class="ic-12"></svg>} @else { {{ t.n + 1 }} }</span>
+                <span class="d">@if (t.state === 'done' || t.state === 'skipped' || t.state === 'known') {<svg nrIcon="check" class="ic-12"></svg>} @else { {{ t.n + 1 }} }</span>
                 <div><b class="t13" [class.c-sec]="t.state === 'todo'">{{ t.label }}</b><p class="c11 c-sec">{{ themeNote(t.n, t.state) }}</p></div>
               </li>
             }
@@ -129,11 +129,11 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
                         @for (s of p.skills ?? []; track s.name) { <span class="chip static">{{ s.name }}</span> }
                         @for (l of p.languages ?? []; track l.name) { <span class="chip static">{{ l.name }}{{ l.level ? ' · ' + levelLabel(l.level) : '' }}</span> }
                       </div>
-                      @if (evidence(p)) { <span class="c11 c-sec">Chaque compétence sera reliée à cet exemple : « {{ evidence(p) }} ».</span> }
+                      @if (evidence(p)) { <span class="c11 c-sec">Chaque compétence sera reliée à cet exemple : « {{ evidence(p) }} ».</span> }
                     </div>
                   }
-                  @if (p.quote) { <p class="p12 c-sec">Gardé pour vos lettres : « {{ p.quote }} »</p> }
-                  @for (c of p.toCheck ?? []; track $index) { <p class="c11 c-warn">À vérifier : {{ c }}</p> }
+                  @if (p.quote) { <p class="p12 c-sec">Gardé pour vos lettres : « {{ p.quote }} »</p> }
+                  @for (c of p.toCheck ?? []; track $index) { <p class="c11 c-warn">À vérifier : {{ c }}</p> }
                   @switch (t.proposalStatus) {
                     @case ('pending') {
                       <div class="row wrap">
@@ -150,7 +150,8 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
             }
             @if (i.complete || i.status === 'done') {
               <div class="msg"><span class="who"><svg nrIcon="check" class="ic-14"></svg></span><div class="bub">
-                <span>C’est tout pour l’entretien. Relisez ce que nous avons retenu, puis créez votre CV.</span>
+                <span>{{ i.turns.length ? 'C’est tout pour l’entretien. Relisez ce que nous avons retenu, puis créez votre CV.'
+                  : 'Votre profil et votre CV disent déjà tout. Relisez-les, puis créez votre CV.' }}</span>
                 @if (i.pending) { <span class="c11">{{ plural(i.pending, 'proposition attend', 'propositions attendent') }} votre choix plus haut.</span> }
                 <div class="row"><a class="btn btn-primary btn-sm" routerLink="/app/entretien-de-depart/relire">Relire et créer mon CV<svg nrIcon="arrow-right"></svg></a></div>
               </div></div>
@@ -162,7 +163,7 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
           @if (current(); as c) {
             <div class="iv-box">
               @if (aiError()) { <div class="callout warn" role="status">{{ aiError() }}</div> }
-              <label class="input area"><textarea #box rows="3" [(ngModel)]="answer" [disabled]="busy()" maxlength="4000"
+              <label class="input area"><textarea #box rows="3" [(ngModel)]="answer" (ngModelChange)="keep($event)" [disabled]="busy()" maxlength="4000"
                   aria-label="Votre réponse" placeholder="Votre réponse, avec vos mots (français, anglais, arabe ou derja)"
                   (keydown.control.enter)="send(c)"></textarea></label>
               <div class="row between" style="gap: 8px">
@@ -195,7 +196,7 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
                     @for (s of pv.doc.skills; track s.name) { <span class="chip static">{{ s.name }}</span> }
                     @for (s of pendingSkills(); track s) { <span class="chip static pend">{{ s }}</span> }
                   </span>
-                  @if (pendingSkills().length) { <span class="c11 c-sec">En pointillés : en attente de votre accord</span> }
+                  @if (pendingSkills().length) { <span class="c11 c-sec">En pointillés : en attente de votre accord</span> }
                   @if (!pv.doc.skills.length && !pendingSkills().length) { — }
                 </dd><span></span></div>
                 <div class="pf"><dt>Contrat, rythme</dt><dd [class.c-sec]="!contractLine(pv)">{{ contractLine(pv) || 'À venir, thème 6' }}</dd><span></span></div>
@@ -358,7 +359,7 @@ export class CareerInterview {
   protected readonly voice = signal('');
 
   private readonly sample: Record<SpeechLang, string> = {
-    fr: 'Bonjour ! On commence quand vous voulez.',
+    fr: 'Bonjour ! On commence quand vous voulez.',
     ar: 'مرحبًا! يمكننا أن نبدأ متى شئت.',
     en: 'Hello! We can start whenever you like.',
   };
@@ -381,7 +382,7 @@ export class CareerInterview {
       return;
     }
     this.ask.set({
-      title: 'Changer de langue ?',
+      title: 'Changer de langue ?',
       text: 'L’entretien repart du premier thème dans cette langue. Ce que vous avez déjà ajouté à votre profil reste.',
       confirm: 'Changer',
       run: go,
@@ -413,6 +414,7 @@ export class CareerInterview {
       ]);
       this.iv.set(iv);
       this.profile.set(profile);
+      this.answer = this.kept();
       if (this.canRecord && this.current()) this.mode.set('ask');
       void voiceName(this.speechLang()).then((v) => this.voice.set(v));
       this.scroll();
@@ -433,6 +435,7 @@ export class CareerInterview {
       this.scroll();
       const iv = await this.api.post<InterviewView>(`/api/career/interview/turns/${turn.id}/answer`, { answer: text });
       this.answer = '';
+      this.keep('', turn.id);
       this.iv.set(iv);
       this.aiError.set(iv.aiError ?? '');
     });
@@ -490,8 +493,8 @@ export class CareerInterview {
 
   protected askRestart(): void {
     this.ask.set({
-      title: 'Recommencer l’entretien ?',
-      text: 'L’entretien repart du premier thème. Ce que vous avez déjà ajouté à votre profil reste.',
+      title: 'Recommencer l’entretien ?',
+      text: 'L’entretien repart du début. Ce que vous avez déjà ajouté à votre profil reste, et on ne vous le redemande pas.',
       confirm: 'Recommencer',
       run: async () => {
         this.iv.set(await this.api.post<InterviewView>('/api/career/interview/restart', { language: this.iv()?.language ?? 'fr' }));
@@ -503,6 +506,7 @@ export class CareerInterview {
   protected themeNote(n: number, state: string): string {
     const turns = (this.iv()?.turns ?? []).filter((t) => t.theme === n);
     if (state === 'skipped') return 'passé';
+    if (state === 'known') return 'déjà dans votre profil';
     if (state === 'done') return `${plural(turns.filter((t) => t.answer).length, 'réponse', 'réponses')} · terminé`;
     if (state === 'current') return turns.length > 1 ? `Question ${turns.length}` : 'En cours';
     return 'À venir';
@@ -540,6 +544,26 @@ export class CareerInterview {
 
   protected titles(pv: ProfileView, kind: string): string {
     return pv.doc.entries.filter((e) => e.kind === kind).map((e) => e.title).join(' ; ');
+  }
+
+  /** The unsent answer of the current question stays in this tab: leaving the page and coming back keeps it. */
+  protected keep(text: string, turnId = this.current()?.id): void {
+    if (!turnId) return;
+    try {
+      if (text.trim()) sessionStorage.setItem(`nr-iv-draft-${turnId}`, text);
+      else sessionStorage.removeItem(`nr-iv-draft-${turnId}`);
+    } catch {
+      // Private mode: the draft only lives in the page.
+    }
+  }
+
+  private kept(): string {
+    const id = this.current()?.id;
+    try {
+      return id ? sessionStorage.getItem(`nr-iv-draft-${id}`) ?? '' : '';
+    } catch {
+      return '';
+    }
   }
 
   private replace(turn: Turn): void {

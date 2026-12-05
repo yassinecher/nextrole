@@ -1,6 +1,6 @@
 .qn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;font:600 11px/1 Inter,system-ui,sans-serif;flex:none;background:#eaeeeb;color:#5f6b65}
 .qn.done{background:#2f7053;color:#fff}.lrow.is-selected .qn{background:#d7f968;color:#182c25}
-.lrow.q{align-items:flex-start}
+.lrow.q{align-items:flex-start}.lrow.q:not(.is-selected){background:none}
 .vid{position:relative;width:340px;height:192px;flex:none;border-radius:12px;overflow:hidden;background:linear-gradient(160deg,#24503d 0%,#122b26 100%);display:flex;align-items:center;justify-content:center}
 .vid .who{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;color:rgba(255,255,255,.16)}
 .vid .pl{position:relative;width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.16);display:inline-flex;align-items:center;justify-content:center;color:#fff}

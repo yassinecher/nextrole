@@ -31,7 +31,8 @@ class PracticeEvents {
     }
 
     @Bean
-    EventHandler userDeleted(PracticeRepository repo, tn.nextrole.coach.coaching.CoachingRepository coaching) {
+    EventHandler userDeleted(PracticeRepository repo, tn.nextrole.coach.coaching.CoachingRepository coaching,
+                             tn.nextrole.coach.coaching.BookingService bookings) {
         return new EventHandler() {
             @Override
             public String type() {
@@ -41,6 +42,7 @@ class PracticeEvents {
             @Override
             public void handle(Event event) {
                 UUID userId = UUID.fromString(event.payload().get("userId").asString());
+                bookings.closeAccount(userId);
                 repo.deleteEverythingOf(userId);
                 coaching.deleteEverythingOf(userId);
             }

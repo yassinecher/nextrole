@@ -2,3 +2,5 @@
 .job .act{margin-top:auto}
 .chip.miss{background:#fcf1d8;color:#8a5a00}
 .mine{display:inline-flex;align-items:center;gap:6px;font:500 11px/14px Inter,system-ui,sans-serif;color:#2f7053}
+.chip.ctr{background:var(--bg-muted,#eef0f3);color:var(--text-primary);font-weight:600;padding:3px 8px}
+.chip.ctr.none{font-weight:500;color:var(--text-secondary)}

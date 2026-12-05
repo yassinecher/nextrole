@@ -34,7 +34,7 @@ interface Application { status: 'pending' | 'approved' | 'rejected' | 'suspended
               <a class="lk" routerLink="/devenir-coach" fragment="espace">Découvrir l’espace coach ↓</a></div>
           </div>
           <div class="stg" aria-hidden="true">
-            <div class="gl" style="left: 0; top: 8px; width: 300px"><span class="k">Nouvelle demande</span><b>Simulation d’entretien</b><span>Jeudi, 18:00 · 75 min</span></div>
+            <div class="gl" style="left: 0; top: 8px; width: 300px"><span class="k">Nouvelle demande</span><b>Simulation d’entretien</b><span>Jeudi, 18:00 · 75 min</span></div>
             <div class="gl" style="right: 0; top: 128px; width: 250px"><span class="k">Partagé avec vous</span><b>L’offre visée</b><span>Et la date de l’entretien</span></div>
             <div class="gl" style="left: 48px; top: 250px; width: 230px"><span class="stars">★★★★★</span><b>Des avis vérifiés</b><span>Laissés après chaque séance</span></div>
           </div>
@@ -47,7 +47,7 @@ interface Application { status: 'pending' | 'approved' | 'rejected' | 'suspended
           <div class="g4">
             <div><span class="n">I</span><h3>Des clients prêts</h3><p>Ils arrivent avec un CV, une offre précise, et déjà entraînés.</p></div>
             <div><span class="n">II</span><h3>Des séances préparées</h3><p>Ce que le candidat partage, une grille, vos notes. L’IA résume, vous décidez.</p></div>
-            <div><span class="n">III</span><h3>Vos formats, vos tarifs</h3><p>Une simulation, un bilan, un programme en plusieurs séances. Toujours en individuel, payés dans l’app.</p></div>
+            <div><span class="n">III</span><h3>Vos séances, vos tarifs</h3><p>Une simulation, un bilan, un programme en plusieurs séances. Toujours en individuel, payés dans l’app.</p></div>
             <div><span class="n">IV</span><h3>Une réputation qui grandit</h3><p>Des avis laissés après chaque séance, par de vrais clients.</p></div>
           </div>
         </section>
@@ -57,7 +57,7 @@ interface Application { status: 'pending' | 'approved' | 'rejected' | 'suspended
           <div class="st3">
             <div><span class="n">01</span><h3>Vous postulez</h3><p>Votre parcours, en quelques lignes.</p></div>
             <div><span class="n">02</span><h3>Nous échangeons</h3><p>Une conversation avec l’équipe, pour vérifier et se connaître.</p></div>
-            <div><span class="n">03</span><h3>Vous ouvrez votre agenda</h3><p>Vos créneaux, vos formats, vos tarifs.</p></div>
+            <div><span class="n">03</span><h3>Vous ouvrez votre agenda</h3><p>Vos créneaux, vos séances, vos tarifs.</p></div>
           </div>
         </section>
         <section class="ctn sec" id="charte" aria-label="La charte des coachs">
@@ -67,7 +67,7 @@ interface Application { status: 'pending' | 'approved' | 'rejected' | 'suspended
               <span class="li"><svg nrIcon="check"></svg>Vous ne voyez que ce qu’il partage, offre par offre.</span>
               <span class="li"><svg nrIcon="check"></svg>La vidéo des séances n’est jamais enregistrée.</span>
               <span class="li"><svg nrIcon="check"></svg>Vous jugez des réponses, jamais une personne.</span>
-              <span class="li"><svg nrIcon="check"></svg><span>Tout passe par l’app : 15&nbsp;% de commission par séance.</span></span>
+              <span class="li"><svg nrIcon="check"></svg><span>Tout passe par l’app : 15&nbsp;% de commission par séance.</span></span>
             </div>
           </div>
         </section>
@@ -87,7 +87,7 @@ interface Application { status: 'pending' | 'approved' | 'rejected' | 'suspended
                   }
                   @case ('approved') {
                     <h3 class="h16">Vous êtes coach sur nextrole</h3>
-                    <p class="b13 c-sec">Ouvrez votre espace : votre profil public, vos formats et vos créneaux.</p>
+                    <p class="b13 c-sec">Ouvrez votre espace : votre profil public, vos programmes et vos créneaux.</p>
                     <a class="btn btn-primary" routerLink="/pro">Ouvrir l’espace coach</a>
                   }
                   @case ('suspended') {

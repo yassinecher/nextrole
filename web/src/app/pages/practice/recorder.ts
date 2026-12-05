@@ -1,5 +1,7 @@
 import { Component, DestroyRef, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
 import { Api, messageOf } from '../../core/api';
+import { holdRecorder, holdStream } from '../../core/audio';
+import { micSettings } from '../../core/mic';
 import { onSilence, whisperLang } from '../../core/speech';
 import { Icon } from '../../core/icons';
 
@@ -27,7 +29,7 @@ export interface Recorded { text: string; metrics: Metrics; replay: string; kind
         @if (state() === 'preview') { <span class="tag c11">Aperçu · vous seul le voyez</span> }
         <span class="max c11">{{ max() / 60 }}:00 au plus</span>
       </div>
-      @if (light() === 'dark' && state() !== 'idle') { <div class="callout warn" role="status">L’image est sombre : mettez une lumière devant vous, pas derrière.</div> }
+      @if (light() === 'dark' && state() !== 'idle') { <div class="callout warn" role="status">L’image est sombre : mettez une lumière devant vous, pas derrière.</div> }
     }
     <div class="row wrap" style="gap: 8px; align-items: center">
       @switch (state()) {
@@ -83,6 +85,12 @@ export class Recorder {
   private timer: ReturnType<typeof setInterval> | null = null;
   private lightSamples: number[] = [];
   private unlisten: (() => void) | null = null;
+  /** Lets the page's audio manager stop this camera and microphone when the page is left. */
+  private forget: (() => void)[] = [];
+  private release(): void {
+    this.forget.forEach((f) => f());
+    this.forget = [];
+  }
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.close());
@@ -107,7 +115,7 @@ export class Recorder {
     const video = this.mode() === 'video';
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
+        audio: micSettings(),
         video: video ? { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' } : false,
       });
     } catch {
@@ -115,6 +123,7 @@ export class Recorder {
         : 'Le micro est refusé ou absent. Autorisez-le dans le navigateur, ou passez en mode écrit.');
       return;
     }
+    this.forget.push(holdStream(this.stream));
     if (video && !this.auto()) {
       this.state.set('preview');
       queueMicrotask(() => {
@@ -142,6 +151,8 @@ export class Recorder {
       this.film.start(1000);
     }
     this.sound.start(1000);
+    this.forget.push(holdRecorder(this.sound));
+    if (this.film) this.forget.push(holdRecorder(this.film));
     if (this.auto()) this.unlisten = onSilence(this.stream, () => this.stop());
     this.seconds.set(0);
     this.lightSamples = [];
@@ -173,6 +184,7 @@ export class Recorder {
         r.stop();
       }
     }
+    this.release();
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
     if (this.state() !== 'sending') this.state.set('idle');
@@ -204,10 +216,11 @@ export class Recorder {
     this.soundChunks = [];
     this.filmChunks = [];
     this.stream?.getTracks().forEach((t) => t.stop());
+    this.release();
     this.stream = null;
     if (this.seconds() < 2 || blob.size < 1500) {
       this.state.set('idle');
-      this.error.set('Trop court : parlez au moins quelques secondes.');
+      this.error.set('Trop court : parlez au moins quelques secondes.');
       return;
     }
     this.state.set('sending');

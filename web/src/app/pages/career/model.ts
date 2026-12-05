@@ -1,6 +1,8 @@
 // The profile and the CV as career stores them. A CV text is one string for both languages or
 // { fr, en }; a side left empty is a text still to translate. **mot** prints in bold.
 
+import { CvDesign, designOf } from './cv-templates';
+
 export type Lang = 'fr' | 'en';
 export type Text = string | { fr?: string; en?: string };
 
@@ -42,12 +44,13 @@ export interface Turn {
 }
 export interface InterviewView {
   id: string; language: Lang | 'ar'; status: 'active' | 'done'; createdAt: string; finishedAt: string | null;
-  themes: { n: number; label: string; state: 'done' | 'current' | 'todo' | 'skipped' }[];
+  themes: { n: number; label: string; state: 'done' | 'current' | 'todo' | 'skipped' | 'known' }[];
   turns: Turn[]; currentTurnId: string | null; complete: boolean; pending: number; aiError: string | null;
 }
 
 export type SectionType = 'jobs' | 'projects' | 'skills' | 'education' | 'bullets' | 'lines' | 'paragraph';
-export type Template = 'original' | 'classique' | 'compact';
+export { TEMPLATES } from './cv-templates';
+export type { CvDesign, Template, TemplateId } from './cv-templates';
 export interface CvBullet { id: string; text: Text }
 export interface CvItem {
   id: string; title?: Text; date?: Text; where?: Text; text?: Text; name?: Text; label?: Text; school?: Text;
@@ -55,11 +58,16 @@ export interface CvItem {
 }
 export interface CvSection { id: string; type: SectionType; title: Text; items: CvItem[] }
 export interface CvTree {
-  design: { template: Template; pages: 1 | 2 };
+  design: CvDesign;
   header: { name: Text; title: Text; email: Text; phone: Text; location: Text; links: { id: string; label: Text; url: string }[] };
   summary: Text; footnote: Text; sections: CvSection[]; hidden: Record<string, boolean>;
 }
-export interface CvView { tree: CvTree; version: number; updatedAt: string; aiError: string | null }
+export interface CvView {
+  tree: CvTree; version: number; updatedAt: string; aiError: string | null;
+  /** « Mes CV » (CV-1): every CV has an id and a name; one is the primary CV. */
+  id: string; name: string; primary: boolean; targetRole: string | null; sector: string | null;
+  applicationId: string | null; jobId: string | null;
+}
 export interface CvVersion { id: string; n: number; note: string | null; createdAt: string }
 
 export const WORK_MODES: { v: WorkMode; label: string }[] = [
@@ -76,12 +84,6 @@ export const LEVELS: { v: Level; label: string }[] = [
 export const KINDS: { v: EntryKind; label: string }[] = [
   { v: 'job', label: 'Expérience' }, { v: 'project', label: 'Projet' }, { v: 'education', label: 'Formation' },
 ];
-export const TEMPLATES: { v: Template; label: string; text: string }[] = [
-  { v: 'original', label: 'Original', text: 'Titres verts, une colonne. Clair et sobre.' },
-  { v: 'classique', label: 'Classique', text: 'Noir et blanc, nom centré. Pour les secteurs plus formels.' },
-  { v: 'compact', label: 'Compact', text: 'Deux colonnes : compétences et langues à gauche. Tient sur une page.' },
-];
-
 export const label = <T extends string>(list: { v: T; label: string }[], v: T) => list.find((x) => x.v === v)?.label ?? v;
 export const levelLabel = (v: Level) => (v ? label(LEVELS, v).toLowerCase() : '');
 
@@ -169,7 +171,7 @@ export function draft(p: ProfileDoc, name: string, email: string, lang: Lang): C
     id: rid(), text: l.level ? `${l.name} : ${levelLabel(l.level)}` : l.name,
   })));
   return {
-    design: { template: 'original', pages: 1 },
+    design: designOf({}),
     header: { name, title: t(p.target), email, phone: '', location: p.city, links: p.links.filter((l) => l.onCv).map((l) => ({ id: l.id, label: l.label, url: l.url })) },
     summary: '', footnote: '', sections, hidden: {},
   };

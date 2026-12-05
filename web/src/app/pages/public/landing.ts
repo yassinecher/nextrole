@@ -82,19 +82,36 @@ import { Icon } from '../../core/icons';
               <div><span class="lbl">Étape V</span><h3 id="h-c5">L’entretien</h3><p>Un vrai recruteur vous prépare, en visio, à l’entretien qui compte.</p></div>
               <div class="gl" aria-hidden="true"><div class="row" style="gap: 12px"><span class="av" style="width: 42px; height: 42px; font-size: 14px">AB</span>
                 <div style="display: flex; flex-direction: column; gap: 2px"><b class="t14">Amira</b><span class="c11 c-sec">Ancienne responsable RH</span></div></div>
-                <div class="row wrap" style="gap: 8px"><span class="tag">Simulation</span><span class="tag">75 min</span><span class="tag on">Jeudi, 18:00</span></div></div>
+                <div class="row wrap" style="gap: 8px"><span class="tag">Simulation</span><span class="tag">75 min</span><span class="tag on">Jeudi, 18:00</span></div></div>
             </article>
           </div>
         </section>
-        <section class="ctn prm" aria-labelledby="h-prm">
-          <span class="lbl" id="h-prm">Trois promesses</span>
-          <div class="r3">
-            <div><p>Rien<br />d’inventé.</p></div>
-            <div><p>Rien n’est envoyé<br />sans vous.</p></div>
-            <div><p>On lit vos mots.<br />Jamais vos émotions.</p></div>
-          </div>
-          <p style="margin-top: 28px"><a class="c11s" routerLink="/confidentialite">Comment nous gérons vos données</a></p>
-        </section>
+       <section class="ctn prm" aria-labelledby="h-prm">
+  <span class="lbl" id="h-prm">Trois promesses</span>
+
+  <div class="prm-grid">
+    <article class="prm-item">
+      <span class="prm-num">I</span>
+      <p>Rien<br />d’inventé.</p>
+    </article>
+
+    <article class="prm-item">
+      <span class="prm-num">II</span>
+      <p>Rien n’est envoyé<br />sans vous.</p>
+    </article>
+
+    <article class="prm-item">
+      <span class="prm-num">III</span>
+      <p>On lit vos mots.<br />Jamais vos émotions.</p>
+    </article>
+  </div>
+
+  <p class="prm-link">
+    <a class="c11s" routerLink="/confidentialite">
+      Comment nous gérons vos données
+    </a>
+  </p>
+</section>
         <section class="ctn" aria-label="Pour les coachs" style="padding-bottom: 110px">
           <div class="cb"><div style="display: flex; flex-direction: column; gap: 8px"><h3>Vous travaillez dans le recrutement&nbsp;?</h3>
             <p class="b14 c-sec" style="font-size: 17px; line-height: 26px">Aidez des candidats à réussir leurs entretiens. Devenez coach.</p></div>

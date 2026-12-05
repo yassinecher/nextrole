@@ -8,3 +8,4 @@
 .ft{display:flex;justify-content:space-between;align-items:center;padding-top:12px;border-top:1px solid var(--border-default)}
 .how{display:grid;grid-template-columns:24px 1fr;gap:10px;align-items:start}
 .how .n{width:24px;height:24px;border-radius:50%;background:#173a2c;color:#d7f968;font:600 11px/24px var(--font);text-align:center}
+@media (max-width:760px){.cg{grid-template-columns:minmax(0,1fr)}}

@@ -31,7 +31,8 @@ class AccountSecurityConfig {
                 .requestMatchers(HttpMethod.POST,
                         "/api/account/auth/register", "/api/account/auth/login", "/api/account/auth/logout").permitAll()
                 // Checked with the internal key in the controller
-                .requestMatchers(HttpMethod.POST, "/internal/sessions/exchange", "/internal/users/names").permitAll()
+                .requestMatchers(HttpMethod.POST, "/internal/sessions/exchange", "/internal/users/names",
+                        "/internal/users/github").permitAll()
                 .requestMatchers(HttpMethod.GET, "/internal/jwks").permitAll()
                 // Konnect sends the payer's browser back here; it only makes account ask Konnect.
                 .requestMatchers(HttpMethod.GET, "/api/account/payments/konnect/return").permitAll()

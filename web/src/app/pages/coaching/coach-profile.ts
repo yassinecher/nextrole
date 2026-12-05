@@ -2,25 +2,33 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, ApiError, messageOf } from '../../core/api';
+import { Auth } from '../../core/auth';
 import { fmtDay, fmtDt, fmtRating, initials, stars } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Booking, CoachProfile, EXPERIENCE_LABEL, formatFacts, FormatView, LANGUAGE_LABEL, SPECIALTY_LABEL } from './common';
 import { SlotPicker } from './slot-picker';
 
-/** S48: a coach's public profile, the formats, the reviews and the booking panel. */
+/** S48: a coach's public profile, the programmes, the reviews and the booking panel. The coach sees the same page as a preview. */
 @Component({
   selector: 'nr-coach-profile',
   imports: [FormsModule, RouterLink, Icon, SlotPicker],
   styleUrl: '../../../design/boards/S48-coach-profile.css',
   template: `
     <main class="main">
-      <a class="tnote" routerLink="/app/coachs"><svg nrIcon="arrow-left" class="ic-14"></svg>Tous les coachs</a>
+      @if (preview) {
+        <a class="tnote" routerLink="/pro/profil"><svg nrIcon="arrow-left" class="ic-14"></svg>Mon profil public</a>
+      } @else {
+        <a class="tnote" routerLink="/app/coachs"><svg nrIcon="arrow-left" class="ic-14"></svg>Tous les coachs</a>
+      }
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!coach()) {
         <div class="loading"><span class="spin"></span>Chargement…</div>
       } @else {
         @let c = coach()!;
+        @if (preview) {
+          <div class="callout"><svg nrIcon="eye"></svg><span>{{ c.status === 'approved' ? 'Aperçu : voici votre page, comme un candidat la voit.' : 'Aperçu : les candidats ne voient pas encore cette page.' }}</span></div>
+        }
         <div class="cols">
           <div class="mc">
             <section class="card" aria-label="Le coach">
@@ -32,10 +40,10 @@ import { SlotPicker } from './slot-picker';
                   <div class="row wrap" style="gap: 10px">
                     @if (c.reviewCount) { <span class="b13"><span class="stars" aria-hidden="true">{{ stars(c.rating) }}</span> {{ rating(c.rating) }} · {{ c.reviewCount }} avis</span> }
                     @else { <span class="badge bd-a">Nouveau</span> }
-                    <span class="badge bd-n"><svg nrIcon="clock" class="ic-12"></svg>Confirme sous 24 h</span>
+                    <span class="badge bd-n"><svg nrIcon="clock" class="ic-12"></svg>Confirme sous 24 h</span>
                   </div>
                 </div>
-                <a class="btn btn-secondary btn-sm" routerLink="/app/messages" [queryParams]="{ coach: c.id }"><svg nrIcon="message"></svg>Écrire</a>
+                @if (!preview) { <a class="btn btn-secondary btn-sm" routerLink="/app/messages" [queryParams]="{ coach: c.id }"><svg nrIcon="message"></svg>Écrire</a> }
               </div>
               @if (c.bio) { <p class="b13" style="white-space: pre-line">{{ c.bio }}</p> }
               <div class="grid3">
@@ -48,12 +56,12 @@ import { SlotPicker } from './slot-picker';
               }
             </section>
             <section class="card" aria-labelledby="h-formats">
-              <h2 class="h16" id="h-formats">Les formats</h2>
+              <h2 class="h16" id="h-formats">Séances et programmes</h2>
               @for (f of c.formats; track f.id) {
                 <div class="of">
                   <b class="t13">{{ f.title }}</b><span class="p">{{ dt(f.priceMillimes) }}</span>
                   <span class="b12 c-sec">{{ facts(f) }}@if (f.reviews) { · <span class="stars" aria-hidden="true">★</span> {{ rating(f.rating) }} ({{ f.reviews }}) }</span>
-                  <button class="btn btn-ghost btn-sm" type="button" (click)="pick(f)">Choisir</button>
+                  @if (!preview) { <button class="btn btn-ghost btn-sm" type="button" (click)="pick(f)">Choisir</button> }
                   @if (f.description) { <span class="b12 c-sec" style="grid-column: 1 / -1">{{ f.description }}</span> }
                 </div>
               }
@@ -62,10 +70,10 @@ import { SlotPicker } from './slot-picker';
               <h2 class="h16" id="h-reviews">Avis @if (c.reviewCount) { <span class="c-sec">({{ c.reviewCount }})</span> }</h2>
               @for (r of c.reviews; track r.bookingId) {
                 <div class="rv">
-                  <div class="row between wrap"><span class="b13"><span class="stars" aria-label="{{ r.stars }} sur 5">{{ stars(r.stars) }}</span> <b>{{ r.author }}</b> · {{ r.formatTitle }}</span>
+                  <div class="row between wrap"><span class="b13"><span class="stars" aria-label="{{ r.stars }} sur 5">{{ stars(r.stars) }}</span>&ngsp;<b>{{ r.author }}</b> · {{ r.formatTitle }}</span>
                     <span class="c11 c-sec">{{ day(r.createdAt) }}</span></div>
                   @if (r.text) { <p class="b13">{{ r.text }}</p> }
-                  @if (r.reply) { <p class="b12 c-sec" style="padding-left: 12px; border-left: 3px solid #a9cdb7"><b>Réponse du coach :</b> {{ r.reply }}</p> }
+                  @if (r.reply) { <p class="b12 c-sec" style="padding-left: 12px; border-left: 3px solid #a9cdb7"><b>Réponse du coach :</b> {{ r.reply }}</p> }
                 </div>
               } @empty {
                 <p class="b13 c-sec">Pas encore d’avis. Les avis viennent des clients, après une séance terminée.</p>
@@ -73,9 +81,19 @@ import { SlotPicker } from './slot-picker';
             </section>
           </div>
           <aside class="sc">
+            @if (preview) {
+              <section class="card" aria-labelledby="h-book">
+                <h2 class="h16" id="h-book">Réserver</h2>
+                <p class="b13 c-sec">Ici, le candidat choisit une séance et un créneau libre, puis paie.</p>
+                <a class="btn btn-secondary btn-sm" style="align-self: flex-start" routerLink="/pro/agenda"><svg nrIcon="calendar"></svg>Voir mes créneaux</a>
+              </section>
+            } @else if (c.status !== 'approved') {
+              <section class="card"><p class="b13 c-sec">{{ firstName() }} ne prend pas de réservation pour le moment.</p>
+                <a class="btn btn-secondary btn-sm" style="align-self: flex-start" routerLink="/app/coachs">Voir les autres coachs</a></section>
+            } @else {
             <form class="card" aria-labelledby="h-book" (ngSubmit)="book()">
               <h2 class="h16" id="h-book">Réserver</h2>
-              <div class="pick" role="radiogroup" aria-label="Format">
+              <div class="pick" role="radiogroup" aria-label="Séance ou programme">
                 @for (f of activeFormats(); track f.id) {
                   <label class="pk" [class.on]="format()?.id === f.id">
                     <input type="radio" name="format" [checked]="format()?.id === f.id" (change)="pick(f)">
@@ -87,7 +105,7 @@ import { SlotPicker } from './slot-picker';
               @if (format()) {
                 <nr-slot-picker [coachId]="c.id" [formatId]="format()!.id" [reload]="reload()" [(slot)]="slot" />
               }
-              <label class="field"><span class="lbl">Pour quel entretien ?</span>
+              <label class="field"><span class="lbl">Pour quel entretien ?</span>
                 <span class="input"><input name="interview" maxlength="150" [(ngModel)]="interview" placeholder="Le poste, l’entreprise, la date"></span></label>
               <label class="field"><span class="lbl">Ce que vous voulez travailler</span>
                 <span class="input area"><textarea name="work" maxlength="440" style="min-height: 72px" [(ngModel)]="work" placeholder="Par exemple : la question sur le salaire."></textarea></span></label>
@@ -99,8 +117,9 @@ import { SlotPicker } from './slot-picker';
               @if (bookError()) { <p class="callout danger" role="alert">{{ bookError() }}</p> }
               <div class="tot"><span class="b13 c-sec">Total</span><b class="h18">{{ format() ? dt(format()!.priceMillimes) : '—' }}</b></div>
               <button class="btn btn-primary btn-lg" type="submit" [disabled]="busy() || !slot()">{{ busy() ? 'Réservation…' : 'Réserver et payer' }}</button>
-              <p class="c11 c-sec">{{ firstName() }} confirme sous 24 h, sinon vous êtes remboursé. Annulation gratuite jusqu’à 24 h avant.</p>
+              <p class="c11 c-sec">{{ firstName() }} confirme sous 24 h, sinon votre paiement est remboursé. Annulation gratuite jusqu’à 24 h avant.</p>
             </form>
+            }
           </aside>
         </div>
       }
@@ -110,7 +129,10 @@ import { SlotPicker } from './slot-picker';
 export class CoachProfilePage {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
-  private readonly id = inject(ActivatedRoute).snapshot.paramMap.get('id')!;
+  private readonly route = inject(ActivatedRoute).snapshot;
+  /** The coach's own page, seen as a candidate sees it: nothing to book, nobody to write to. */
+  protected readonly preview = !!this.route.data['preview'];
+  private readonly id = this.preview ? inject(Auth).user()!.id : this.route.paramMap.get('id')!;
 
   protected readonly coach = signal<CoachProfile | null>(null);
   protected readonly format = signal<FormatView | null>(null);

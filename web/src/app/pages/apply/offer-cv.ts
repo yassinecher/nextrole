@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { fmtDateTime } from '../../core/format';
+import { fmtDateTime, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { CvPreview } from '../career/cv-sheet';
 import { ApplicationBase } from './base';
@@ -36,12 +36,12 @@ import { Detail } from './model';
           <div class="flow row wrap" style="gap: 10px; align-items: center">
             <div class="fs me"><span class="k c11">Votre CV</span><b>Version {{ a.cvFromVersion }}</b><span class="s c11">{{ a.cvStale ? 'Une version plus récente existe' : 'La dernière' }}</span></div>
             <span class="fa b14">+</span>
-            <div class="fs"><span class="k c11">L’offre</span><b>{{ a.title }}</b><span class="s c11">{{ a.skills.length }} compétence(s) demandée(s)</span></div>
+            <div class="fs"><span class="k c11">L’offre</span><b>{{ a.title }}</b><span class="s c11">{{ plural(a.skills.length, 'compétence demandée', 'compétences demandées') }}</span></div>
             <span class="fa b14">=</span>
             <div class="fs"><span class="k c11">Ce CV</span><b>Une page · {{ a.cvLang === 'en' ? 'English' : 'Français' }}</b><span class="s c11">Fait le {{ fmtDateTime(a.cvMadeAt) }}</span></div>
           </div>
           @if (a.cvStale) {
-            <p class="callout warn" role="note"><svg nrIcon="info"></svg>Votre CV ou le texte de l’offre a changé depuis : refaites ce CV pour qu’il en tienne compte.</p>
+            <p class="callout warn" role="note"><svg nrIcon="info"></svg>Votre CV ou le texte de l’offre a changé depuis : refaites ce CV pour qu’il en tienne compte.</p>
           }
           <div class="cols" style="align-items: flex-start">
             <div class="mc pv" style="min-width: 0"><nr-cv-preview [tree]="a.cv" [lang]="a.cvLang ?? 'fr'" /></div>
@@ -53,7 +53,7 @@ import { Detail } from './model';
                   @for (c of p.changes; track $index) {
                     <div class="chg"><span class="n">{{ $index + 1 }}</span><div><b class="t13">{{ c.label }}</b><span class="c11 c-sec">{{ c.value }}</span></div></div>
                   } @empty {
-                    <p class="b13 c-sec">Votre CV convenait déjà : rien n’a été déplacé.</p>
+                    <p class="b13 c-sec">Votre CV convenait déjà : rien n’a été déplacé.</p>
                   }
                   @for (n of p.notes; track n) { <p class="c11 c-sec">{{ n }}</p> }
                 </section>
@@ -62,13 +62,13 @@ import { Detail } from './model';
                   <div class="req">
                     @for (s of p.skills; track s.name) {
                       <div class="rq" [class.no]="!s.ok"><svg [nrIcon]="s.ok ? 'check' : 'x'" class="ic-12"></svg>
-                        <span class="b13">{{ s.name }}</span>@if (!s.ok) { <span class="c11 c-sec"> · n’est pas sur votre CV : il n’a pas été ajouté.</span> }</div>
+                        <span class="b13">{{ s.name }}</span>@if (!s.ok) { <span class="c11 c-sec"> · n’est pas sur votre CV : il n’a pas été ajouté.</span> }</div>
                     }
                   </div>
                   @if (gapsBeyond(a).length) {
-                    <p class="c11"><b>Autres attentes de l’offre :</b> {{ gapsBeyond(a).join(' · ') }}</p>
+                    <p class="c11"><b>Autres attentes de l’offre :</b> {{ gapsBeyond(a).join(' · ') }}</p>
                   }
-                  <p class="c11 c-sec">N’ajoutez une compétence que si vous l’avez vraiment : dans <a routerLink="/app/profil/cv">Mon CV</a>, puis refaites ce CV. Sinon, préparez-vous à en parler en entretien.</p>
+                  <p class="c11 c-sec">N’ajoutez une compétence que si vous l’avez vraiment : dans <a routerLink="/app/profil/cv">Mon CV</a>, puis refaites ce CV. Sinon, préparez-vous à en parler en entretien.</p>
                 </section>
               </aside>
             }
@@ -83,6 +83,7 @@ import { Detail } from './model';
   `,
 })
 export class OfferCvPage extends ApplicationBase {
+  protected readonly plural = plural;
   protected readonly fmtDateTime = fmtDateTime;
 
   protected okCount(a: Detail): number {

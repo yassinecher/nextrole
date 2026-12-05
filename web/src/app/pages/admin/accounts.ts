@@ -23,7 +23,7 @@ const ROLE_LABEL: Record<Role, string> = { candidate: 'Candidat', coach: 'Coach'
     <main class="main">
       <div class="ph">
         <div class="hd"><h1 class="d28">Comptes</h1>
-          <p class="b13 c-sec">Changer le rôle ou le statut d’un compte le déconnecte : sa prochaine connexion prend les nouveaux droits.</p></div>
+          <p class="b13 c-sec">Changer le rôle ou le statut d’un compte le déconnecte : sa prochaine connexion prend les nouveaux droits.</p></div>
       </div>
 
       <form class="card" aria-label="Chercher un compte" (ngSubmit)="search()">
@@ -86,7 +86,7 @@ const ROLE_LABEL: Record<Role, string> = { candidate: 'Candidat', coach: 'Coach'
           } @else {
             <p class="b13 c-sec">Aucun compte ne correspond.</p>
           }
-          <p class="c11 c-sec">Désactiver un compte le déconnecte tout de suite ; une confirmation est demandée avant. Votre propre compte ne se modifie pas ici.</p>
+          <p class="c11 c-sec">Désactiver un compte le déconnecte tout de suite ; une confirmation est demandée avant. Votre propre compte ne se modifie pas ici.</p>
         }
       </section>
     </main>
@@ -99,7 +99,7 @@ const ROLE_LABEL: Record<Role, string> = { candidate: 'Candidat', coach: 'Coach'
             <span class="sel"><select name="role" [(ngModel)]="e.role">
               <option value="candidate">Candidat</option><option value="coach">Coach</option><option value="admin">Admin</option>
             </select><svg nrIcon="chevron-down"></svg></span>
-            <span class="hint">Un coach garde son espace candidat. Un admin voit tous les comptes et le journal.</span></label>
+            <span class="hint">Un coach a son propre espace. Un admin voit tous les comptes et le journal.</span></label>
           @if (formError()) { <p class="callout danger" role="alert">{{ formError() }}</p> }
           <div class="row" style="justify-content: flex-end">
             <button class="btn btn-ghost" type="button" (click)="editing.set(null)">Annuler</button>
@@ -190,7 +190,7 @@ export class AdminAccounts {
   protected disable(a: Account): void {
     this.ask.set({
       title: `Désactiver le compte de ${a.displayName} ?`,
-      text: 'Le compte est déconnecté tout de suite et ne peut plus se connecter. Ses données restent ; vous pourrez le réactiver.',
+      text: 'Le compte est déconnecté tout de suite et ne peut plus se connecter. Ses données restent ; vous pourrez le réactiver.',
       confirm: 'Désactiver', danger: true,
       run: async () => {
         this.replace(await this.api.patch<Account>(`/api/account/admin/users/${a.id}`, { status: 'disabled' }));

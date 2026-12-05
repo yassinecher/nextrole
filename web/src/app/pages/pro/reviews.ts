@@ -40,7 +40,7 @@ interface Reviews { rating: number | null; count: number; stars: number[]; forma
             @for (f of d.formats; track f.title) {
               <div class="crit"><span class="b12">{{ f.title }}</span><b class="b12">{{ rating(f.rating) }} · {{ f.count }}</b>
                 <span class="tr"><span [style.width.%]="f.rating * 20"></span></span></div>
-            } @empty { <span class="c11 c-sec">Les notes par format s’afficheront ici.</span> }
+            } @empty { <span class="c11 c-sec">Les notes par programme s’afficheront ici.</span> }
           </div>
         </section>
         <div class="cols">
@@ -49,14 +49,14 @@ interface Reviews { rating: number | null; count: number; stars: number[]; forma
               <h2 class="h16" id="h-list">Tous les avis</h2>
               @for (r of pageOf(d.items, pgReviews(), 20); track r.bookingId) {
                 <div class="rv">
-                  <div class="row between wrap"><span class="b13"><span class="stars" [attr.aria-label]="r.stars + ' sur 5'">{{ stars(r.stars) }}</span> <b>{{ r.author }}</b> · {{ r.formatTitle }}</span>
+                  <div class="row between wrap"><span class="b13"><span class="stars" [attr.aria-label]="r.stars + ' sur 5'">{{ stars(r.stars) }}</span>&ngsp;<b>{{ r.author }}</b> · {{ r.formatTitle }}</span>
                     <span class="row" style="gap: 6px">
                       @if (r.hidden) { <span class="badge bd-o">Masqué par l’équipe</span> }
                       @else if (r.flagged) { <span class="badge bd-w">Signalé · en vérification</span> }
                       <span class="c11 c-sec">{{ day(r.createdAt) }}</span></span></div>
                   @if (r.text) { <p class="b13">{{ r.text }}</p> }
                   @if (r.reply) {
-                    <p class="rep"><b>Votre réponse :</b> {{ r.reply }}</p>
+                    <p class="rep"><b>Votre réponse :</b> {{ r.reply }}</p>
                   } @else if (!r.hidden) {
                     @if (replying() === r.bookingId) {
                       <form class="col" style="gap: 8px" (ngSubmit)="reply(r)">
@@ -85,7 +85,7 @@ interface Reviews { rating: number | null; count: number; stars: number[]; forma
               <h2 class="h16" id="h-rules">Les règles des avis</h2>
               <span class="li"><svg nrIcon="check"></svg>Seul un client d’une séance terminée peut laisser un avis.</span>
               <span class="li"><svg nrIcon="check"></svg>Vous répondez une fois, publiquement.</span>
-              <span class="li"><svg nrIcon="check"></svg>Un avis injurieux, faux ou hors sujet : signalez-le, l’équipe le vérifie.</span>
+              <span class="li"><svg nrIcon="check"></svg>Un avis injurieux, faux ou hors sujet : signalez-le, l’équipe le vérifie.</span>
               <span class="li"><svg nrIcon="x"></svg>Un avis n’est jamais masqué parce qu’il est négatif.</span>
             </section>
           </aside>
@@ -139,7 +139,7 @@ export class ProReviewsPage {
 
   protected askFlag(r: ReviewItem): void {
     this.ask.set({
-      title: 'Signaler cet avis ?',
+      title: 'Signaler cet avis ?',
       text: 'L’équipe le relit. Il n’est masqué que s’il est injurieux, faux ou hors sujet.',
       confirm: 'Signaler',
       run: async () => {

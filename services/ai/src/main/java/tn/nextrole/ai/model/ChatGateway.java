@@ -9,6 +9,8 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -41,10 +43,11 @@ public class ChatGateway {
 
     /**
      * @param json   the answer must be JSON (an object or an array); it comes back parsed in {@code data}
+     * @param schema the JSON schema the answer must follow, or null
      * @param redact names to take out of the prompt, on top of e-mails, links and phone numbers
      */
     public record Request(String task, List<Message> messages, Integer maxTokens, Double temperature, boolean json,
-                          List<String> redact) {
+                          JsonNode schema, List<String> redact) {
     }
 
     public record Result(String text, JsonNode data, String provider, String model, long ms) {
@@ -88,8 +91,10 @@ public class ChatGateway {
         }
         List<Step> chain = rls.asSystem(() -> {
             if (userId != null) {
-                long today = jdbc.sql("select count(*) from ai.usage where user_id = ? and at >= date_trunc('day', now()) and model is not null")
-                        .param(userId).query(Long.class).single();
+                long today = jdbc.sql("""
+                                select count(*) from ai.usage
+                                where user_id = ? and at >= date_trunc('day', now()) and model is not null and task <> ?""")
+                        .params(userId, Tasks.LISTEN).query(Long.class).single();
                 if (today >= catalog.settings().dailyCallsPerUser()) {
                     throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "ai_quota",
                             "Vous avez beaucoup utilisé l’IA aujourd’hui. Réessayez demain.");
@@ -105,7 +110,7 @@ public class ChatGateway {
                 .map(m -> "system".equals(m.role()) ? m : new Message(m.role(), Scrubber.scrub(m.content(), request.redact())))
                 .toList();
         for (Step step : chain) {
-            Attempt attempt = callWithRetry(step, request, messages);
+            Attempt attempt = callWithRetry(step, request, messages, patience(request, step == chain.getLast()));
             BigDecimal cost = cost(step.model(), attempt);
             if (attempt.ok()) {
                 JsonNode data = null;
@@ -127,8 +132,8 @@ public class ChatGateway {
 
     /** One short call, for the admin's « Tester » button. Room for the models that think before they answer. */
     private Attempt probe(Catalog.Provider provider, Catalog.Model model) {
-        Request request = new Request("*", List.of(new Message("user", "Réponds seulement : OK")), 256, 0.0, false, List.of());
-        return call(new Step(model, provider), request, request.messages());
+        Request request = new Request("*", List.of(new Message("user", "Réponds seulement : OK")), 256, 0.0, false, null, List.of());
+        return call(new Step(model, provider), request, request.messages(), properties.callTimeout(), false);
     }
 
     public record Probe(boolean ok, String error, long ms) {
@@ -141,13 +146,11 @@ public class ChatGateway {
 
     private List<Step> chain(String task) {
         Map<String, List<UUID>> chains = catalog.chains();
-        List<UUID> ids = chains.getOrDefault(task, chains.getOrDefault(Tasks.DEFAULT, List.of()));
-        if (ids.isEmpty()) {
-            ids = chains.getOrDefault(Tasks.DEFAULT, List.of());
-        }
-        Map<UUID, Catalog.Provider> providers = new java.util.HashMap<>();
+        List<UUID> own = chains.getOrDefault(task, List.of());
+        List<UUID> ids = own.isEmpty() ? chains.getOrDefault(Tasks.DEFAULT, List.of()) : own;
+        Map<UUID, Catalog.Provider> providers = new HashMap<>();
         catalog.providers().forEach(p -> providers.put(p.id(), p));
-        Map<UUID, Catalog.Model> models = new java.util.HashMap<>();
+        Map<UUID, Catalog.Model> models = new HashMap<>();
         catalog.models().forEach(m -> models.put(m.id(), m));
         Catalog.Settings settings = catalog.settings();
         boolean overBudget = settings.monthlyBudgetUsd() != null && monthSpent().compareTo(settings.monthlyBudgetUsd()) >= 0;
@@ -163,7 +166,47 @@ public class ChatGateway {
                 steps.add(new Step(model, provider));
             }
         }
+        if (own.isEmpty() && Tasks.live(task) && steps.size() > 1) {
+            Map<String, Double> pace = pace();
+            steps.sort(Comparator.comparingDouble(s -> pace.getOrDefault(s.model().model(), Double.MAX_VALUE)));
+        }
         return steps;
+    }
+
+    /**
+     * Milliseconds per written token of each model over its last calls (a failed call counts as a very slow
+     * one). On 2026-12-03 the first model of the default chain took 26 s to write interview questions, the
+     * second one 3 s: the candidate waited for nothing.
+     */
+    private Map<String, Double> pace() {
+        Map<String, Double> pace = new HashMap<>();
+        jdbc.sql("""
+                        select model, percentile_cont(0.5) within group (
+                                   order by case when ok then ms::float8 / greatest(tokens_out, 50) else 1000 end) as pace
+                        from (select model, ok, ms, tokens_out from ai.usage
+                              where model is not null and at > now() - interval '30 days' order by at desc limit 1000) u
+                        group by model having count(*) >= 3""")
+                .query(rs -> {
+                    pace.put(rs.getString("model"), rs.getDouble("pace"));
+                });
+        return pace;
+    }
+
+    /** In front of somebody, a model much slower than its answer needs is stuck: the next one takes over. */
+    private Duration patience(Request request, boolean last) {
+        Duration full = properties.callTimeout();
+        if (Tasks.LISTEN.equals(request.task())) {
+            return Duration.ofSeconds(5);
+        }
+        if (last || !Tasks.live(request.task())) {
+            return full;
+        }
+        Duration enough = Duration.ofMillis(10_000 + 20L * maxTokens(request));
+        return enough.compareTo(full) < 0 ? enough : full;
+    }
+
+    private static int maxTokens(Request request) {
+        return request.maxTokens() == null ? 1200 : Math.min(request.maxTokens(), 6000);
     }
 
     public BigDecimal monthSpent() {
@@ -171,14 +214,17 @@ public class ChatGateway {
                 .query(BigDecimal.class).single();
     }
 
-    private Attempt callWithRetry(Step step, Request request, List<Message> messages) {
-        Attempt attempt = call(step, request, messages);
+    private Attempt callWithRetry(Step step, Request request, List<Message> messages, Duration timeout) {
+        Attempt attempt = call(step, request, messages, timeout, request.json());
+        if (request.json() && Integer.valueOf(400).equals(attempt.status())) {
+            attempt = call(step, request, messages, timeout, false); // a model without the JSON mode, or without schemas
+        }
         Integer status = attempt.status();
         boolean retry = !attempt.ok() && ("network".equals(attempt.error())
                 || (status != null && (status == 429 || status >= 500)));
         if (retry) {
             sleep(status != null && status == 429 ? 1500 : 500);
-            attempt = call(step, request, messages);
+            attempt = call(step, request, messages, timeout, request.json());
         }
         if (attempt.status() != null && (attempt.status() == 404 || attempt.status() == 410)) {
             retired.put(step.model().id(), System.currentTimeMillis() + RETIRE_MS);
@@ -186,7 +232,7 @@ public class ChatGateway {
         return attempt;
     }
 
-    private Attempt call(Step step, Request request, List<Message> messages) {
+    private Attempt call(Step step, Request request, List<Message> messages, Duration timeout, boolean jsonMode) {
         long started = System.currentTimeMillis();
         String key;
         try {
@@ -200,16 +246,27 @@ public class ChatGateway {
         for (Message m : messages) {
             list.addObject().put("role", m.role()).put("content", m.content());
         }
-        body.put("max_tokens", request.maxTokens() == null ? 1200 : Math.min(request.maxTokens(), 6000));
+        body.put("max_tokens", maxTokens(request));
         body.put("temperature", request.temperature() == null ? 0.3 : request.temperature());
         body.put("stream", false);
-        if (request.json() && step.provider().baseUrl().contains("nvidia.com")) {
-            // A JSON answer needs no « thinking » first: on the free NVIDIA models it takes 4 to 30 s
-            // instead of timing out on a CV import (measured 2026-11-25).
+        if (step.provider().baseUrl().contains("nvidia.com")) {
+            // No « thinking » first on the free NVIDIA models: JSON took 4 to 30 s instead of timing out
+            // (CV import), and a cover letter came back empty after 25 s of thinking (both seen 2026-11-25).
             body.putObject("chat_template_kwargs").put("enable_thinking", false);
         }
+        if (jsonMode) {
+            // Without it, one brace too many broke every Arabic feedback of the quick model (4 of 4, seen 2026-12-03).
+            ObjectNode format = body.putObject("response_format");
+            if (request.schema() == null) {
+                format.put("type", "json_object");
+            } else {
+                // Without it, the quick model ended 1 feedback in 5 before the corrected answers (seen 2026-12-04).
+                format.put("type", "json_schema").putObject("json_schema").put("name", "answer").put("strict", true)
+                        .set("schema", request.schema());
+            }
+        }
         HttpRequest call = HttpRequest.newBuilder(URI.create(step.provider().baseUrl() + "/chat/completions"))
-                .timeout(properties.callTimeout())
+                .timeout(timeout)
                 .header("Authorization", "Bearer " + key)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")

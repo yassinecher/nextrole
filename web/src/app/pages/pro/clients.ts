@@ -136,10 +136,10 @@ export class ProClientsPage {
                 @for (o of f.offers; track o.id) {
                   <details class="b13" style="border-top: 1px solid var(--border-subtle, #e2e8e3); padding-top: 10px">
                     <summary style="cursor: pointer"><b>{{ o.title }}</b>@if (o.company) { · {{ o.company }} }@if (o.city) { · {{ o.city }} }
-                      <span class="badge" style="margin-left: 6px">{{ o.stageLabel }}</span></summary>
+                      <span class="badge bd-n" style="margin-left: 6px">{{ o.stageLabel }}</span></summary>
                     <p class="c11 c-sec" style="margin: 8px 0 0">
                       @if (o.sentAt) { Envoyée le {{ day(o.sentAt) }}. }
-                      @if (o.nextAt) { {{ o.nextLabel }} : {{ dateTime(o.nextAt) }}. }
+                      @if (o.nextAt) { {{ o.nextLabel }} : {{ dateTime(o.nextAt) }}. }
                     </p>
                     @if (o.text) { <p class="b13" style="white-space: pre-line; margin: 8px 0 0">{{ o.text }}</p> }
                   </details>
@@ -190,7 +190,7 @@ export class ProClientsPage {
                   <svg nrIcon="book" class="ic-14 c-sec"></svg>
                   <span class="col" style="gap: 0"><b class="t13">{{ e.title }}</b><span class="c11 c-sec">@if (e.dueOn) { À faire avant le {{ day(e.dueOn) }} } @else { Sans date }</span></span>
                   <span class="badge" [class]="exerciseStatus[e.status].badge">{{ exerciseStatus[e.status].label }}</span></a>
-              } @empty { <p class="b13 c-sec">Pas encore d’exercice. Préparez-en un avec l’IA : « Demander un entraînement ».</p> }
+              } @empty { <p class="b13 c-sec">Pas encore d’exercice. Préparez-en un avec l’IA : « Demander un entraînement ».</p> }
             </section>
           </div>
           <aside class="sc">

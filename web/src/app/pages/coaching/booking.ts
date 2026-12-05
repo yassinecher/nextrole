@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { afterCoupon, Coupon, CouponField } from '../candidate/coupon';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Api, ApiError, messageOf } from '../../core/api';
 import { fmtDateTime, fmtDt, fmtLong, fmtMinutes, fmtTime, stars } from '../../core/format';
@@ -12,7 +13,7 @@ import { SlotPicker } from './slot-picker';
 /** A booking seen by the candidate: pay, the visio link, the report, the review, cancel, the next session. */
 @Component({
   selector: 'nr-booking',
-  imports: [FormsModule, RouterLink, Icon, Confirm, SlotPicker],
+  imports: [FormsModule, RouterLink, Icon, Confirm, SlotPicker, CouponField],
   styles: `
     .rate{display:flex;gap:4px}
     .rate button{border:0;background:none;font-size:26px;line-height:30px;color:var(--border-strong);cursor:pointer;padding:0 2px}
@@ -43,14 +44,16 @@ import { SlotPicker } from './slot-picker';
               @case ('awaiting_payment') {
                 <section class="card" aria-label="Paiement">
                   <h2 class="h16">Payez pour garder ce créneau</h2>
-                  <p class="b13 c-sec">Le créneau vous est gardé 30 minutes. Paiement par carte, sur la page sécurisée de Konnect (mode démo : aucun vrai paiement).</p>
+                  <p class="b13 c-sec">Le créneau vous est gardé 30 minutes. Paiement par carte, sur la page sécurisée de Konnect (mode démo : aucun vrai paiement).</p>
                   @if (payError()) { <p class="callout danger" role="alert">{{ payError() }}</p> }
-                  <div class="row between wrap"><b class="h18">{{ dt(b.priceMillimes) }}</b>
-                    <button class="btn btn-primary btn-lg" type="button" [disabled]="paying()" (click)="pay(b)"><svg nrIcon="card"></svg>{{ paying() ? 'Ouverture du paiement…' : 'Payer ' + dt(b.priceMillimes) }}</button></div>
+                  <nr-coupon [(applied)]="coupon" />
+                  @let toPay = afterCoupon(b.priceMillimes, coupon());
+                  <div class="row between wrap"><b class="h18">@if (coupon()) { <s class="t14 c-sec">{{ dt(b.priceMillimes) }}</s> }{{ dt(toPay) }}</b>
+                    <button class="btn btn-primary btn-lg" type="button" [disabled]="paying()" (click)="pay(b)"><svg nrIcon="card"></svg>{{ paying() ? (toPay === 0 ? 'Validation…' : 'Ouverture du paiement…') : (toPay === 0 ? 'Valider sans payer' : 'Payer ' + dt(toPay)) }}</button></div>
                 </section>
               }
               @case ('requested') {
-                <div class="callout warn"><svg nrIcon="clock"></svg><span>{{ first(b.coachName) }} confirme avant le {{ dateTime(b.confirmBefore) }}. Sinon, la réservation est annulée et vous êtes remboursé.</span></div>
+                <div class="callout warn"><svg nrIcon="clock"></svg><span>{{ first(b.coachName) }} confirme avant le {{ dateTime(b.confirmBefore) }}. Sinon, la réservation est annulée et votre paiement est remboursé.</span></div>
               }
               @case ('confirmed') {
                 <section class="card" aria-label="La visio">
@@ -105,12 +108,12 @@ import { SlotPicker } from './slot-picker';
                 <button class="btn btn-primary" type="submit" [disabled]="!rating || busy()">Publier mon avis</button>
               </form>
             } @else if (b.reviewStars) {
-              <div class="callout"><svg nrIcon="star"></svg><span>Votre avis : <span style="color: #d99a1e">{{ stars(b.reviewStars) }}</span>. Merci.</span></div>
+              <div class="callout"><svg nrIcon="star"></svg><span>Votre avis : <span style="color: #d99a1e">{{ stars(b.reviewStars) }}</span>. Merci.</span></div>
             }
             @if (b.canBookNext && b.formatId) {
               <section class="card" aria-labelledby="h-next">
                 <h2 class="h16" id="h-next">Réserver la séance suivante</h2>
-                <p class="b13 c-sec">Elle est comprise dans le programme : rien à payer.</p>
+                <p class="b13 c-sec">Elle est comprise dans le programme : rien à payer.</p>
                 <nr-slot-picker [coachId]="b.coachId" [formatId]="b.formatId" [reload]="reload()" [(slot)]="nextSlot" />
                 @if (nextError()) { <p class="callout danger" role="alert">{{ nextError() }}</p> }
                 <button class="btn btn-primary" type="button" [disabled]="!nextSlot() || busy()" (click)="bookNext(b)">Réserver ce créneau</button>
@@ -129,7 +132,7 @@ import { SlotPicker } from './slot-picker';
               @if (b.canCancel) {
                 <hr class="divider">
                 <button class="btn btn-ghost btn-sm" type="button" style="align-self: flex-start" (click)="askCancel(b)">Annuler la réservation</button>
-                <p class="c11 c-sec">Annulation gratuite jusqu’à 24 h avant. Vous êtes remboursé.</p>
+                <p class="c11 c-sec">Annulation gratuite jusqu’à 24 h avant. Vous êtes remboursé.</p>
               }
             </section>
           </aside>
@@ -150,6 +153,8 @@ export class BookingPage {
   protected readonly reviewError = signal('');
   protected readonly nextError = signal('');
   protected readonly paying = signal(false);
+  protected readonly coupon = signal<Coupon | null>(null);
+  protected readonly afterCoupon = afterCoupon;
   protected readonly busy = signal(false);
   protected readonly nextSlot = signal<string | null>(null);
   protected readonly reload = signal(0);
@@ -189,7 +194,7 @@ export class BookingPage {
     this.paying.set(true);
     this.payError.set('');
     try {
-      const order = await this.api.post<{ payUrl: string }>('/api/account/payments', { kind: 'coach_session', bookingId: b.id });
+      const order = await this.api.post<{ payUrl: string }>('/api/account/payments', { kind: 'coach_session', bookingId: b.id, coupon: this.coupon()?.code ?? null });
       window.location.assign(order.payUrl);
     } catch (e) {
       this.payError.set(messageOf(e));
@@ -230,8 +235,8 @@ export class BookingPage {
 
   protected askCancel(b: Booking): void {
     this.ask.set({
-      title: 'Annuler la réservation ?',
-      text: b.paidAt ? 'Le créneau est libéré et vous êtes remboursé.' : 'Le créneau est libéré.',
+      title: 'Annuler la réservation ?',
+      text: b.paidAt ? 'Le créneau est libéré et votre paiement est remboursé.' : 'Le créneau est libéré.',
       confirm: 'Annuler la réservation',
       danger: true,
       run: async () => {

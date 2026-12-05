@@ -9,8 +9,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The figures of a spoken answer (S03, S15, S36): length, words per minute, filler words, long
- * silences, and in video the light. They count words and silences only: never emotions, the voice
- * or the face. They come from the transcription; only known fields within bounds are kept.
+ * silences, in a call the time of the AI, and in video the light. They count words, seconds and silences
+ * only: never emotions, the voice or the face. Only known fields within bounds are kept.
  */
 final class Spoken {
 
@@ -22,11 +22,13 @@ final class Spoken {
             return null;
         }
         ObjectNode out = json.createObjectNode();
-        number(in, out, "seconds", 0, 600);
-        number(in, out, "speechSeconds", 0, 600);
+        number(in, out, "seconds", 0, 1800);
+        number(in, out, "speechSeconds", 0, 1800);
         number(in, out, "wpm", 0, 400);
         number(in, out, "pauses", 0, 200);
         number(in, out, "longestPause", 0, 600);
+        number(in, out, "aiSeconds", 0, 600);
+        number(in, out, "aiDelay", 0, 120);
         if (in.path("fillers").isObject()) {
             ObjectNode fillers = out.putObject("fillers");
             int n = 0;
@@ -51,6 +53,10 @@ final class Spoken {
         int fillers = 0;
         int pauses = 0;
         int spoken = 0;
+        double talk = 0;
+        double aiTalk = 0;
+        double delay = 0;
+        int delays = 0;
         Map<String, Integer> words = new TreeMap<>();
         for (JsonNode m : metrics) {
             if (m == null) {
@@ -62,6 +68,12 @@ final class Spoken {
                 wpmCount++;
             }
             pauses += m.path("pauses").asInt();
+            talk += m.path("seconds").asDouble();
+            aiTalk += m.path("aiSeconds").asDouble();
+            if (m.path("aiDelay").asDouble() > 0) {
+                delay += m.path("aiDelay").asDouble();
+                delays++;
+            }
             for (Map.Entry<String, JsonNode> e : m.path("fillers").properties()) {
                 fillers += e.getValue().asInt();
                 words.merge(e.getKey(), e.getValue().asInt(), Integer::sum);
@@ -77,6 +89,13 @@ final class Spoken {
         }
         out.put("fillers", fillers);
         out.put("pauses", pauses);
+        out.put("seconds", Math.round(talk));
+        if (aiTalk > 0) {
+            out.put("aiSeconds", Math.round(aiTalk));
+        }
+        if (delays > 0) {
+            out.put("aiDelay", Math.round(delay / delays * 10) / 10.0);
+        }
         ObjectNode top = out.putObject("fillerWords");
         words.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(5)
                 .forEach(e -> top.put(e.getKey(), e.getValue()));

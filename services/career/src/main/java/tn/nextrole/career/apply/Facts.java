@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -56,11 +57,26 @@ public final class Facts {
 
     /** True when {@code term} appears in {@code text} as a whole word (« Java » is not in « JavaScript »). */
     public static boolean has(String text, String term) {
-        String t = norm(term);
-        if (t.isEmpty()) {
+        return hasNorm(norm(text), norm(term));
+    }
+
+    /** The word patterns, by normalized term; cleared when it grows too big (each user adds their own skills). */
+    private static final Map<String, Pattern> WORD = new ConcurrentHashMap<>();
+
+    /**
+     * {@link #has} on texts already normalized. The offers page ranks every offer against the whole
+     * vocabulary: a plain {@code contains} first skips most terms, and no text is normalized twice
+     * (9 s per page on staging, 2026-11-25).
+     */
+    private static boolean hasNorm(String n, String t) {
+        if (t.isEmpty() || !n.contains(t)) {
             return false;
         }
-        return Pattern.compile("(?<![\\p{L}\\p{N}+#.])" + Pattern.quote(t) + "(?![\\p{L}\\p{N}+#])").matcher(norm(text)).find();
+        if (WORD.size() > 5000) {
+            WORD.clear();
+        }
+        return WORD.computeIfAbsent(t, x -> Pattern.compile("(?<![\\p{L}\\p{N}+#.])" + Pattern.quote(x) + "(?![\\p{L}\\p{N}+#])"))
+                .matcher(n).find();
     }
 
     /** The vocabulary plus the candidate's own skills, the longest first so that « Spring Boot » wins over « Spring ». */
@@ -85,7 +101,8 @@ public final class Facts {
         List<String> found = new ArrayList<>();
         String n = norm(text == null ? "" : LINK.matcher(EMAIL.matcher(text).replaceAll(" ")).replaceAll(" "));
         for (String term : vocabulary) {
-            if (has(n, term) && found.stream().noneMatch(f -> has(f, term))) {
+            String t = norm(term);
+            if (hasNorm(n, t) && found.stream().noneMatch(f -> hasNorm(norm(f), t))) {
                 found.add(term);
             }
         }
@@ -106,8 +123,71 @@ public final class Facts {
         List<String> asked = termsIn(offerTitle + "\n" + offerText, vocabulary);
         List<String> matched = new ArrayList<>();
         List<String> missing = new ArrayList<>();
+        String candidate = norm(candidateText);
         for (String term : asked) {
-            (has(candidateText, term) ? matched : missing).add(term);
+            (hasNorm(candidate, norm(term)) ? matched : missing).add(term);
+        }
+        double share = asked.isEmpty() ? 0.4 : (double) matched.size() / asked.size();
+        double title = titleCloseness(offerTitle, targets);
+        int score = (int) Math.round(Math.min(1.0, share * 0.8 + title * 0.2) * 100);
+        return new Match(score, matched, missing);
+    }
+
+    /**
+     * An offer read once for every candidate (the deep search keeps these in memory): its text as
+     * {@link #termsIn} reads it, and the normalized terms of the fixed vocabulary it names.
+     */
+    public record Offer(String text, Set<String> named) {
+    }
+
+    private static final Set<String> VOCABULARY_NORMS = VOCABULARY.stream().map(Facts::norm)
+            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+
+    public static Offer offer(String offerTitle, String offerText) {
+        String text = offerTitle + "\n" + offerText;
+        String n = norm(LINK.matcher(EMAIL.matcher(text).replaceAll(" ")).replaceAll(" "));
+        Set<String> named = new java.util.HashSet<>();
+        for (String t : VOCABULARY_NORMS) {
+            if (hasNorm(n, t)) {
+                named.add(t);
+            }
+        }
+        return new Offer(n, named);
+    }
+
+    /** A candidate's vocabulary ({@link #vocabulary}) with each term normalized once, for many offers. */
+    public record Terms(List<String> terms, List<String> norms, boolean[] fixed) {
+    }
+
+    public static Terms terms(List<String> vocabulary) {
+        List<String> norms = vocabulary.stream().map(Facts::norm).toList();
+        boolean[] fixed = new boolean[norms.size()];
+        for (int i = 0; i < fixed.length; i++) {
+            fixed[i] = VOCABULARY_NORMS.contains(norms.get(i));
+        }
+        return new Terms(vocabulary, norms, fixed);
+    }
+
+    /**
+     * The same as {@link #match(String, String, String, List, List)}, from an offer read once, the
+     * candidate's text already normalized ({@link #norm}) and their terms ({@link #terms}): only the
+     * candidate's own words are looked for in the offer's text.
+     */
+    public static Match match(Offer offer, String offerTitle, String normalizedCandidate, List<String> targets, Terms terms) {
+        List<String> asked = new ArrayList<>();
+        List<String> askedNorms = new ArrayList<>();
+        for (int i = 0; i < terms.terms().size(); i++) {
+            String t = terms.norms().get(i);
+            boolean named = terms.fixed()[i] ? offer.named().contains(t) : hasNorm(offer.text(), t);
+            if (named && askedNorms.stream().noneMatch(f -> hasNorm(f, t))) {
+                asked.add(terms.terms().get(i));
+                askedNorms.add(t);
+            }
+        }
+        List<String> matched = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+        for (int i = 0; i < asked.size(); i++) {
+            (hasNorm(normalizedCandidate, askedNorms.get(i)) ? matched : missing).add(asked.get(i));
         }
         double share = asked.isEmpty() ? 0.4 : (double) matched.size() / asked.size();
         double title = titleCloseness(offerTitle, targets);

@@ -17,7 +17,7 @@ import tools.jackson.databind.node.ObjectNode;
  * rewords what the CV says; its plan is checked here, and what it adds is refused. Without the AI,
  * simple rules order the CV by the skills the offer asks for.
  */
-final class OfferCv {
+public final class OfferCv {
 
     static final String SYSTEM = """
             You tailor a candidate's CV to one job offer. You only choose, order and rephrase what the CV already says:
@@ -27,17 +27,17 @@ final class OfferCv {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    record Offer(String title, String company, String city, String text) {
+    public record Offer(String title, String company, String city, String text) {
     }
 
-    record Plan(String by, String lang, ObjectNode tree, ObjectNode view) {
+    public record Plan(String by, String lang, ObjectNode tree, ObjectNode view) {
     }
 
     private OfferCv() {
     }
 
     /** The CV in {@code lang} for the prompt: no name, no contact, no links. */
-    static String forPrompt(JsonNode tree, String lang) {
+    public static String forPrompt(JsonNode tree, String lang) {
         ObjectNode o = JSON.createObjectNode();
         o.put("title", CvTree.pick(tree.path("header").get("title"), lang));
         o.put("summary", CvTree.pick(tree.get("summary"), lang));
@@ -77,10 +77,15 @@ final class OfferCv {
         return JSON.writeValueAsString(o);
     }
 
-    static String user(JsonNode tree, String lang, Offer offer) {
+    /**
+     * @param goals what the candidate looks for, from the shared candidate context (the CV below is
+     *              the data the AI reorders, with its ids)
+     */
+    static String user(JsonNode tree, String lang, Offer offer, String goals) {
         String language = "en".equals(lang) ? "English" : "French";
         int maxSummary = Math.max(250, (int) Math.round(CvTree.pick(tree.get("summary"), lang).length() * 1.1));
-        return "CV (" + language + "; ids are stable keys)\n" + forPrompt(tree, lang) + "\n\nJOB\nTitle: " + offer.title()
+        return (goals == null || goals.isBlank() ? "" : goals + "\n\n")
+                + "CV (" + language + "; ids are stable keys)\n" + forPrompt(tree, lang) + "\n\nJOB\nTitle: " + offer.title()
                 + "\nCompany: " + (offer.company().isBlank() ? "not given" : offer.company())
                 + (offer.city().isBlank() ? "" : "\nLocation: " + offer.city())
                 + "\nDescription:\n" + cut(offer.text(), 4000) + "\n\nReturn this JSON:\n"
@@ -97,7 +102,7 @@ final class OfferCv {
     }
 
     /** Every word of the CV, in both languages: what the AI may repeat. */
-    static String allText(JsonNode tree) {
+    public static String allText(JsonNode tree) {
         StringBuilder b = new StringBuilder();
         collect(tree.path("header").get("title"), b);
         collect(tree.get("summary"), b);
@@ -133,7 +138,7 @@ final class OfferCv {
      * Applies the AI's plan ({@code ai} may be null: the rules then) to a copy of the CV. The result
      * prints on one page in {@code lang}; {@code view} says what changed and what the offer asks for.
      */
-    static Plan build(JsonNode cv, String lang, Offer offer, List<String> skillsAsked, JsonNode ai, List<String> vocabulary) {
+    public static Plan build(JsonNode cv, String lang, Offer offer, List<String> skillsAsked, JsonNode ai, List<String> vocabulary) {
         ObjectNode tree = (ObjectNode) cv.deepCopy();
         String source = allText(cv);
         List<String> notes = new ArrayList<>();
@@ -374,7 +379,7 @@ final class OfferCv {
         return (int) asked.stream().filter(t -> Facts.has(text, t)).count();
     }
 
-    static String itemName(JsonNode item, String lang) {
+    public static String itemName(JsonNode item, String lang) {
         for (String f : List.of("name", "title", "degree", "label", "text")) {
             String v = CvTree.pick(item.get(f), lang);
             if (!v.isBlank()) {
@@ -401,7 +406,7 @@ final class OfferCv {
         return value.replaceAll("\\s*—\\s*", ", ").replaceAll("\\s+", " ").trim();
     }
 
-    static String cut(String value, int max) {
+    public static String cut(String value, int max) {
         return value == null ? "" : value.length() <= max ? value : value.substring(0, max);
     }
 }

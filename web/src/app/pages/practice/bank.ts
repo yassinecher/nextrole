@@ -76,7 +76,7 @@ interface Row { key: string; id: string; mine: boolean; kind: Kind; text: string
             </table>
                 <nr-pager [total]="visible().length" [size]="20" [(page)]="pgBank" label="Pages des questions" />
           </div>
-          <p class="c11 c-sec">« À refaire » : un avis moyen sous 3 sur 5. Une séance reprend au plus 12 questions.</p>
+          <p class="c11 c-sec">« À refaire » : un avis moyen sous 3 sur 5. Une séance reprend au plus 12 questions.</p>
         }
       </section>
     </main>
@@ -220,7 +220,7 @@ export class PracticeBank {
 
   protected remove(r: Row): void {
     this.ask.set({
-      title: 'Supprimer cette question ?', text: r.text, confirm: 'Supprimer', danger: true,
+      title: 'Supprimer cette question ?', text: r.text, confirm: 'Supprimer', danger: true,
       run: async () => {
         await this.api.delete(`/api/coach/practice/bank/${r.id}`);
         const next = new Set(this.picked());

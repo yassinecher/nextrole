@@ -4,3 +4,5 @@
 .ck .b{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;flex:none;border:1.5px solid rgba(255,255,255,.4);color:#173a2c}
 .ck .b.on{background:#d7f968;border-color:#d7f968}
 .why{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:start}
+.chip.ctr{background:var(--bg-muted,#eef0f3);color:var(--text-primary);font-weight:600;padding:3px 8px}
+.chip.ctr.none{font-weight:500;color:var(--text-secondary)}

@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import tn.nextrole.career.clients.AccountClient;
 import tn.nextrole.career.clients.AiClient;
+import tn.nextrole.career.context.CandidateContext;
 import tn.nextrole.career.interview.InterviewRepository.InterviewRow;
 import tn.nextrole.career.interview.InterviewRepository.TurnRow;
 import tn.nextrole.career.profile.ProfileDoc;
@@ -26,7 +27,9 @@ import tools.jackson.databind.node.ObjectNode;
  * The onboarding interview (S23, S24). One question at a time; after each answer the AI proposes
  * what to add to the profile and, when something important is missing, one follow-up. Nothing goes
  * into the profile before the candidate accepts it. The AI call runs outside any transaction, and
- * when the AI does not answer the answer is kept and the interview goes on to the next theme.
+ * when the AI does not answer the answer is kept and the interview goes on to the next theme. A theme
+ * the profile or the CV already answers is not asked ({@link Themes#known}), and the AI reads the
+ * shared {@link CandidateContext}, so it does not ask again for what is known.
  */
 @Service
 class InterviewService {
@@ -65,15 +68,17 @@ class InterviewService {
     private final AccountClient account;
     private final TransactionTemplate tx;
     private final RateLimiter limits;
+    private final CandidateContext context;
 
     InterviewService(InterviewRepository repo, ProfileService profiles, AiClient ai, AccountClient account,
-                     TransactionTemplate tx, RateLimiter limits) {
+                     TransactionTemplate tx, RateLimiter limits, CandidateContext context) {
         this.repo = repo;
         this.profiles = profiles;
         this.ai = ai;
         this.account = account;
         this.tx = tx;
         this.limits = limits;
+        this.context = context;
     }
 
     InterviewView current(UUID userId) {
@@ -88,10 +93,15 @@ class InterviewService {
             return view(active.get(), null);
         }
         String lang = "en".equals(language) || "ar".equals(language) ? language : "fr";
+        CandidateContext.Known known = context.known(userId);
+        int first = Themes.next(-1, known);
         try {
             tx.executeWithoutResult(s -> {
                 UUID id = repo.create(userId, lang);
-                repo.addTurn(id, userId, 1, 0, Themes.ALL.getFirst().question(lang));
+                // Nothing to ask when the profile and the CV already answer every theme: the interview is complete
+                if (first >= 0) {
+                    repo.addTurn(id, userId, 1, first, Themes.firstQuestion(first, known, lang));
+                }
             });
         } catch (DuplicateKeyException e) {
             log.debug("Interview started twice at once");
@@ -212,7 +222,8 @@ class InterviewService {
         try {
             AiClient.Result result = ai.chat("onboarding.interview", List.of(
                             new AiClient.Message("system", Themes.system(language)),
-                            new AiClient.Message("user", Themes.user(theme, ProfileDoc.forAi(profiles.doc(userId)), exchange, followUpsLeft))),
+                            new AiClient.Message("user", Themes.user(theme,
+                                    context.of(userId, "fr").text(CandidateContext.PROFILE), exchange, followUpsLeft))),
                     900, 0.3, true, account.nameParts(userId));
             JsonNode data = result.data();
             if (data == null || !data.isObject()) {
@@ -235,13 +246,19 @@ class InterviewService {
         return q.length() < 5 || q.length() > 300 ? null : q;
     }
 
-    /** The follow-up in the same theme, else the first question of the next theme, else nothing: the end. */
+    /**
+     * The follow-up in the same theme, else the first question of the next theme the profile and the
+     * CV do not answer yet, else nothing: the end.
+     */
     private void addNext(InterviewRow interview, UUID userId, TurnRow last, String followUp) {
         if (followUp != null) {
             repo.addTurn(interview.id(), userId, last.n() + 1, last.theme(), followUp);
-        } else if (last.theme() < Themes.LAST) {
-            repo.addTurn(interview.id(), userId, last.n() + 1, last.theme() + 1,
-                    Themes.ALL.get(last.theme() + 1).question(interview.language()));
+            return;
+        }
+        CandidateContext.Known known = context.known(userId);
+        int next = Themes.next(last.theme(), known);
+        if (next >= 0) {
+            repo.addTurn(interview.id(), userId, last.n() + 1, next, Themes.firstQuestion(next, known, interview.language()));
         } else {
             repo.touch(interview.id());
         }
@@ -269,10 +286,11 @@ class InterviewService {
 
     private InterviewView view(InterviewRow row, String aiError) {
         List<TurnRow> turns = repo.turns(row.id());
+        CandidateContext.Known known = context.known(row.userId());
         if ("active".equals(row.status()) && !turns.isEmpty()) {
             TurnRow last = turns.getLast();
             OffsetDateTime closedAt = last.answeredAt() != null ? last.answeredAt() : last.createdAt();
-            if (!last.open() && last.theme() < Themes.LAST && closedAt.isBefore(OffsetDateTime.now().minus(STUCK))) {
+            if (!last.open() && Themes.next(last.theme(), known) >= 0 && closedAt.isBefore(OffsetDateTime.now().minus(STUCK))) {
                 try {
                     addNext(row, row.userId(), last, null);
                 } catch (DuplicateKeyException e) {
@@ -290,7 +308,7 @@ class InterviewService {
             if (current != null && last.theme() == theme.n()) {
                 state = "current";
             } else if (of.isEmpty()) {
-                state = "todo";
+                state = Themes.known(theme.n(), known) ? "known" : "todo";
             } else if (of.stream().allMatch(TurnRow::skipped)) {
                 state = "skipped";
             } else {
@@ -298,7 +316,7 @@ class InterviewService {
             }
             themes.add(new ThemeView(theme.n(), theme.label(), state));
         }
-        boolean complete = last != null && !last.open() && last.theme() == Themes.LAST;
+        boolean complete = (last == null || !last.open()) && Themes.next(last == null ? -1 : last.theme(), known) < 0;
         int pending = (int) turns.stream().filter(t -> "pending".equals(t.proposalStatus())).count();
         return new InterviewView(row.id(), row.language(), row.status(), row.createdAt(), row.finishedAt(), themes,
                 turns.stream().map(TurnView::of).toList(), current, complete, pending, aiError);

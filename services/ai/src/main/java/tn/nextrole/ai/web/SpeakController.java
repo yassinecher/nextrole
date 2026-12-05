@@ -41,6 +41,10 @@ class SpeakController {
     private static final Logger log = LoggerFactory.getLogger(SpeakController.class);
     private static final int MAX_CHARS = 600;
     private static final int CACHE = 300;
+    /** 20 % slower than the default: the default voices read questions too fast (user, 2026-11-25). */
+    static final String RATE = "-20%";
+    /** Azure puts a second of silence around each sentence: a call with it feels slow (measured 2026-12-05). */
+    private static final String SILENCE = "<mstts:silence type='Leading-exact' value='50ms'/><mstts:silence type='Tailing-exact' value='300ms'/>";
     static final Map<String, String> VOICES = Map.of(
             "fr", "fr-FR-DeniseNeural",
             "en", "en-US-JennyNeural",
@@ -98,8 +102,9 @@ class SpeakController {
     }
 
     private byte[] synthesize(String lang, String text) {
-        String ssml = "<speak version='1.0' xml:lang='" + TAGS.get(lang) + "'><voice xml:lang='" + TAGS.get(lang) + "' name='"
-                + VOICES.get(lang) + "'>" + escape(text) + "</voice></speak>";
+        String ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xmlns:mstts='http://www.w3.org/2001/mstts' xml:lang='"
+                + TAGS.get(lang) + "'><voice xml:lang='" + TAGS.get(lang) + "' name='" + VOICES.get(lang) + "'>" + SILENCE
+                + "<prosody rate='" + RATE + "'>" + escape(text) + "</prosody></voice></speak>";
         try {
             byte[] audio = http.post().uri("/cognitiveservices/v1")
                     .header("Ocp-Apim-Subscription-Key", azure.key())

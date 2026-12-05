@@ -51,10 +51,16 @@ public class ProfileRepository {
 
     /** Every row of the candidate in career (account.user_deleted). */
     public void deleteEverythingOf(UUID userId) {
+        jdbc.sql("delete from career.job_fits where user_id = ?").param(userId).update();
+        jdbc.sql("delete from career.growth_items where user_id = ?").param(userId).update();
+        jdbc.sql("delete from career.growth_plans where user_id = ?").param(userId).update();
+        jdbc.sql("delete from career.github_repos where user_id = ?").param(userId).update();
         jdbc.sql("delete from career.applications where user_id = ?").param(userId).update();
         jdbc.sql("delete from career.interviews where user_id = ?").param(userId).update();
+        jdbc.sql("delete from career.cv_target_questions where user_id = ?").param(userId).update();
         jdbc.sql("delete from career.cv_versions where user_id = ?").param(userId).update();
         jdbc.sql("delete from career.cvs where user_id = ?").param(userId).update();
+        jdbc.sql("delete from career.photos where user_id = ?").param(userId).update();
         jdbc.sql("delete from career.profiles where user_id = ?").param(userId).update();
     }
 }

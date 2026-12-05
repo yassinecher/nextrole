@@ -14,3 +14,7 @@
 .mini span{display:block;height:100%;background:#2f7053}
 .ai3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .ai3>div{border-radius:10px;background:#f3f5f3;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+
+@media (max-width:600px){.ai3{grid-template-columns:minmax(0,1fr)}}
+/* The card adds its own gap between two rows: without this, there is twice as much space under a row as above it. */
+.td2+.td2,.ag+.ag,.tr2+.tr2{margin-top:-12px}

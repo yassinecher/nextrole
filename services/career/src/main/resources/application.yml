@@ -77,6 +77,18 @@ career:
     max-age-days: ${CAREER_SEARCH_MAX_AGE_DAYS:30}
     # With no open offer at all, a run starts by itself (checked every hour, at most every 6 hours).
     auto-when-empty: ${CAREER_SEARCH_AUTO_WHEN_EMPTY:true}
+    # Offers older than this are read again at their source (one page each, within the page budget) to drop the closed ones.
+    check-after-days: ${CAREER_SEARCH_CHECK_AFTER_DAYS:7}
+  # LinkedIn and Indeed through Apify (paid per result): off without a token, once a day at most,
+  # 60 + 30 offers a pass (about 1,80 $ + 2,70 $ a month at Apify's prices of 2026-11).
+  apify:
+    token: ${APIFY_TOKEN:}
+    every-hours: ${CAREER_APIFY_EVERY_HOURS:24}
+    linkedin-max: ${CAREER_APIFY_LINKEDIN_MAX:60}
+    indeed-max: ${CAREER_APIFY_INDEED_MAX:30}
+    # Indeed has no site for Tunisia: remote offers of Indeed France by default.
+    indeed-country: ${CAREER_APIFY_INDEED_COUNTRY:FR}
+    indeed-location: ${CAREER_APIFY_INDEED_LOCATION:Télétravail}
 
 logging:
   pattern:

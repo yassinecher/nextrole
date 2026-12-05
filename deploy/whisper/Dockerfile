@@ -1,5 +1,6 @@
 # Voice to text, a sidecar of the ai pod. The model is in the image: no download at run time.
-#   docker build -t nextrole.local/whisper:small-1 deploy/whisper
+# The code comes from the chart: Helm mounts it over /app/server.py, so a change needs no new image.
+#   docker build -t nextrole.local/whisper:small-3 -f deploy/whisper/Dockerfile deploy/helm/service/files/whisper
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1

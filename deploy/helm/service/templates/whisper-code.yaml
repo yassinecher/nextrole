@@ -1,0 +1,12 @@
+{{- if .Values.whisper.enabled }}
+# The code of the whisper sidecar: changed with a deploy of ai, without sending the 1.7 GB image again.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-whisper
+  labels:
+    {{- include "service.labels" . | nindent 4 }}
+data:
+  server.py: |-
+    {{- .Files.Get "files/whisper/server.py" | nindent 4 }}
+{{- end }}

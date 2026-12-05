@@ -1,0 +1,614 @@
+package tn.nextrole.career.growth;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.util.UriUtils;
+import tn.nextrole.career.CareerApplication.CareerProperties;
+import tn.nextrole.career.apply.Facts;
+import tn.nextrole.career.clients.AccountClient;
+import tn.nextrole.career.clients.AiClient;
+import tn.nextrole.career.cv.CvLibrary;
+import tn.nextrole.career.profile.ProfileDoc;
+import tn.nextrole.career.profile.ProfileService;
+import tn.nextrole.platform.web.ApiException;
+import tn.nextrole.platform.web.InternalKey;
+import tn.nextrole.platform.web.RateLimiter;
+import tn.nextrole.platform.web.ServiceClients;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * The candidate's GitHub projects (CV-3): only the public repositories of one GitHub account, the one linked
+ * to their nextrole account (account tells which, by GitHub's durable id) or else the one of their profile. A
+ * repository becomes a project entry of the profile, then of the CV, only once they accept; the review
+ * joins the code's checks and the AI's opinion (task {@code github.review}).
+ */
+@Service
+public class GithubService {
+
+    /** {@code declared}: the account is the GitHub link of the profile, not one linked by « Se connecter avec GitHub ». */
+    public record Account(boolean linked, String login, String url, String mode, boolean declared) {
+    }
+
+    public record RepoSummary(long id, String name, String description, String language, int stars, String pushedAt, String url,
+                              boolean archived, String proposalStatus, boolean inCv, boolean reviewed) {
+    }
+
+    public record RepoView(GithubRead.Snapshot snapshot, GithubRead.Proposal proposal, String proposalStatus, boolean inCv,
+                           JsonNode review, OffsetDateTime readAt, OffsetDateTime reviewedAt) {
+    }
+
+    /** The AI's part of a review, checked. */
+    public record Opinion(String recruiter, List<String> strengths, List<Fix> fixes, String cvAfter) {
+    }
+
+    public record Fix(String priority, String text, String from) {
+    }
+
+    public record Link(String skill, int offers) {
+    }
+
+    public record Review(List<GithubRead.Check> checks, Opinion ai, String aiNote, List<Fix> fixes, List<Link> gaps,
+                         List<String> roadmap) {
+    }
+
+    static final Pattern NAME = Pattern.compile("[A-Za-z0-9._-]{1,100}");
+    static final Pattern LOGIN = Pattern.compile("[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})");
+    /** The link of an account, not of one of its repositories. */
+    static final Pattern ACCOUNT_LINK = Pattern.compile("(?i)https?://(?:www\\.)?github\\.com/([a-z0-9][a-z0-9-]{0,38})/?");
+    static final int MAX_README = 12000;
+    static final int MAX_FILE_CHARS = 90000;
+
+    static final String SYSTEM = """
+            Tu relis un projet GitHub public d'un candidat en Tunisie, comme une recruteuse technique. Réponds seulement en JSON :
+            {"recruiter": "...", "strengths": ["..."], "fixes": [{"priority": "haute|moyenne|basse", "text": "..."}], "cvAfter": "..."}
+            - recruiter : 2 ou 3 phrases : ce qu'une recruteuse comprend en ouvrant le dépôt.
+            - strengths : 2 à 4 points forts, seulement ce que montrent le README, les fichiers et les métadonnées.
+            - fixes : 2 à 5 corrections concrètes, la plus utile d'abord. Les CONTRÔLES DU CODE sont déjà listés : ajoute autre chose.
+            - cvAfter : une ligne pour le CV une fois les corrections faites, sans chiffre ni résultat qui n'est pas dans le dépôt.
+            N'invente rien : ni utilisateurs, ni chiffres, ni technologie absente. Français simple et court.
+            Jamais de nom de personne, d'e-mail, de téléphone ni de lien.""";
+
+    private static final Logger log = LoggerFactory.getLogger(GithubService.class);
+    private static final ZoneId TUNIS = ZoneId.of("Africa/Tunis");
+
+    private final GithubClient github;
+    private final GithubRepository repo;
+    private final GrowthService growth;
+    private final GrowthRepository plans;
+    private final ProfileService profiles;
+    private final CvLibrary cvs;
+    private final AiClient ai;
+    private final AccountClient account;
+    private final RateLimiter limits;
+    private final TransactionTemplate tx;
+    private final JsonMapper json;
+    private final RestClient accountHttp;
+    private final InternalKey key;
+
+    GithubService(GithubClient github, GithubRepository repo, GrowthService growth, GrowthRepository plans, ProfileService profiles,
+                  CvLibrary cvs, AiClient ai, AccountClient account, RateLimiter limits, TransactionTemplate tx, JsonMapper json,
+                  CareerProperties properties, InternalKey key) {
+        this.github = github;
+        this.repo = repo;
+        this.growth = growth;
+        this.plans = plans;
+        this.profiles = profiles;
+        this.cvs = cvs;
+        this.ai = ai;
+        this.account = account;
+        this.limits = limits;
+        this.tx = tx;
+        this.json = json;
+        this.accountHttp = ServiceClients.create(properties.accountUrl(), Duration.ofSeconds(5));
+        this.key = key;
+    }
+
+    // ---------------------------------------------------------------- the linked account and its repositories
+
+    /** GitHub's durable id of the account linked by « Se connecter avec GitHub », or empty. */
+    Optional<String> linkedId(UUID userId) {
+        try {
+            JsonNode answer = accountHttp.post().uri("/internal/users/github")
+                    .header(InternalKey.HEADER, key.value())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("userId", userId))
+                    .retrieve()
+                    .body(JsonNode.class);
+            String id = answer == null ? "" : answer.path("id").asString("");
+            return id.matches("\\d{1,15}") ? Optional.of(id) : Optional.empty();
+        } catch (HttpClientErrorException.NotFound e) {
+            return Optional.empty();
+        } catch (RestClientException e) {
+            log.warn("account did not say which GitHub account is linked: {}", e.getMessage());
+            throw ApiException.unavailable("account_unavailable", "Impossible de vérifier votre compte GitHub pour le moment.");
+        }
+    }
+
+    Account account(UUID userId) {
+        Optional<String> id = linkedId(userId);
+        JsonNode user = id.isEmpty() ? null : call(() -> github.json("/user/" + id.get()));
+        boolean declared = user == null;
+        if (declared) {
+            for (JsonNode l : profiles.doc(userId).path("links")) {
+                Matcher m = ACCOUNT_LINK.matcher(l.path("url").asString(""));
+                if (user == null && m.matches()) {
+                    user = person(m.group(1));
+                }
+            }
+        }
+        return user == null ? new Account(false, null, null, github.mode(), false)
+                : new Account(true, user.path("login").asString(""), user.path("html_url").asString(""), github.mode(), declared);
+    }
+
+    /** A person's GitHub account, or null: an organisation's repositories are not one candidate's. */
+    private JsonNode person(String login) {
+        JsonNode user = call(() -> github.json("/users/" + login));
+        return user == null || "Organization".equals(user.path("type").asString("")) ? null : user;
+    }
+
+    /** The candidate says which GitHub account is theirs: it becomes the GitHub link of their profile. */
+    Account declare(UUID userId, String typed) {
+        limits.check("github-account:" + userId, 20, Duration.ofHours(1));
+        String login = typed.trim().replaceFirst("(?i)^(?:https?://)?(?:www\\.)?github\\.com/", "").replaceFirst("^@", "")
+                .replaceFirst("/.*$", "");
+        JsonNode user = LOGIN.matcher(login).matches() ? person(login) : null;
+        if (user == null) {
+            throw ApiException.badRequest("unknown_github", "Aucun compte GitHub à ce nom. Vérifiez l’orthographe.");
+        }
+        ObjectNode doc = (ObjectNode) profiles.doc(userId);
+        ArrayNode links = json.createArrayNode();
+        links.addObject().put("label", "GitHub").put("url", user.path("html_url").asString("")).put("onCv", true);
+        for (JsonNode l : doc.path("links")) {
+            if (!ACCOUNT_LINK.matcher(l.path("url").asString("")).matches()) {
+                links.add(l);
+            }
+        }
+        doc.set("links", links);
+        profiles.save(userId, doc);
+        return account(userId);
+    }
+
+    /** The login of that account: the only owner whose repositories are read. */
+    private String login(UUID userId) {
+        Account a = account(userId);
+        if (!a.linked() || !LOGIN.matcher(a.login()).matches()) {
+            throw ApiException.conflict("github_not_linked", "Donnez d’abord votre compte GitHub.");
+        }
+        return a.login();
+    }
+
+    /** The public repositories the linked account owns, the most recently changed first; no fork. */
+    List<RepoSummary> repos(UUID userId) {
+        String login = login(userId);
+        Map<String, GithubRepository.Row> known = new LinkedHashMap<>();
+        repo.all(userId).forEach(r -> known.put(r.name().toLowerCase(), r));
+        List<RepoSummary> out = new ArrayList<>();
+        for (JsonNode r : owned(login)) {
+            GithubRepository.Row k = known.get(r.path("name").asString("").toLowerCase());
+            out.add(new RepoSummary(r.path("id").asLong(), r.path("name").asString(""), r.path("description").asString(""),
+                    r.path("language").asString(""), r.path("stargazers_count").asInt(), r.path("pushed_at").asString(""),
+                    r.path("html_url").asString(""), r.path("archived").asBoolean(), k == null ? null : k.proposalStatus(),
+                    k != null && k.inCv(), k != null && k.review() != null));
+        }
+        return out;
+    }
+
+    private List<JsonNode> owned(String login) {
+        JsonNode list = call(() -> github.json("/users/" + login + "/repos?type=owner&sort=pushed&per_page=100"));
+        List<JsonNode> out = new ArrayList<>();
+        if (list != null && list.isArray()) {
+            for (JsonNode r : list) {
+                boolean mine = login.equalsIgnoreCase(r.path("owner").path("login").asString(""));
+                boolean visible = !r.path("private").asBoolean(false) && "public".equals(r.path("visibility").asString("public"));
+                if (mine && visible && !r.path("fork").asBoolean(false) && NAME.matcher(r.path("name").asString("")).matches()) {
+                    out.add(r);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** One of the candidate's own public repositories, or 404. */
+    private JsonNode own(String login, String name) {
+        if (!NAME.matcher(name == null ? "" : name).matches()) {
+            throw ApiException.notFound();
+        }
+        return owned(login).stream().filter(r -> r.path("name").asString("").equalsIgnoreCase(name)).findFirst()
+                .orElseThrow(ApiException::notFound);
+    }
+
+    // ---------------------------------------------------------------- reading one repository
+
+    /** Reads the repository through the API and offers its project entry; nothing enters the profile yet. */
+    RepoView read(UUID userId, String name) {
+        limits.check("github-read:" + userId, 30, Duration.ofHours(1));
+        String login = login(userId);
+        JsonNode r = own(login, name);
+        GithubRead.Snapshot s = call(() -> snapshot(login, r));
+        repo.save(userId, s);
+        return view(repo.find(userId, s.name()).orElseThrow());
+    }
+
+    GithubRead.Snapshot snapshot(String login, JsonNode r) {
+        String name = r.path("name").asString("");
+        String path = "/repos/" + login + "/" + name;
+        Map<String, Long> languages = new LinkedHashMap<>();
+        JsonNode langs = github.json(path + "/languages");
+        if (langs != null) {
+            langs.properties().forEach(e -> languages.put(e.getKey(), e.getValue().asLong()));
+        }
+        String branch = r.path("default_branch").asString("main");
+        List<String> files = new ArrayList<>();
+        boolean truncated = false;
+        int chars = 0;
+        JsonNode tree = NAME.matcher(branch).matches() ? github.json(path + "/git/trees/" + branch + "?recursive=1") : null;
+        if (tree != null) {
+            truncated = tree.path("truncated").asBoolean(false);
+            for (JsonNode t : tree.path("tree")) {
+                String file = t.path("path").asString("");
+                boolean kept = "blob".equals(t.path("type").asString("")) && !GithubRead.GENERATED.matcher(file).find();
+                if (kept && (chars += file.length() + 3) < MAX_FILE_CHARS) {
+                    files.add(file);
+                }
+            }
+        }
+        List<String> deps = new ArrayList<>();
+        for (String f : GithubRead.dependencyFiles(files)) {
+            String text = github.raw(path + "/contents/" + UriUtils.encodePath(f, StandardCharsets.UTF_8));
+            if (text != null) {
+                deps.add(text);
+            }
+        }
+        String readme = github.raw(path + "/readme");
+        readme = readme == null ? "" : readme.replace("\0", "");
+        readme = readme.length() > MAX_README ? readme.substring(0, MAX_README) : readme;
+        String last = null;
+        String first = null;
+        GithubClient.Answer newest = github.get(path + "/commits?per_page=1", GithubClient.JSON_TYPE);
+        if (newest.found()) {
+            JsonNode page = json.readTree(newest.body());
+            last = page.path(0).path("commit").path("committer").path("date").asString(null);
+            String lastPage = GithubClient.lastPage(newest.link());
+            first = last;
+            if (lastPage != null) {
+                JsonNode oldest = github.json(lastPage);
+                first = oldest == null ? null : oldest.path(0).path("commit").path("committer").path("date").asString(null);
+            }
+        }
+        List<String> topics = new ArrayList<>();
+        r.path("topics").forEach(t -> topics.add(t.asString("")));
+        return new GithubRead.Snapshot(r.path("id").asLong(), login, name, r.path("html_url").asString(""),
+                r.path("description").asString(""), topics, languages, GithubRead.technologies(languages, deps, files),
+                r.path("license").path("spdx_id").asString(r.path("license").path("name").asString("")),
+                r.path("homepage").asString(""), r.path("created_at").asString(""), r.path("pushed_at").asString(""),
+                first, last, r.path("stargazers_count").asInt(), r.path("archived").asBoolean(), branch, truncated, files, readme);
+    }
+
+    RepoView get(UUID userId, String name) {
+        return view(repo.find(userId, name).orElseThrow(ApiException::notFound));
+    }
+
+    List<RepoView> imported(UUID userId) {
+        return repo.all(userId).stream().map(this::view).toList();
+    }
+
+    private RepoView view(GithubRepository.Row row) {
+        GithubRead.Snapshot s = row.snapshot();
+        GithubRead.Snapshot light = new GithubRead.Snapshot(s.id(), s.owner(), s.name(), s.url(), s.description(), s.topics(),
+                s.languages(), s.technologies(), s.license(), s.homepage(), s.createdAt(), s.pushedAt(), s.firstCommit(),
+                s.lastCommit(), s.stars(), s.archived(), s.defaultBranch(), s.treeTruncated(), List.of(), "");
+        return new RepoView(light, GithubRead.proposal(s), row.proposalStatus(), row.inCv(), row.review(), row.readAt(),
+                row.reviewedAt());
+    }
+
+    // ---------------------------------------------------------------- into the profile, then the CV
+
+    /** {@code accept}: the (edited) project entry enters the profile; else nothing changes. */
+    RepoView answer(UUID userId, String name, boolean accept, GithubRead.Proposal edited) {
+        GithubRepository.Row row = repo.find(userId, name).orElseThrow(ApiException::notFound);
+        if (!"offered".equals(row.proposalStatus())) {
+            throw ApiException.conflict("already_answered", "Vous avez déjà répondu pour ce projet.");
+        }
+        if (!accept) {
+            repo.proposal(userId, row.repoId(), "declined", null);
+            return get(userId, name);
+        }
+        ObjectNode entry = entry(GithubRead.proposal(row.snapshot()), edited, json);
+        ObjectNode proposal = ProfileDoc.cleanProposal(entry);
+        if (proposal == null) {
+            throw ApiException.badRequest("empty_project", "Donnez au moins un nom au projet.");
+        }
+        proposal.set("links", entry.get("links"));
+        String url = row.snapshot().url();
+        tx.executeWithoutResult(s -> {
+            boolean knownLink = false;
+            for (JsonNode l : profiles.doc(userId).path("links")) {
+                knownLink |= l.path("url").asString("").equalsIgnoreCase(url);
+            }
+            profiles.add(userId, proposal, "github");
+            if (!knownLink) {
+                // The link stays in the profile, beside the project; it goes in the project's line of the CV, not its header.
+                ObjectNode doc = (ObjectNode) profiles.doc(userId);
+                for (JsonNode l : doc.path("links")) {
+                    if (l.path("url").asString("").equalsIgnoreCase(url)) {
+                        ((ObjectNode) l).put("onCv", false);
+                    }
+                }
+                profiles.save(userId, doc);
+            }
+            repo.proposal(userId, row.repoId(), "added", proposal.path("entries").path(0).path("title").asString(""));
+        });
+        return get(userId, name);
+    }
+
+    /**
+     * The proposal as the profile takes it: the candidate may change the title, text and dates and keep
+     * fewer technologies; a technology the repository does not show is not added. The link to the
+     * repository goes with it.
+     */
+    static ObjectNode entry(GithubRead.Proposal base, GithubRead.Proposal edited, JsonMapper json) {
+        String title = edited != null && edited.title() != null && !edited.title().isBlank() ? edited.title().strip() : base.title();
+        String text = edited != null && edited.text() != null ? edited.text().strip() : base.text();
+        String dates = edited != null && edited.dates() != null ? edited.dates().strip() : base.dates();
+        List<String> tools = new ArrayList<>();
+        for (String t : edited != null && edited.tools() != null ? edited.tools() : base.tools()) {
+            base.tools().stream().filter(b -> b.equalsIgnoreCase(t == null ? "" : t.strip())).findFirst()
+                    .filter(b -> !tools.contains(b)).ifPresent(tools::add);
+        }
+        ObjectNode out = json.createObjectNode();
+        ObjectNode e = out.putArray("entries").addObject();
+        e.put("kind", "project");
+        e.put("title", title);
+        e.put("org", "GitHub");
+        e.put("dates", dates);
+        e.put("text", text);
+        ArrayNode t = e.putArray("tools");
+        tools.forEach(t::add);
+        ArrayNode skills = out.putArray("skills");
+        tools.forEach(k -> skills.addObject().put("name", k).put("evidence", "Projet GitHub : " + title));
+        out.putArray("links").addObject().put("label", title).put("url", base.url());
+        return out;
+    }
+
+    /** Once in the profile, the project is added to the primary CV (a new version: nothing is overwritten). */
+    RepoView addToCv(UUID userId, String name) {
+        GithubRepository.Row row = repo.find(userId, name).orElseThrow(ApiException::notFound);
+        if (!"added".equals(row.proposalStatus())) {
+            throw ApiException.conflict("not_in_profile", "Ajoutez d’abord ce projet à votre profil.");
+        }
+        if (row.inCv()) {
+            return get(userId, name);
+        }
+        CvLibrary.Cv cv = cvs.primary(userId).orElseThrow(() ->
+                ApiException.conflict("no_cv", "Créez d’abord votre CV : le projet y sera ajouté ensuite."));
+        JsonNode profile = profiles.doc(userId);
+        JsonNode added = null;
+        for (JsonNode e : profile.path("entries")) {
+            if ("project".equals(e.path("kind").asString("")) && "github".equals(e.path("source").asString(""))
+                    && e.path("title").asString("").equalsIgnoreCase(row.entryTitle())) {
+                added = e;
+            }
+        }
+        if (added == null) {
+            throw ApiException.conflict("not_in_profile", "Ce projet n’est plus dans votre profil.");
+        }
+        ObjectNode only = json.createObjectNode();
+        only.putArray("entries").add(added.deepCopy());
+        JsonNode items = null;
+        for (JsonNode s : CvLibrary.sectionsOf(only, "fr").path("sections")) {
+            if ("projects".equals(s.path("type").asString("")) && !s.path("items").isEmpty()) {
+                items = s.path("items");
+            }
+        }
+        if (items == null) {
+            throw ApiException.conflict("not_in_profile", "Ce projet n’a pas pu être mis en forme pour le CV.");
+        }
+        ObjectNode tree = (ObjectNode) cv.tree().deepCopy();
+        ArrayNode sections = tree.withArray("sections");
+        ObjectNode target = null;
+        for (JsonNode s : sections) {
+            if ("projects".equals(s.path("type").asString("")) && target == null) {
+                target = (ObjectNode) s;
+            }
+        }
+        if (target == null) {
+            target = sections.addObject();
+            target.put("id", "projects");
+            target.put("type", "projects");
+            target.putObject("title").put("fr", "Projets").put("en", "Projects");
+            target.putArray("items");
+        }
+        ArrayNode targetItems = target.withArray("items");
+        for (JsonNode i : items) {
+            ObjectNode item = (ObjectNode) i.deepCopy();
+            item.put("url", row.snapshot().url());
+            targetItems.add(item);
+        }
+        if (!cvs.replace(userId, cv.id(), tree, "Projet GitHub : " + GithubRead.cut(row.name(), 80))) {
+            throw ApiException.notFound();
+        }
+        repo.inCv(userId, row.repoId());
+        return get(userId, name);
+    }
+
+    // ---------------------------------------------------------------- the review
+
+    /** The code's checks, the AI's opinion (checked), the links with the gaps and the roadmap. */
+    Review review(UUID userId, String name) {
+        limits.check("github-review:" + userId, 12, Duration.ofHours(1));
+        GithubRepository.Row row = repo.find(userId, name).orElse(null);
+        if (row == null || row.readAt().isBefore(OffsetDateTime.now().minusHours(12))) {
+            read(userId, name);
+            row = repo.find(userId, name).orElseThrow();
+        }
+        GithubRead.Snapshot s = row.snapshot();
+        List<GithubRead.Check> checks = GithubRead.checks(s, LocalDate.now(TUNIS));
+        List<Link> gaps = gapLinks(userId, s);
+        List<String> roadmap = roadmapLinks(userId, s);
+        Opinion opinion = null;
+        String note = null;
+        try {
+            List<String> redact = new ArrayList<>(account.nameParts(userId));
+            redact.add(s.owner());
+            AiClient.Result result = ai.chat("github.review", List.of(new AiClient.Message("system", SYSTEM),
+                    new AiClient.Message("user", prompt(s, checks, gaps))), 1200, 0.2, true, redact);
+            opinion = opinion(result.data(), source(s, checks));
+            if (opinion.recruiter().isBlank() && opinion.strengths().isEmpty() && opinion.fixes().isEmpty()) {
+                opinion = null;
+                note = "L’IA n’a pas donné d’avis utilisable : voici les contrôles du code.";
+            }
+        } catch (ApiException e) {
+            if (e.status().is4xxClientError() && e.status().value() != 429) {
+                throw e;
+            }
+            note = "L’IA ne répond pas pour le moment : voici les contrôles du code.";
+        }
+        List<Fix> fixes = new ArrayList<>();
+        for (String p : List.of("high", "medium", "low")) {
+            checks.stream().filter(c -> !c.ok() && c.priority().equals(p)).forEach(c -> fixes.add(new Fix(p, c.detail(), "code")));
+            if (opinion != null) {
+                opinion.fixes().stream().filter(f -> f.priority().equals(p)).forEach(fixes::add);
+            }
+        }
+        Review review = new Review(checks, opinion, note, fixes, gaps, roadmap);
+        repo.review(userId, row.repoId(), review);
+        return review;
+    }
+
+    private List<Link> gapLinks(UUID userId, GithubRead.Snapshot s) {
+        try {
+            Market.Gaps gaps = growth.gaps(userId, null);
+            List<Link> out = new ArrayList<>();
+            for (Market.Gap g : gaps.gaps()) {
+                if (s.technologies().stream().anyMatch(t -> Facts.norm(t).equals(Facts.norm(g.skill())))) {
+                    out.add(new Link(g.skill(), g.offers()));
+                }
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    private List<String> roadmapLinks(UUID userId, GithubRead.Snapshot s) {
+        Set<String> tech = new LinkedHashSet<>();
+        s.technologies().forEach(t -> tech.add(Facts.norm(t)));
+        List<String> out = new ArrayList<>();
+        for (GrowthRepository.ItemRow i : plans.items(userId)) {
+            boolean overlaps = false;
+            for (JsonNode a : i.detail().path("answers")) {
+                overlaps |= tech.contains(Facts.norm(a.asString("")));
+            }
+            if (overlaps && !"done".equals(i.status())) {
+                out.add(i.title());
+            }
+        }
+        return out;
+    }
+
+    static String prompt(GithubRead.Snapshot s, List<GithubRead.Check> checks, List<Link> gaps) {
+        StringBuilder b = new StringBuilder();
+        b.append("PROJET : ").append(s.name()).append("\n");
+        if (!s.description().isBlank()) {
+            b.append("Description : ").append(GithubRead.scrub(s.description())).append("\n");
+        }
+        if (!s.topics().isEmpty()) {
+            b.append("Topics : ").append(String.join(", ", s.topics())).append("\n");
+        }
+        b.append("Technologies : ").append(String.join(", ", s.technologies())).append("\n");
+        b.append("Premier commit : ").append(nz(s.firstCommit())).append(" · Dernier commit : ").append(nz(s.lastCommit())).append("\n");
+        b.append("Étoiles : ").append(s.stars()).append(s.archived() ? " · archivé" : "").append("\n\n");
+        b.append("CONTRÔLES DU CODE :\n");
+        checks.forEach(c -> b.append("- ").append(c.ok() ? "[ok] " : "[à corriger] ").append(c.label()).append("\n"));
+        if (!gaps.isEmpty()) {
+            b.append("\nCompétences demandées par le marché que ce projet montre : ")
+                    .append(String.join(", ", gaps.stream().map(Link::skill).toList())).append("\n");
+        }
+        b.append("\nFICHIERS :\n").append(String.join("\n", GithubRead.filesForAi(s.files()))).append("\n");
+        String readme = GithubRead.scrub(s.readme());
+        b.append("\nREADME :\n").append(readme.isBlank() ? "(aucun)" : readme.length() > 6000 ? readme.substring(0, 6000) : readme);
+        return b.toString();
+    }
+
+    /** What the AI may repeat: the repository's own words and the checks. */
+    static String source(GithubRead.Snapshot s, List<GithubRead.Check> checks) {
+        return String.join("\n", s.name(), nz(s.description()), String.join(" ", s.topics()), String.join(" ", s.technologies()),
+                String.join(" ", s.languages().keySet()), String.join(" ", s.files()), nz(s.readme()),
+                String.join(" ", checks.stream().map(GithubRead.Check::label).toList()), "README GitHub CI Docker Dockerfile",
+                String.valueOf(s.stars()));
+    }
+
+    /** The AI's JSON, kept to its fields; a sentence with a number or a technology the repository does not show is left out. */
+    static Opinion opinion(JsonNode data, String source) {
+        String recruiter = clean(data == null ? "" : data.path("recruiter").asString(""), 600, source);
+        List<String> strengths = new ArrayList<>();
+        if (data != null) {
+            for (JsonNode s : data.path("strengths")) {
+                String v = clean(s.asString(""), 220, source);
+                if (!v.isEmpty() && strengths.size() < 4) {
+                    strengths.add(v);
+                }
+            }
+        }
+        List<Fix> fixes = new ArrayList<>();
+        if (data != null) {
+            for (JsonNode f : data.path("fixes")) {
+                String text = clean(f.path("text").asString(""), 240, source);
+                String p = Advice.PRIORITIES.getOrDefault(f.path("priority").asString("").strip().toLowerCase(), "medium");
+                if (!text.isEmpty() && fixes.size() < 5) {
+                    fixes.add(new Fix(p, text, "ai"));
+                }
+            }
+        }
+        String cvAfter = clean(data == null ? "" : data.path("cvAfter").asString(""), 300, source);
+        return new Opinion(recruiter, strengths, fixes, cvAfter);
+    }
+
+    private static String clean(String text, int max, String source) {
+        String v = GithubRead.cut(GithubRead.scrub(text), max);
+        return v.isEmpty() || !GithubRead.invented(v, source).isEmpty() ? "" : v;
+    }
+
+    private interface Call<T> {
+        T run();
+    }
+
+    /** GitHub asking to wait becomes a clear message, with the time it gave. */
+    private static <T> T call(Call<T> c) {
+        try {
+            return c.run();
+        } catch (GithubClient.Busy e) {
+            throw ApiException.unavailable("github_busy", "GitHub limite le nombre de lectures. Réessayez après "
+                    + e.until.atZone(TUNIS).format(DateTimeFormatter.ofPattern("HH:mm")) + ".");
+        }
+    }
+
+    private static String nz(String s) {
+        return s == null ? "" : s;
+    }
+}

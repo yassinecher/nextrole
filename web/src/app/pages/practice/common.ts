@@ -2,14 +2,15 @@ import { Component, input } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { Icon } from '../../core/icons';
 
-export type Kind = 'intro' | 'motivation' | 'behavioral' | 'strength' | 'weakness' | 'technical' | 'project';
+export type Kind = 'intro' | 'motivation' | 'behavioral' | 'situational' | 'strength' | 'weakness' | 'technical' | 'project';
 export type Criterion = 'answers' | 'structure' | 'examples';
 
-export const KINDS: Kind[] = ['intro', 'behavioral', 'motivation', 'strength', 'weakness', 'technical', 'project'];
+export const KINDS: Kind[] = ['intro', 'behavioral', 'situational', 'motivation', 'strength', 'weakness', 'technical', 'project'];
 export const KIND_LABEL: Record<Kind, string> = {
   intro: 'Présentation',
   motivation: 'Motivation',
   behavioral: 'Situation vécue',
+  situational: 'Mise en situation',
   strength: 'Point fort',
   weakness: 'Point faible',
   technical: 'Technique',
@@ -26,22 +27,34 @@ export interface Feedback {
   answers: { score: number; comment: string };
   structure: { score: number; comment: string };
   examples: { score: number; comment: string };
+  verdict?: string;
   strengths: string[];
   improve: string[];
+  /** The answer, corrected, with [à compléter : …] where a fact is missing. */
+  better?: string;
+  /** Another good answer to the same question. */
+  other?: string;
 }
 export interface Question {
   id: string; position: number; kind: Kind; text: string; expects: string | null; answer: string | null;
   answeredAt: string | null; feedback: Feedback | null; feedbackAt: string | null; feedbackError: string | null;
   metrics: SpokenMetrics | null; takes: number;
 }
+/** fr, en, ar (standard Arabic, fusha) or tn (Tunisian Derja, in Arabic letters). */
+export type SessionLang = 'fr' | 'en' | 'ar' | 'tn';
+
 export interface Session {
   id: string; source: 'general' | 'offer' | 'bank' | 'exercise'; title: string; offerId: string | null; exerciseId: string | null;
-  language: 'fr' | 'en' | 'tn'; thinkSeconds: number; mode: 'text' | 'audio' | 'video'; status: 'open' | 'done';
+  language: SessionLang; thinkSeconds: number; mode: 'text' | 'audio' | 'video'; status: 'open' | 'done';
   summary: {
     total: number; answered: number; score?: number; scores?: Partial<Record<Criterion, number>>;
-    spoken?: { answers: number; wpm?: number; fillers: number; pauses: number; fillerWords: Record<string, number> };
+    spoken?: {
+      answers: number; wpm?: number; fillers: number; pauses: number; fillerWords: Record<string, number>;
+      /** A call: how long the candidate spoke, how long the AI did, and how long it took to answer. */
+      seconds?: number; aiSeconds?: number; aiDelay?: number;
+    };
   } | null;
-  createdAt: string; finishedAt: string | null; questions: Question[];
+  createdAt: string; finishedAt: string | null; planned: number; questions: Question[];
 }
 export interface SessionItem {
   id: string; source: string; title: string; mode: string; status: string; createdAt: string; total: number; answered: number; score: number | null;
@@ -53,16 +66,15 @@ export const score = (v: number | null | undefined) => (v == null ? '—' : deci
 export const mean = (f: Feedback) => (f.answers.score + f.structure.score + f.examples.score) / 3;
 export const MODE_LABEL: Record<string, string> = { text: 'Écrite', audio: 'Audio', video: 'Vidéo' };
 
-/** The tabs of the « Coach » menu. */
+/** The tabs of the « Entraînement » menu. */
 @Component({
   selector: 'nr-practice-tabs',
   imports: [RouterLink, RouterLinkActive],
   template: `
-    <nav class="tabs" aria-label="Coach">
+    <nav class="tabs" aria-label="Entraînement">
       <a class="tab" routerLink="/app/entrainement" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page">Salle d’entraînement</a>
       <a class="tab" routerLink="/app/entrainement/progres" routerLinkActive="is-active" ariaCurrentWhenActive="page">Mes progrès</a>
       <a class="tab" routerLink="/app/entrainement/questions" routerLinkActive="is-active" ariaCurrentWhenActive="page">Mes questions</a>
-      <a class="tab" routerLink="/app/coachs" routerLinkActive="is-active" ariaCurrentWhenActive="page">Coachs</a>
     </nav>
   `,
 })
@@ -75,6 +87,22 @@ export class PracticeTabs {}
   styleUrl: '../../../design/boards/S03-coach-session.css',
   template: `
     @if (feedback(); as f) {
+      @if (f.verdict) { <p class="fb-verdict">{{ f.verdict }}</p> }
+      @if (f.better || f.other) {
+        <div class="fb-answers">
+          @if (f.better) {
+            <section><b class="t13"><svg nrIcon="check"></svg>{{ f.answers.score > 2 ? 'Votre réponse corrigée' : 'Une bonne réponse' }}</b>
+              <p class="p13">@for (t of parts(f.better); track $index) {@if (t[0] === '[') {<mark>{{ t }}</mark>} @else {<span>{{ t }}</span>}}</p></section>
+          }
+          @if (f.other) {
+            <section><b class="t13"><svg nrIcon="sparkle"></svg>Une autre réponse possible</b>
+              <p class="p13">@for (t of parts(f.other); track $index) {@if (t[0] === '[') {<mark>{{ t }}</mark>} @else {<span>{{ t }}</span>}}</p></section>
+          }
+        </div>
+        @if (f.better?.includes('[') || f.other?.includes('[')) {
+          <span class="c11 c-sec">Remplacez chaque [à compléter] par un fait vrai de votre parcours.</span>
+        }
+      }
       <div class="grid3">
         @for (c of criteria; track c) {
           <div class="crit">
@@ -89,24 +117,40 @@ export class PracticeTabs {}
         <div class="grid2">
           <div class="col" style="gap: 6px"><b class="t13">Points forts</b>
             @for (s of f.strengths; track $index) { <span class="li"><svg nrIcon="check"></svg>{{ s }}</span> } @empty { <span class="c11 c-sec">—</span> }</div>
-          <div class="col" style="gap: 6px"><b class="t13">À améliorer</b>
+          <div class="col" style="gap: 6px"><b class="t13">À faire la prochaine fois</b>
             @for (s of f.improve; track $index) { <span class="li"><svg nrIcon="arrow-right"></svg>{{ s }}</span> } @empty { <span class="c11 c-sec">—</span> }</div>
         </div>
       }
     }
+  `,
+  styles: `
+    :host { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .fb-verdict { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--bg-brand-soft); color: var(--text-primary);
+      font-size: 14px; font-weight: 600; line-height: 1.45; }
+    .fb-answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+    .fb-answers section { border: 1px solid var(--border-default); border-radius: var(--r-md); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+    .fb-answers b { display: flex; align-items: center; gap: 8px; }
+    .fb-answers svg { width: 16px; height: 16px; color: var(--text-brand, var(--bg-brand)); }
+    .fb-answers p { white-space: pre-wrap; margin: 0; }
+    .fb-answers mark { background: var(--bg-brand-soft); color: inherit; border-radius: 4px; padding: 0 3px; }
   `,
 })
 export class FeedbackView {
   readonly feedback = input<Feedback | null>(null);
   protected readonly criteria = CRITERIA;
   protected readonly label = CRITERION_LABEL;
+
+  /** The text, with each « [à compléter : …] » on its own. */
+  protected parts(text: string): string[] {
+    return text.split(/(\[[^\]]+\])/).filter(Boolean);
+  }
 }
 export interface SpokenMetrics {
   seconds?: number; speechSeconds?: number; wpm?: number; pauses?: number; longestPause?: number;
-  fillers?: Record<string, number>; light?: 'ok' | 'dark' | 'bright';
+  fillers?: Record<string, number>; light?: 'ok' | 'dark' | 'bright'; aiSeconds?: number; aiDelay?: number;
 }
 
-const fmtSeconds = (s?: number) => {
+export const fmtSeconds = (s?: number) => {
   if (s == null) return '—';
   const r = Math.round(s);
   return r < 60 ? `${r} s` : `${Math.floor(r / 60)} min ${String(r % 60).padStart(2, '0')} s`;
@@ -120,9 +164,9 @@ const fmtSeconds = (s?: number) => {
     @if (metrics(); as m) {
       <div class="grid2" style="gap: 10px">
         <div class="mt"><span class="c11 c-sec">Durée</span><b>{{ time(m.seconds) }}</b>@if (m.speechSeconds) { <span class="c11 c-sec">dont {{ time(m.speechSeconds) }} de parole</span> }</div>
-        <div class="mt"><span class="c11 c-sec">Débit</span><b [class.c-warn]="pace(m) !== 'ok'">{{ m.wpm ?? '—' }} mots/min</b><span class="c11 c-sec">repère : 110 à 170</span></div>
+        <div class="mt"><span class="c11 c-sec">Débit</span><b [class.c-warn]="pace(m) !== 'ok'">{{ m.wpm ?? '—' }} mots/min</b><span class="c11 c-sec">repère : 110 à 170</span></div>
         <div class="mt"><span class="c11 c-sec">Mots de remplissage</span><b [class.c-warn]="fillers(m) >= 4">{{ fillers(m) }}</b><span class="c11 c-sec">{{ fillerText(m) || 'aucun' }}</span></div>
-        <div class="mt"><span class="c11 c-sec">Silences de 3 s ou plus</span><b [class.c-warn]="(m.pauses ?? 0) >= 2">{{ m.pauses ?? 0 }}</b>@if (m.longestPause) { <span class="c11 c-sec">le plus long : {{ time(m.longestPause) }}</span> }</div>
+        <div class="mt"><span class="c11 c-sec">Silences de 3 s ou plus</span><b [class.c-warn]="(m.pauses ?? 0) >= 2">{{ m.pauses ?? 0 }}</b>@if (m.longestPause) { <span class="c11 c-sec">le plus long : {{ time(m.longestPause) }}</span> }</div>
       </div>
       @if (m.light && m.light !== 'ok') {
         <div class="callout warn" role="status">{{ m.light === 'dark' ? 'Image sombre : mettez une lumière devant vous, pas derrière.' : 'Image trop claire : évitez la fenêtre en face de la caméra.' }}</div>
@@ -130,6 +174,7 @@ const fmtSeconds = (s?: number) => {
       @if (advice(m); as a) { <div class="callout warn" role="status">{{ a }}</div> }
     }
   `,
+  styles: `:host { display: flex; flex-direction: column; gap: 10px; min-width: 0; }`,
 })
 export class SpokenView {
   readonly metrics = input<SpokenMetrics | null>(null);
@@ -149,10 +194,10 @@ export class SpokenView {
   }
 
   protected advice(m: SpokenMetrics): string {
-    if ((m.pauses ?? 0) >= 2) return 'Plusieurs longs silences : préparez deux ou trois exemples avant l’entretien pour les avoir en tête.';
-    if (this.fillers(m) >= 4) return 'Beaucoup de mots de remplissage : à la place, faites une courte pause, elle passe mieux.';
-    if (this.pace(m) === 'fast') return 'Un débit rapide : respirez entre deux idées, le recruteur aura le temps de suivre.';
-    if (this.pace(m) === 'slow') return 'Un débit lent : allez droit au but, une idée par phrase.';
+    if ((m.pauses ?? 0) >= 2) return 'Plusieurs longs silences : préparez deux ou trois exemples avant l’entretien pour les avoir en tête.';
+    if (this.fillers(m) >= 4) return 'Beaucoup de mots de remplissage : à la place, faites une courte pause, elle passe mieux.';
+    if (this.pace(m) === 'fast') return 'Un débit rapide : respirez entre deux idées, le recruteur aura le temps de suivre.';
+    if (this.pace(m) === 'slow') return 'Un débit lent : allez droit au but, une idée par phrase.';
     return '';
   }
 }

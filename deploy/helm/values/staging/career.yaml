@@ -1,6 +1,8 @@
 # Staging: a small JVM next to medianet on a 2-CPU, 8 GB server.
 env:
   JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k"
+  # The deep search runs by itself every 6 hours, Tunis time (user, 2026-11-25).
+  CAREER_SEARCH_CRON: "0 0 */6 * * *"
 resources:
   requests:
     cpu: 50m

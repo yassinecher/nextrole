@@ -17,8 +17,8 @@ const ACTIONS: Record<string, string> = {
   'account.login_failed': 'Connexion refusée',
   'account.logout': 'Déconnexion',
   'account.user_updated': 'Compte modifié',
+  'account.deleted': 'Compte fermé',
   'account.password_changed': 'Mot de passe changé',
-  'account.deleted': 'Compte supprimé',
   'ai.provider_created': 'Clé ajoutée',
   'ai.provider_updated': 'Clé modifiée',
   'ai.provider_deleted': 'Clé supprimée',
@@ -43,6 +43,14 @@ const ACTIONS: Record<string, string> = {
   'billing.paid': 'Paiement reçu',
   'billing.mismatch': 'Paiement refusé (montant)',
   'billing.refunded': 'Remboursement (démo)',
+  'billing.coupon_created': 'Code promo créé',
+  'billing.coupon_disabled': 'Code promo désactivé',
+  'billing.coupon_used': 'Code promo utilisé',
+};
+/** What an action touched, for people. */
+const TARGETS: Record<string, string> = {
+  user: 'Compte', order: 'Paiement', coupon: 'Code promo', coach: 'Coach', booking: 'Séance', exercise: 'Exercice',
+  ai_provider: 'Clé de l’IA', ai_model: 'Modèle', ai_chain: 'Chaîne', ai_settings: 'Limites de l’IA',
 };
 const ROLES: Record<string, string> = { system: 'Système', anon: 'Visiteur', candidate: 'Candidat', coach: 'Coach', admin: 'Admin' };
 
@@ -90,8 +98,8 @@ const ROLES: Record<string, string> = { system: 'Système', anon: 'Visiteur', ca
                   <tr>
                     <td>{{ dayShort(e.at) }} · {{ time(e.at) }}</td>
                     <td class="b12">{{ e.actorEmail ?? roleLabel(e.actorRole) }}</td>
-                    <td><span class="col" style="gap: 2px"><b class="t13">{{ label(e.action) }}</b><span class="mono c11 c-sec">{{ e.action }}</span></span></td>
-                    <td class="b12">{{ e.targetType ?? '—' }} @if (e.targetId) { <span class="mono c-sec">{{ shortId(e.targetId) }}</span> }</td>
+                    <td><span class="col" style="gap: 2px"><b class="t13">{{ label(e.action) }}</b></span></td>
+                    <td class="b12">{{ target(e.targetType) }} @if (e.targetId) { <span class="mono c-sec">{{ shortId(e.targetId) }}</span> }</td>
                     <td>
                       @if (hasDetails(e)) {
                         <button class="btn btn-ghost btn-sm" type="button" [attr.aria-expanded]="open().has(e.id)" (click)="toggle(e.id)">
@@ -166,6 +174,10 @@ export class AdminJournal {
 
   protected label(action: string): string {
     return ACTIONS[action] ?? action;
+  }
+
+  protected target(type: string | null): string {
+    return type ? TARGETS[type] ?? type : '—';
   }
 
   protected roleLabel(role: string): string {

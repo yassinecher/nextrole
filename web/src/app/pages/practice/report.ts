@@ -4,9 +4,13 @@ import { Api, messageOf } from '../../core/api';
 import { fmtDay } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Toaster } from '../../core/toast';
-import { CRITERIA, CRITERION_LABEL, FeedbackView, SpokenView, TranscriptView, KIND_LABEL, mean, MODE_LABEL, PracticeTabs, score, Session } from './common';
+import { CRITERIA, CRITERION_LABEL, FeedbackView, fmtSeconds, SpokenView, TranscriptView, KIND_LABEL, mean, PracticeTabs, Question, score, Session } from './common';
 
-/** S15: the report of a session: the means, then each question with the answer and its feedback. */
+/**
+ * S15: the report of a session: the means, then each question with the answer, its correction and another
+ * possible answer. The corrections of the last answers are still being written when a call ends: they come
+ * in here one by one, then the means are counted again.
+ */
 @Component({
   selector: 'nr-practice-report',
   imports: [RouterLink, Icon, PracticeTabs, FeedbackView, SpokenView, TranscriptView],
@@ -21,7 +25,7 @@ import { CRITERIA, CRITERION_LABEL, FeedbackView, SpokenView, TranscriptView, KI
         @let s = session()!;
         <div class="ph">
           <div class="hd"><h1 class="d28">Rapport de séance</h1>
-            <p class="b13 c-sec">{{ s.title }} · réponses {{ (modeLabel[s.mode] ?? '').toLowerCase() }}s ·{{ answered() }} réponse{{ answered() > 1 ? 's' : '' }} · {{ s.language === 'en' ? 'anglais' : s.language === 'tn' ? 'derja' : 'français' }} · {{ day(s.createdAt) }}</p></div>
+            <p class="b13 c-sec">{{ s.title }} · {{ answered() }} réponse{{ answered() > 1 ? 's' : '' }} {{ how[s.mode] }} · {{ s.language === 'en' ? 'anglais' : s.language === 'ar' ? 'arabe standard' : s.language === 'tn' ? 'derja' : 'français' }} · {{ day(s.createdAt) }}</p></div>
           <div class="row wrap">
             <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="retry()"><svg nrIcon="rotate"></svg>Refaire cette séance</button>
             <a class="btn btn-primary" routerLink="/app/entrainement"><svg nrIcon="plus"></svg>Nouvelle séance</a>
@@ -37,11 +41,14 @@ import { CRITERIA, CRITERION_LABEL, FeedbackView, SpokenView, TranscriptView, KI
           <section class="card" aria-labelledby="h-oral">
             <h2 class="h16" id="h-oral">À l’oral</h2>
             <div class="grid3" style="gap: 12px">
-              <div class="metric"><span class="c11 c-sec">Débit moyen</span><b class="d28">{{ sp.wpm ?? '—' }}<span class="b13 c-sec"> mots/min</span></b><span class="c11 c-sec">repère : 110 à 170</span></div>
+              <div class="metric"><span class="c11 c-sec">Débit moyen</span><b class="d28">{{ sp.wpm ?? '—' }}<span class="b13 c-sec"> mots/min</span></b><span class="c11 c-sec">repère : 110 à 170</span></div>
               <div class="metric"><span class="c11 c-sec">Mots de remplissage</span><b class="d28">{{ sp.fillers }}</b><span class="c11 c-sec">{{ fillerWords(sp.fillerWords) || 'aucun' }}</span></div>
               <div class="metric"><span class="c11 c-sec">Silences de 3 s ou plus</span><b class="d28">{{ sp.pauses }}</b><span class="c11 c-sec">sur {{ sp.answers }} réponse{{ sp.answers > 1 ? 's' : '' }}</span></div>
+              @if (sp.seconds) { <div class="metric"><span class="c11 c-sec">Votre temps de parole</span><b class="d28">{{ time(sp.seconds) }}</b><span class="c11 c-sec">repère : 1 à 2 min par réponse</span></div> }
+              @if (sp.aiSeconds) { <div class="metric"><span class="c11 c-sec">Temps de parole de l’IA</span><b class="d28">{{ time(sp.aiSeconds) }}</b><span class="c11 c-sec">questions comprises</span></div> }
+              @if (sp.aiDelay) { <div class="metric"><span class="c11 c-sec">L’IA vous répond en</span><b class="d28">{{ score(sp.aiDelay) }}<span class="b13 c-sec"> s</span></b><span class="c11 c-sec">après votre dernier mot</span></div> }
             </div>
-            <p class="c11 c-sec">Ces chiffres comptent des mots et des silences, rien d’autre.</p>
+            <p class="c11 c-sec">Ces chiffres comptent des mots, des secondes et des silences, rien d’autre.</p>
           </section>
         }
         <div class="cols">
@@ -52,14 +59,14 @@ import { CRITERIA, CRITERION_LABEL, FeedbackView, SpokenView, TranscriptView, KI
                   @if (q.feedback) { <span class="badge bd-s">{{ score(mean(q.feedback)) }} / 5</span> } @else if (!q.answer) { <span class="badge bd-n">Pas de réponse</span> }</div>
                 <h2 class="h16">{{ q.text }}</h2>
                 @if (q.answer) {
-                  @if (q.metrics) {
-                    <nr-spoken [metrics]="q.metrics" />
-                    <nr-transcript [text]="q.answer" [fillers]="q.metrics.fillers" />
-                  } @else {
-                    <p class="p13 c-sec" style="white-space: pre-wrap">{{ q.answer }}</p>
-                  }
-                  @if (q.feedback) { <nr-feedback [feedback]="q.feedback" /> }
-                  @else { <p class="callout warn">Pas d’avis sur cette réponse. <a [routerLink]="['/app/entrainement/seances', s.id]">Redemander l’avis</a></p> }
+                  @if (q.metrics) { <nr-transcript [text]="q.answer" [fillers]="q.metrics.fillers" /> }
+                  @else { <p class="p13 c-sec" style="white-space: pre-wrap">{{ q.answer }}</p> }
+                  @if (q.feedback && !reading()[q.id]) {
+                    <nr-feedback [feedback]="q.feedback" />
+                    @if (!q.feedback.better) { <div><button class="btn btn-secondary btn-sm" type="button" (click)="correct(q, true)">Voir la réponse corrigée</button></div> }
+                  } @else if (reading()[q.id]) { <div class="loading" role="status"><span class="spin"></span>L’IA corrige cette réponse…</div> }
+                  @else { <div class="callout warn">L’IA n’a pas pu corriger cette réponse. <button class="btn btn-secondary btn-sm" type="button" (click)="correct(q)">Réessayer</button></div> }
+                  @if (q.metrics) { <nr-spoken [metrics]="q.metrics" /> }
                 }
               </section>
             }
@@ -67,9 +74,9 @@ import { CRITERIA, CRITERION_LABEL, FeedbackView, SpokenView, TranscriptView, KI
           <aside class="sc">
             <section class="card" aria-label="Comment lire ce rapport">
               <h2 class="h16">Comment lire ce rapport</h2>
-              <p class="p12"><b>Répond à la question :</b> la réponse dit-elle ce qu’on vous demande ?</p>
-              <p class="p12"><b>Structure :</b> la situation, ce que vous avez fait, le résultat, dans cet ordre.</p>
-              <p class="p12"><b>Exemples concrets :</b> des faits et des chiffres plutôt que des qualités.</p>
+              <p class="p12"><b>Répond à la question :</b> la réponse dit-elle ce qu’on vous demande ?</p>
+              <p class="p12"><b>Structure :</b> la situation, ce que vous avez fait, le résultat, dans cet ordre.</p>
+              <p class="p12"><b>Exemples concrets :</b> des faits et des chiffres plutôt que des qualités.</p>
               <p class="c11 c-sec">Ce rapport ne mesure ni vos émotions, ni votre stress, ni votre apparence. L’avis vient de l’IA, à partir de vos mots.</p>
             </section>
             <a class="btn btn-secondary btn-block" routerLink="/app/entrainement/progres"><svg nrIcon="chart"></svg>Mes progrès</a>
@@ -96,10 +103,13 @@ export class PracticeReport {
   protected readonly criteria = CRITERIA;
   protected readonly criterionLabel = CRITERION_LABEL;
   protected readonly kindLabel = KIND_LABEL;
-  protected readonly modeLabel = MODE_LABEL;
+  protected readonly how = { text: 'à l’écrit', audio: 'à l’oral', video: 'en vidéo' };
   protected readonly day = fmtDay;
   protected readonly score = score;
   protected readonly mean = mean;
+  protected readonly time = fmtSeconds;
+  /** Answers being corrected now. */
+  protected readonly reading = signal<Record<string, boolean>>({});
 
   constructor() {
     queueMicrotask(() => void this.load());
@@ -113,9 +123,30 @@ export class PracticeReport {
     try {
       let s = await this.api.get<Session>(`/api/coach/practice/sessions/${this.id()}`);
       if (s.status !== 'done' || !s.summary) s = await this.api.post<Session>(`/api/coach/practice/sessions/${this.id()}/finish`);
+      const missing = s.questions.filter((q) => q.answer && !q.feedback);
+      this.reading.set(Object.fromEntries(missing.map((q) => [q.id, true])));
       this.session.set(s);
+      await Promise.all(missing.map((q) => this.correct(q)));
     } catch (e) {
       this.loadError.set(messageOf(e));
+    }
+  }
+
+  /** The correction of one answer (the one being written, if there is one), then the means with it. again: a new one. */
+  protected async correct(q: Question, again = false): Promise<void> {
+    this.reading.update((r) => ({ ...r, [q.id]: true }));
+    try {
+      const url = `/api/coach/practice/sessions/${this.id()}`;
+      const updated = await this.api.post<Question>(`${url}/questions/${q.id}/feedback?again=${again}`);
+      this.session.update((s) => (s ? { ...s, questions: s.questions.map((x) => (x.id === q.id ? updated : x)) } : s));
+      if (updated.feedback) {
+        const done = await this.api.post<Session>(`${url}/finish`);
+        this.session.update((s) => (s ? { ...s, summary: done.summary } : s));
+      }
+    } catch {
+      // « Réessayer » is shown.
+    } finally {
+      this.reading.update((r) => ({ ...r, [q.id]: false }));
     }
   }
 

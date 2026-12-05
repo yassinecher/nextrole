@@ -125,6 +125,45 @@ class PaymentFlowTest extends AccountIntegrationTest {
     }
 
     @Test
+    void aPromoCodeTakesItsShareAndAtAHundredPercentNoKonnect() {
+        String admin = tokenFor(login(ADMIN_EMAIL, ADMIN_PASSWORD), "account");
+        String token = tokenFor(account("coupon-user@example.test", "un-mot-de-passe-long"), "account");
+        assertThat(post("/api/account/admin/coupons", "{\"percent\":100,\"maxUses\":2,\"days\":30}", auth(token)).statusCode())
+                .as("admins only").isEqualTo(403);
+        JsonNode free = read(post("/api/account/admin/coupons", "{\"code\":\"test-free\",\"percent\":100,\"maxUses\":1,\"days\":30,\"note\":\"tests\"}", auth(admin)));
+        assertThat(free.get("code").asString()).isEqualTo("TEST-FREE");
+        JsonNode half = read(post("/api/account/admin/coupons", "{\"percent\":50,\"maxUses\":5,\"days\":7}", auth(admin)));
+        assertThat(half.get("code").asString()).startsWith("NR-");
+
+        assertThat(read(get("/api/account/payments/coupons/test-free", auth(token))).get("percent").asInt()).isEqualTo(100);
+        assertThat(get("/api/account/payments/coupons/NOPE-NOPE", auth(token)).statusCode()).isEqualTo(400);
+        assertThat(post("/api/account/payments", "{\"kind\":\"pass\",\"days\":30,\"coupon\":\"NOPE-NOPE\"}", auth(token)).statusCode())
+                .isEqualTo(400);
+
+        int pages = KONNECT.initBodies.size();
+        JsonNode started = read(post("/api/account/payments", "{\"kind\":\"pass\",\"days\":30,\"coupon\":\"test-free\"}", auth(token)));
+        String orderId = started.get("orderId").asString();
+        assertThat(started.get("payUrl").asString()).isEqualTo("/paiement/retour?commande=" + orderId);
+        assertThat(KONNECT.initBodies.size()).as("no Konnect page for a free order").isEqualTo(pages);
+        JsonNode order = read(get("/api/account/payments/" + orderId, auth(token)));
+        assertThat(order.get("status").asString()).isEqualTo("paid");
+        assertThat(order.get("amountMillimes").asInt()).isZero();
+        assertThat(outbox(Event.Types.PASS_ACTIVATED, orderId)).isEqualTo(1);
+        assertThat(post("/api/account/payments", "{\"kind\":\"pass\",\"days\":30,\"coupon\":\"TEST-FREE\"}", auth(token)).statusCode())
+                .as("one use only").isEqualTo(400);
+
+        String payUrl = read(post("/api/account/payments", "{\"kind\":\"pass\",\"days\":30,\"coupon\":\"" + half.get("code").asString() + "\"}",
+                auth(token))).get("payUrl").asString();
+        String ref = payUrl.substring(payUrl.lastIndexOf('/') + 1);
+        assertThat(KONNECT.initBodies.get(ref).get("amount").asInt()).as("half of 39 DT").isEqualTo(19_500);
+
+        JsonNode list = read(get("/api/account/admin/coupons", auth(admin)));
+        assertThat(list.toString()).contains("TEST-FREE");
+        assertThat(post("/api/account/admin/coupons/" + half.get("code").asString() + "/disable", "{}", auth(admin)).statusCode()).isEqualTo(204);
+        assertThat(get("/api/account/payments/coupons/" + half.get("code").asString(), auth(token)).statusCode()).isEqualTo(400);
+    }
+
+    @Test
     void anAnswerAboutAnotherAmountIsNotAPayment() {
         String token = tokenFor(account("tamper@example.test", "un-mot-de-passe-long"), "account");
         String payUrl = read(post("/api/account/payments", "{\"kind\":\"pass\",\"days\":7}", auth(token))).get("payUrl").asString();

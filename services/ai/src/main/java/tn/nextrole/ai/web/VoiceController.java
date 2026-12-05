@@ -23,14 +23,18 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Voice to text (S23, S35, M3): the recorded answer goes to the whisper sidecar of this pod and
- * comes back as text, for the user to read and correct before sending. The audio is never stored
- * nor sent outside the server; only its length is logged.
+ * comes back as text, for the user to read and correct before sending. In a voice call, the answer
+ * comes piece by piece while it is being said (live). The audio is never stored nor sent outside the
+ * server; only its length is logged.
  */
 @RestController
 class VoiceController {
 
-    /** metrics: words and silences of the recording (length, words per minute, long silences, « euh »). */
-    record Transcript(String text, String language, double seconds, JsonNode metrics) {
+    /**
+     * metrics: words and silences of the recording (length, words per minute, long silences, « euh »);
+     * spans: when there was a voice, in seconds from the start.
+     */
+    record Transcript(String text, String language, double seconds, JsonNode metrics, JsonNode spans) {
     }
 
     private static final Logger log = LoggerFactory.getLogger(VoiceController.class);
@@ -47,8 +51,14 @@ class VoiceController {
 
     @PostMapping(path = "/api/ai/voice", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     Transcript transcribe(@AuthenticationPrincipal Jwt jwt, @RequestParam("audio") MultipartFile audio,
-                          @RequestParam(name = "lang", defaultValue = "auto") String lang) {
-        limits.check("voice:" + jwt.getSubject(), 60, Duration.ofHours(1));
+                          @RequestParam(name = "lang", defaultValue = "auto") String lang,
+                          @RequestParam(name = "live", defaultValue = "false") boolean live,
+                          @RequestParam(name = "context", defaultValue = "") String context) {
+        if (live) {
+            limits.check("voice-live:" + jwt.getSubject(), 900, Duration.ofHours(1));
+        } else {
+            limits.check("voice:" + jwt.getSubject(), 60, Duration.ofHours(1));
+        }
         if (audio == null || audio.isEmpty()) {
             throw ApiException.badRequest("no_audio", "Aucun son reçu. Vérifiez le micro.");
         }
@@ -62,9 +72,16 @@ class VoiceController {
             throw ApiException.badRequest("no_audio", "Aucun son reçu. Vérifiez le micro.");
         }
         String language = LANGS.contains(lang) ? lang : "auto";
+        String before = context.length() > 400 ? context.substring(context.length() - 400) : context;
         JsonNode body;
         try {
-            body = whisper.post().uri(u -> u.path("/transcribe").queryParam("lang", language).build())
+            body = whisper.post().uri(u -> {
+                        u.path("/transcribe").queryParam("lang", language);
+                        if (live) {
+                            u.queryParam("live", 1);
+                        }
+                        return before.isBlank() ? u.build() : u.queryParam("context", "{words}").build(before);
+                    })
                     .contentType(MediaType.APPLICATION_OCTET_STREAM)
                     .body(bytes)
                     .retrieve()
@@ -86,9 +103,11 @@ class VoiceController {
         if (body == null) {
             throw unavailable();
         }
-        log.info("Voice: {} s transcribed", body.path("seconds").asDouble());
+        if (!live) {
+            log.info("Voice: {} s transcribed", body.path("seconds").asDouble());
+        }
         return new Transcript(body.path("text").asString(""), body.path("language").asString(""), body.path("seconds").asDouble(),
-                body.path("metrics").isObject() ? body.get("metrics") : null);
+                body.path("metrics").isObject() ? body.get("metrics") : null, body.path("spans").isArray() ? body.get("spans") : null);
     }
 
     private static ApiException unavailable() {

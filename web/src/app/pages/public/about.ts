@@ -25,7 +25,7 @@ import { Icon } from '../../core/icons';
         <section class="ctn abh" aria-labelledby="h-about">
           <div style="display: flex; flex-direction: column; gap: 24px">
             <span class="eyb">À propos</span>
-            <h1 id="h-about">Pourquoi chercher<span class="srf">seul ?</span></h1>
+            <h1 id="h-about">Pourquoi chercher<span class="srf">seul ?</span></h1>
           </div>
           <p>Un CV écrit vite et un entretien préparé seul, ce n’est pas assez. Ici, l’IA écrit avec vous et de vrais recruteurs vous préparent. Vous décidez de tout.</p>
         </section>
@@ -62,15 +62,15 @@ import { Icon } from '../../core/icons';
               <p class="c11 c-sec" style="margin: 0">Avant l’envoi, nous retirons votre nom, vos adresses e-mail, vos numéros de téléphone et vos liens.</p></div>
             <div class="card"><h3 class="h16">Ce qui ne part jamais</h3>
               <ul>
-                <li class="li b13"><svg nrIcon="lock"></svg>Vos coordonnées : vous les ajoutez vous-même au CV</li>
+                <li class="li b13"><svg nrIcon="lock"></svg>Vos coordonnées : vous les ajoutez vous-même au CV</li>
                 <li class="li b13"><svg nrIcon="lock"></svg>Votre e-mail et votre mot de passe</li>
                 <li class="li b13"><svg nrIcon="lock"></svg>L’image de votre caméra</li>
               </ul></div>
             <div class="card"><h3 class="h16">Combien de temps</h3>
               <ul>
-                <li class="li b13"><svg nrIcon="clock"></svg>Vos CV, lettres et candidatures : jusqu’à ce que vous les supprimiez</li>
-                <li class="li b13"><svg nrIcon="clock"></svg>Vos entraînements et leurs rapports : jusqu’à ce que vous les supprimiez</li>
-                <li class="li b13"><svg nrIcon="clock"></svg>Votre compte : jusqu’à ce que vous demandiez sa suppression</li>
+                <li class="li b13"><svg nrIcon="clock"></svg>Vos CV, lettres et candidatures : jusqu’à ce que vous les supprimiez</li>
+                <li class="li b13"><svg nrIcon="clock"></svg>Vos entraînements et leurs rapports : jusqu’à ce que vous les supprimiez</li>
+                <li class="li b13"><svg nrIcon="clock"></svg>Votre compte : jusqu’à ce que vous demandiez sa suppression</li>
               </ul></div>
           </div>
         </section>
@@ -105,11 +105,11 @@ import { Icon } from '../../core/icons';
           </div>
           <div class="k3" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
             <div class="card"><h3 class="h16">Vos droits</h3>
-              <p class="b13" style="margin: 0">Une copie de vos données, ou la suppression de votre compte : écrivez à l’administrateur de la plateforme.</p>
+              <p class="b13" style="margin: 0">Une copie de vos données, ou la suppression de votre compte : écrivez à l’administrateur de la plateforme.</p>
               <a class="c11" routerLink="/confidentialite">Lire la page Confidentialité</a></div>
-            <div class="card"><h3 class="h16">Une question, une idée ?</h3>
+            <div class="card"><h3 class="h16">Une question, une idée ?</h3>
               <p class="b13" style="margin: 0">Écrivez-nous. Une personne vous répond.</p>
-              <span class="b13"><b>contact&#64;nextrole.example</b> <span class="c11 c-sec">· adresse d’exemple</span></span></div>
+              <span class="b13"><b>contact&#64;nextrole.example</b>&ngsp;<span class="c11 c-sec">· adresse d’exemple</span></span></div>
           </div>
         </section>
       </main>

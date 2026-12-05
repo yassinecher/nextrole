@@ -11,5 +11,7 @@
 .mini span{font:400 11px/14px var(--font);color:var(--text-secondary)}
 .fix{display:flex;gap:8px;align-items:flex-start;font:400 13px/19px var(--font)}
 .fix svg{flex:none;margin-top:2px;color:#8a5a00}
-.hrow{display:flex;align-items:center;gap:10px;color:#cfe0d6;font:400 13px/18px var(--font)}
-.hrow svg{flex:none;color:#d7f968}
+.hrow{display:flex;align-items:center;gap:10px;color:var(--text-primary);font:400 13px/18px var(--font)}
+.hrow svg{flex:none;color:var(--text-brand)}
+.hero .hrow{color:var(--text-on-brand-muted)}
+.hero .hrow svg{color:var(--bg-accent)}

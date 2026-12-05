@@ -4,18 +4,16 @@ import { RouterLink } from '@angular/router';
 import { Api, messageOf } from '../../core/api';
 import { fmtDateTime, fmtDt, fmtRating, initials, stars } from '../../core/format';
 import { Icon } from '../../core/icons';
-import { PracticeTabs } from '../practice/common';
 import { Booking, BOOKING_STATUS, CoachCard, LANGUAGE_LABEL, LANGUAGES, SPECIALTIES, SPECIALTY_LABEL } from './common';
 import { pageOf, Pager } from '../../core/pager';
 
 /** S47 Trouver un coach: the directory, the filters, and the candidate's bookings. */
 @Component({
   selector: 'nr-find-coach',
-  imports: [FormsModule, RouterLink, Icon, PracticeTabs, Pager],
+  imports: [FormsModule, RouterLink, Icon, Pager],
   styleUrl: '../../../design/boards/S47-find-coach.css',
   template: `
     <main class="main">
-      <nr-practice-tabs />
       <div class="ph">
         <div class="hd"><h1 class="d28">Trouver un coach</h1>
           <p class="b13 c-sec">De vrais recruteurs, en séance individuelle, pour préparer votre prochain entretien.</p></div>
@@ -65,7 +63,7 @@ import { pageOf, Pager } from '../../core/pager';
                     @for (s of c.specialties.slice(0, 3); track s) { <span class="chip static">{{ specialtyLabel[s] }}</span> }
                     <span class="c11 c-sec">{{ langs(c) }}</span>
                   </div>
-                  @if (c.nextSlot) { <span class="slot"><svg nrIcon="calendar" class="ic-14"></svg>Prochain créneau : {{ dateTime(c.nextSlot) }}</span> }
+                  @if (c.nextSlot) { <span class="slot"><svg nrIcon="calendar" class="ic-14"></svg>Prochain créneau : {{ dateTime(c.nextSlot) }}</span> }
                   @else { <span class="slot late"><svg nrIcon="calendar" class="ic-14"></svg>Pas de créneau libre ces 14 jours</span> }
                   <div class="ft">
                     <span class="b13">@if (c.fromMillimes) { dès <b>{{ dt(c.fromMillimes) }}</b> }</span>
@@ -96,12 +94,12 @@ import { pageOf, Pager } from '../../core/pager';
           </section>
           <section class="card" aria-labelledby="h-how">
             <h2 class="h16" id="h-how">Comment ça marche</h2>
-            <div class="how"><span class="n">1</span><span class="b13">Choisissez un coach et un format : une simulation, un bilan, un programme.</span></div>
+            <div class="how"><span class="n">1</span><span class="b13">Choisissez un coach, puis une séance ou un programme.</span></div>
             <div class="how"><span class="n">2</span><span class="b13">Réservez un créneau et payez dans l’app.</span></div>
-            <div class="how"><span class="n">3</span><span class="b13">Le coach confirme sous 24 h, sinon vous êtes remboursé.</span></div>
+            <div class="how"><span class="n">3</span><span class="b13">Le coach confirme sous 24 h, sinon votre paiement est remboursé.</span></div>
             <div class="how"><span class="n">4</span><span class="b13">La séance a lieu en visio. Vous recevez ensuite son compte rendu.</span></div>
           </section>
-          <div class="callout"><svg nrIcon="shield"></svg><span class="b12">Les avis sont vérifiés : seuls les clients d’une séance terminée peuvent en laisser un.</span></div>
+          <div class="callout"><svg nrIcon="shield"></svg><span class="b12">Les avis sont vérifiés : seuls les clients d’une séance terminée peuvent en laisser un.</span></div>
         </aside>
       </div>
     </main>

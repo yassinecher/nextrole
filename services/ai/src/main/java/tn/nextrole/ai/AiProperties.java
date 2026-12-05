@@ -14,6 +14,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param whisperUrl       voice to text: the whisper sidecar of the same pod
  * @param voiceTimeout     how long one transcription may take on the CPU
  * @param azure            text to voice (Azure AI Speech); off without a key
+ * @param gemini           the voice call (Gemini Live, Google AI Studio); off without a key
  */
 @ConfigurationProperties("nextrole.ai")
 public record AiProperties(
@@ -23,7 +24,8 @@ public record AiProperties(
         @DefaultValue("false") boolean allowLocalHttp,
         @DefaultValue("http://127.0.0.1:9000") String whisperUrl,
         @DefaultValue("150s") Duration voiceTimeout,
-        @DefaultValue Azure azure) {
+        @DefaultValue Azure azure,
+        @DefaultValue Gemini gemini) {
 
     public AiProperties {
         if (keyEncryptionKey == null || keyEncryptionKey.isBlank()) {
@@ -40,6 +42,14 @@ public record AiProperties(
 
         public String baseUrl() {
             return url != null && !url.isBlank() ? url : "https://" + region + ".tts.speech.microsoft.com";
+        }
+    }
+
+    /** @param url tests only: another host than Google's */
+    public record Gemini(String key, @DefaultValue("https://generativelanguage.googleapis.com") String url) {
+
+        public boolean enabled() {
+            return key != null && !key.isBlank();
         }
     }
 

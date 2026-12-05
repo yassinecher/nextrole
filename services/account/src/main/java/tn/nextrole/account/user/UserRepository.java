@@ -122,6 +122,17 @@ public class UserRepository {
         jdbc.sql("update accounts.users set password_hash = ? where id = ?").params(passwordHash, id).update();
     }
 
+    /** The outside sign-ins (Google, GitHub, Microsoft) of the account: unlinked, they open nothing any more. */
+    public List<String> deleteIdentities(UUID id) {
+        return jdbc.sql("delete from accounts.identities where user_id = ? returning provider")
+                .param(id).query(String.class).list();
+    }
+
+    /** Its sessions go with it; its orders stay, without the person (payments.orders, on delete set null). */
+    public boolean delete(UUID id) {
+        return jdbc.sql("delete from accounts.users where id = ?").param(id).update() == 1;
+    }
+
     /** Null keeps the current value. */
     public Optional<UserRow> updateRoleAndStatus(UUID id, String role, String status) {
         return jdbc.sql("""

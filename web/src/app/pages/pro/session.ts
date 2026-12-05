@@ -31,15 +31,14 @@ type Score = 'answers' | 'structure' | 'examples';
             <p class="b13 c-sec">Avec <a [routerLink]="['/pro/clients', b.candidateId]">{{ b.candidateName }}</a> · {{ long(b.startsAt) }} à {{ time(b.startsAt) }} · {{ minutes(b.minutes) }}</p></div>
           <div class="row" style="gap: 8px">
             <a class="btn btn-secondary" routerLink="/pro/messages" [queryParams]="{ client: b.candidateId }"><svg nrIcon="message"></svg>Écrire</a>
-            @if (b.status === 'confirmed' && started()) { <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="done(b)"><svg nrIcon="check"></svg>Marquer terminée</button> }
+            @if (b.status === 'confirmed' && started() && !live()) { <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="done(b)"><svg nrIcon="check"></svg>Marquer terminée</button> }
           </div>
         </div>
         @if (actionError()) { <p class="callout danger" role="alert">{{ actionError() }}</p> }
         @if (b.status === 'confirmed' && live(); as l) {
           <section class="card" aria-labelledby="h-live" style="border-color: #173a2c; display: flex; flex-direction: column; gap: 10px">
             <div class="row between wrap" style="gap: 12px">
-              <div><span class="badge bd-s">En cours</span>
-                <h2 class="h16" id="h-live" style="margin-top: 6px">Séance en cours · {{ l.clock }} · {{ l.left }} min restantes</h2></div>
+              <h2 class="h16" id="h-live">Séance en cours · {{ l.clock }} · {{ l.left }} min restantes</h2>
               <div class="row" style="gap: 8px">
                 @if (b.meetingUrl) { <a class="btn btn-secondary" [href]="b.meetingUrl" target="_blank" rel="noopener noreferrer"><svg nrIcon="video"></svg>Ouvrir la visio</a> }
                 <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="done(b)"><svg nrIcon="check"></svg>Terminer la séance</button>
@@ -47,7 +46,7 @@ type Score = 'answers' | 'structure' | 'examples';
             </div>
             <div class="progress" role="progressbar" aria-label="Temps écoulé" [attr.aria-valuenow]="l.pct" aria-valuemin="0" aria-valuemax="100"
                  style="height: 6px; background: #e4e7e3; border-radius: 3px; overflow: hidden"><span [style.width.%]="l.pct" style="display: block; height: 100%; background: #173a2c"></span></div>
-            <p class="c11 c-sec">Notez chaque question dans la grille pendant la séance : tout est gardé en brouillon. Vos notes restent privées.</p>
+            <p class="c11 c-sec">Notez chaque question dans la grille pendant la séance : tout est gardé en brouillon. Vos notes restent privées.</p>
           </section>
         }
         <div class="cols">
@@ -55,7 +54,7 @@ type Score = 'answers' | 'structure' | 'examples';
             @if (b.status === 'requested') {
               <section class="card" aria-labelledby="h-answer">
                 <h2 class="h16" id="h-answer">Répondre à la demande</h2>
-                <p class="b13 c-sec">Confirmez avant le {{ dateTime(b.confirmBefore) }}. Sans réponse, la réservation est annulée et {{ first(b.candidateName) }} est remboursé.</p>
+                <p class="b13 c-sec">Confirmez avant le {{ dateTime(b.confirmBefore) }}. Sans réponse, la réservation est annulée et le paiement est remboursé.</p>
                 <label class="field"><span class="lbl">Lien de la visio</span>
                   <span class="input"><input type="url" name="meeting" [(ngModel)]="meetingUrl" placeholder="https://meet.jit.si/…"></span>
                   <span class="hint">Il est envoyé à {{ first(b.candidateName) }} une fois la séance confirmée. Vous pouvez l’ajouter plus tard.</span></label>
@@ -70,7 +69,7 @@ type Score = 'answers' | 'structure' | 'examples';
                 <div class="row" style="gap: 8px">
                   <span class="input" style="flex: 1"><input type="url" name="meeting2" [(ngModel)]="meetingUrl" placeholder="https://…" aria-label="Lien de la visio"></span>
                   <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="saveMeeting(b)">Enregistrer</button>
-                  @if (b.meetingUrl) { <a class="btn btn-primary" [href]="b.meetingUrl" target="_blank" rel="noopener noreferrer"><svg nrIcon="video"></svg>Ouvrir</a> }
+                  @if (b.meetingUrl && !live()) { <a class="btn btn-primary" [href]="b.meetingUrl" target="_blank" rel="noopener noreferrer"><svg nrIcon="video"></svg>Ouvrir</a> }
                 </div>
                 <p class="c11 c-sec">La vidéo des séances n’est jamais enregistrée.</p>
               </section>
@@ -87,7 +86,7 @@ type Score = 'answers' | 'structure' | 'examples';
                         <td><span class="input" style="min-height: 34px"><input [ngModel]="g.question" (ngModelChange)="patch(i, { question: $event })" [disabled]="shared()" maxlength="200" [attr.aria-label]="'Question ' + (i + 1)" placeholder="La question"></span>
                           <span class="input" style="min-height: 30px; margin-top: 6px"><input [ngModel]="g.note ?? ''" (ngModelChange)="patch(i, { note: $event })" [disabled]="shared()" maxlength="400" placeholder="Une note (facultatif)" [attr.aria-label]="'Note, question ' + (i + 1)"></span></td>
                         @for (c of scores; track c) {
-                          <td class="n"><span class="sel"><select [ngModel]="g[c]" (ngModelChange)="setScore(i, c, $event)" [disabled]="shared()" [attr.aria-label]="c + ' ' + (i + 1)">
+                          <td class="n" [attr.data-k]="scoreLabel[c]"><span class="sel"><select [ngModel]="g[c]" (ngModelChange)="setScore(i, c, $event)" [disabled]="shared()" [attr.aria-label]="scoreLabel[c] + ', question ' + (i + 1)">
                             <option [ngValue]="null">—</option>@for (n of [1, 2, 3, 4, 5]; track n) { <option [ngValue]="n">{{ n }}</option> }
                           </select><svg nrIcon="chevron-down"></svg></span></td>
                         }
@@ -160,6 +159,7 @@ export class ProSessionPage {
   protected readonly ask = signal<Ask | null>(null);
   protected readonly status = BOOKING_STATUS;
   protected readonly scores: Score[] = ['answers', 'structure', 'examples'];
+  protected readonly scoreLabel: Record<Score, string> = { answers: 'Répond', structure: 'Structure', examples: 'Exemples' };
   protected readonly title = bookingTitle;
   protected readonly time = fmtTime;
   protected readonly dateTime = fmtDateTime;
@@ -303,8 +303,8 @@ export class ProSessionPage {
 
   protected askDecline(b: Booking): void {
     this.ask.set({
-      title: 'Refuser la séance ?',
-      text: `${this.first(b.candidateName)} est prévenu et remboursé. Le créneau se libère.`,
+      title: 'Refuser la séance ?',
+      text: 'La réservation est annulée et le paiement est remboursé. Le créneau se libère.',
       confirm: 'Refuser',
       danger: true,
       run: async () => this.setBooking(await this.api.post<Booking>(`/api/coach/pro/bookings/${b.id}/decline`)),

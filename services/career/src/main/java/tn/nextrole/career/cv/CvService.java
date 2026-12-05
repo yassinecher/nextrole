@@ -14,6 +14,7 @@ import org.springframework.web.client.RestClientException;
 import tn.nextrole.career.clients.AccountClient;
 import tn.nextrole.career.clients.AiClient;
 import tn.nextrole.career.cv.CvRepository.CvRow;
+import tn.nextrole.career.cv.CvRepository.Meta;
 import tn.nextrole.career.profile.ProfileService;
 import tn.nextrole.platform.db.Rls;
 import tn.nextrole.platform.web.ApiException;
@@ -24,21 +25,41 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The CV in French and English (S24, S05, S28): made from the profile with the AI, edited by the
- * candidate, kept in versions, translated by the AI where a side is missing. The AI never reads the
- * name or the contact details; the AI calls run outside any transaction.
+ * The CVs of a candidate in French and English (S24, S05, S28, lot CV-1): made from the profile with
+ * the AI, blank or copied, edited by the candidate, each kept in its own versions, translated by the
+ * AI where a side is missing. One of them is the primary CV: the one /api/career/cv, the CV of an
+ * offer, the candidate context and coach read. The AI never reads the name or the contact details;
+ * the AI calls run outside any transaction.
  */
 @Service
 public class CvService {
 
-    public record CvView(JsonNode tree, int version, OffsetDateTime updatedAt, String aiError) {
+    public record CvView(UUID id, String name, String targetRole, String sector, UUID applicationId, UUID jobId,
+                         boolean primary, JsonNode tree, int version, OffsetDateTime updatedAt, String aiError) {
+
+        static CvView of(CvRow row, String aiError) {
+            Meta m = row.meta();
+            return new CvView(m.id(), m.name(), m.targetRole(), m.sector(), m.applicationId(), m.jobId(), m.primary(),
+                    row.tree(), row.version(), row.updatedAt(), aiError);
+        }
     }
 
     record CreateRequest(String language, String email, String phone, boolean empty) {
     }
 
+    /** A new CV of « Mes CV »: {@code from} is empty, profile or copy (of {@code sourceId}). */
+    record NewCv(String from, UUID sourceId, String name, String targetRole, String sector, UUID applicationId, UUID jobId,
+                 String language, String email, String phone) {
+    }
+
+    record Details(String name, String targetRole, String sector, UUID applicationId, UUID jobId) {
+    }
+
     static final String WRITE_FALLBACK = "L’IA ne répond pas : votre CV reprend les mots de votre profil. "
             + "Vous pourrez le refaire avec l’IA plus tard.";
+
+    /** CVs per candidate. */
+    static final int MAX_CVS = 20;
 
     private static final String WRITE_SYSTEM = """
             Tu écris le CV d’un candidat en Tunisie, en français et en anglais, à partir de son profil (en JSON).
@@ -46,7 +67,8 @@ public class CvService {
             date ou résultat en plus. Tu peux reformuler, raccourcir et corriger les fautes.
             - title : le titre du CV, d’après le poste visé, en 6 mots au plus.
             - summary : 2 ou 3 phrases courtes, sans « je », qui disent le métier, les points forts prouvés par le profil
-              et ce que le candidat cherche.
+              et ce que le candidat cherche. Mets en gras avec **…** de 2 à 4 faits clés du profil : le métier, les années
+              d’expérience, les technologies principales, un résultat chiffré réel. Chaque phrase commence par une majuscule.
             - entries : pour chaque entrée du profil, avec le même id : le titre, et de 2 à 4 bullets qui commencent par
               un verbe d’action, une idée chacun. Mets en gras avec **…** au plus un outil ou un résultat clé par entrée.
               Pour une formation (kind education), le titre seulement, sans bullets.
@@ -89,122 +111,236 @@ public class CvService {
         this.rls = rls;
     }
 
-    /** The CV of a candidate for another service (a coach the candidate shares it with). */
+    // ---------------------------------------------------------------- the primary CV (other modules, /api/career/cv)
+
+    /** The primary CV of a candidate for another service (a coach the candidate shares it with). */
     public Optional<CvView> shared(UUID userId) {
-        return rls.asSystem(() -> repo.find(userId)).map(r -> new CvView(r.tree(), r.version(), r.updatedAt(), null));
+        return rls.asSystem(() -> repo.primary(userId)).map(r -> CvView.of(r, null));
     }
 
-    /** The candidate's own CV (the CV of an offer, the letter). */
+    /** The candidate's own primary CV (the CV of an offer, the letter, the context). */
     public Optional<CvView> find(UUID userId) {
-        return repo.find(userId).map(r -> new CvView(r.tree(), r.version(), r.updatedAt(), null));
+        return repo.primary(userId).map(r -> CvView.of(r, null));
     }
 
     CvView get(UUID userId) {
-        return repo.find(userId).map(r -> new CvView(r.tree(), r.version(), r.updatedAt(), null))
-                .orElseThrow(CvService::noCv);
+        return find(userId).orElseThrow(CvService::noCv);
     }
 
-    /** The CV from the profile; made again, it keeps the template and the contact details already typed. */
+    private UUID primaryId(UUID userId) {
+        return repo.primary(userId).map(CvRow::id).orElseThrow(CvService::noCv);
+    }
+
+    /**
+     * The first CV from the profile (or blank); made again, the primary CV becomes a new version and
+     * keeps its template and the contact details already typed.
+     */
     CvView create(UUID userId, CreateRequest request) {
-        limits.check("cv-create:" + userId, 6, Duration.ofHours(1));
-        if (request.empty()) {
-            return createEmpty(userId, request);
-        }
-        JsonNode profile = profiles.doc(userId);
-        if (profile.path("entries").isEmpty() && profile.path("target").asString("").isBlank()) {
-            throw ApiException.conflict("profile_empty",
-                    "Votre profil est vide : faites d’abord l’entretien de départ, ou remplissez votre profil.");
-        }
-        String lang = "en".equals(request.language()) ? "en" : "fr";
-        JsonNode written = null;
-        String aiError = null;
-        try {
-            AiClient.Result result = ai.chat("cv.write", List.of(
-                            new AiClient.Message("system", WRITE_SYSTEM),
-                            new AiClient.Message("user", "Profil du candidat :\n" + CvTree.facts(profile))),
-                    4000, 0.3, true, account.nameParts(userId));
-            written = result.data();
-            if (written == null || !written.isObject()) {
-                log.warn("Unusable CV from the AI");
-                aiError = WRITE_FALLBACK;
-                written = null;
-            }
-        } catch (ApiException e) {
-            log.warn("No CV from the AI: {} {}", e.status(), e.code());
-            aiError = WRITE_FALLBACK;
-        }
-        Optional<CvRow> before = repo.find(userId);
-        String email = blankToNull(request.email());
-        String phone = blankToNull(request.phone());
-        if (before.isPresent()) {
-            JsonNode header = before.get().tree().path("header");
-            email = email != null ? email : blankToNull(CvTree.pick(header.get("email"), lang));
-            phone = phone != null ? phone : blankToNull(CvTree.pick(header.get("phone"), lang));
-        }
-        ObjectNode tree = CvTree.fromProfile(profile, written, new CvTree.Contact(name(userId), email, phone), lang);
-        before.ifPresent(b -> tree.set("design", CvTree.clean(b.tree()).get("design")));
-        tx.executeWithoutResult(s -> {
-            repo.put(userId, tree);
-            repo.snapshot(userId, tree, before.isPresent() ? "Refait depuis votre profil" : "Créé depuis votre profil");
-        });
-        CvRow row = repo.find(userId).orElseThrow();
-        return new CvView(row.tree(), row.version(), row.updatedAt(), aiError);
-    }
-
-    /** « Partir d’un CV vide » (S22): the header and empty sections, for a CV the candidate writes; never over an existing CV. */
-    private CvView createEmpty(UUID userId, CreateRequest request) {
-        if (repo.find(userId).isPresent()) {
+        Optional<CvRow> primary = repo.primary(userId);
+        if (request.empty() && primary.isPresent()) {
             throw ApiException.conflict("cv_exists", "Vous avez déjà un CV.");
         }
-        ObjectNode tree = CvTree.empty(new CvTree.Contact(name(userId), blankToNull(request.email()), blankToNull(request.phone())));
-        tx.executeWithoutResult(s -> {
-            repo.put(userId, tree);
-            repo.snapshot(userId, tree, "CV vide");
-        });
-        return get(userId);
+        if (primary.isPresent()) {
+            return remake(userId, primary.get().id(), request.language(), request.email(), request.phone());
+        }
+        return createCv(userId, new NewCv(request.empty() ? "empty" : "profile", null, null, null, null, null, null,
+                request.language(), request.email(), request.phone()));
     }
 
     CvView save(UUID userId, JsonNode tree, int version, String note) {
-        ObjectNode clean = CvTree.clean(tree);
-        tx.executeWithoutResult(s -> {
-            if (!repo.update(userId, clean, version)) {
-                throw repo.find(userId).isEmpty() ? noCv() : changed();
-            }
-            repo.snapshot(userId, clean, blankToNull(note));
-        });
-        return get(userId);
+        return save(userId, primaryId(userId), tree, version, note);
     }
 
     List<CvRepository.VersionRow> versions(UUID userId) {
-        return repo.versions(userId);
+        return repo.primary(userId).map(r -> repo.versions(userId, r.id())).orElse(List.of());
     }
 
-    JsonNode version(UUID versionId) {
-        return repo.version(versionId).orElseThrow(ApiException::notFound);
+    JsonNode version(UUID userId, UUID versionId) {
+        UUID cvId = repo.primary(userId).map(CvRow::id).orElseThrow(ApiException::notFound);
+        return version(userId, cvId, versionId).tree();
     }
 
     CvView restore(UUID userId, UUID versionId) {
-        JsonNode tree = repo.version(versionId).orElseThrow(ApiException::notFound);
-        int n = repo.versionNumber(versionId).orElseThrow(ApiException::notFound);
+        return restore(userId, primaryId(userId), versionId);
+    }
+
+    CvView translate(UUID userId, String to, int version) {
+        return translate(userId, primaryId(userId), to, version);
+    }
+
+    // ---------------------------------------------------------------- « Mes CV »
+
+    List<CvRepository.Summary> list(UUID userId) {
+        return repo.list(userId);
+    }
+
+    public CvView get(UUID userId, UUID cvId) {
+        return CvView.of(row(userId, cvId), null);
+    }
+
+    /** A new CV: blank, from the profile (with the AI) or a copy of one of the candidate's CVs. */
+    CvView createCv(UUID userId, NewCv request) {
+        limits.check("cv-create:" + userId, 12, Duration.ofHours(1));
+        if (repo.list(userId).size() >= MAX_CVS) {
+            throw ApiException.conflict("too_many_cvs", "Vous avez déjà " + MAX_CVS + " CV. Supprimez-en un d’abord.");
+        }
+        UUID applicationId = checkApplication(userId, request.applicationId());
+        UUID jobId = checkJob(request.jobId());
+        String targetRole = blankToNull(request.targetRole());
+        String name = blankToNull(request.name());
+        ObjectNode tree;
+        String note;
+        String aiError = null;
+        switch (request.from() == null ? "profile" : request.from()) {
+            case "empty" -> {
+                tree = CvTree.empty(new CvTree.Contact(name(userId), blankToNull(request.email()), blankToNull(request.phone())));
+                note = "CV vide";
+            }
+            case "copy" -> {
+                CvRow source = repo.find(userId, request.sourceId() == null ? new UUID(0, 0) : request.sourceId())
+                        .orElseThrow(ApiException::notFound);
+                tree = CvTree.clean(source.tree());
+                note = cut("Copié de « " + source.meta().name() + " »", 120);
+                name = name != null ? name : cut("Copie de " + source.meta().name(), 80);
+                targetRole = targetRole != null ? targetRole : source.meta().targetRole();
+            }
+            case "profile" -> {
+                Written written = write(userId, request.language(), blankToNull(request.email()), blankToNull(request.phone()),
+                        repo.primary(userId));
+                tree = written.tree();
+                aiError = written.aiError();
+                note = "Créé depuis votre profil";
+            }
+            default -> throw ApiException.badRequest("bad_from", "Choix inconnu.");
+        }
+        Meta meta = new Meta(null, name != null ? name : targetRole != null ? cut(targetRole, 80) : "Mon CV", targetRole,
+                blankToNull(request.sector()), applicationId, jobId, false);
+        String finalNote = note;
+        UUID id = tx.execute(s -> {
+            UUID created = repo.insert(userId, meta, tree);
+            repo.snapshot(userId, created, tree, finalNote);
+            return created;
+        });
+        return CvView.of(row(userId, id), aiError);
+    }
+
+    /** The CV made again from the profile with the AI: a new version; the template and contact details stay. */
+    CvView remake(UUID userId, UUID cvId, String language, String email, String phone) {
+        limits.check("cv-create:" + userId, 12, Duration.ofHours(1));
+        CvRow before = row(userId, cvId);
+        Written written = write(userId, language, blankToNull(email), blankToNull(phone), Optional.of(before));
+        ObjectNode tree = written.tree();
+        tree.set("design", CvTree.clean(before.tree()).get("design"));
+        tx.executeWithoutResult(s -> {
+            repo.replace(userId, cvId, tree);
+            repo.snapshot(userId, cvId, tree, "Refait depuis votre profil");
+        });
+        return CvView.of(row(userId, cvId), written.aiError());
+    }
+
+    CvView details(UUID userId, UUID cvId, Details d) {
+        String name = blankToNull(d.name());
+        if (name == null) {
+            throw ApiException.badRequest("bad_name", "Donnez un nom au CV.");
+        }
+        UUID applicationId = checkApplication(userId, d.applicationId());
+        UUID jobId = checkJob(d.jobId());
+        if (!repo.details(userId, cvId, name, blankToNull(d.targetRole()), blankToNull(d.sector()), applicationId, jobId)) {
+            throw ApiException.notFound();
+        }
+        return get(userId, cvId);
+    }
+
+    CvView makePrimary(UUID userId, UUID cvId) {
+        tx.executeWithoutResult(s -> {
+            if (!repo.lockAll(userId).contains(cvId)) {
+                throw ApiException.notFound();
+            }
+            repo.setPrimary(userId, cvId);
+        });
+        return get(userId, cvId);
+    }
+
+    /** Deletes a CV and its versions; never the last one. The primary one gone, the CV changed last takes its place. */
+    void delete(UUID userId, UUID cvId) {
+        tx.executeWithoutResult(s -> {
+            List<UUID> ids = repo.lockAll(userId);
+            if (!ids.contains(cvId)) {
+                throw ApiException.notFound();
+            }
+            if (ids.size() == 1) {
+                throw ApiException.conflict("last_cv", "C’est votre seul CV : vous ne pouvez pas le supprimer.");
+            }
+            boolean wasPrimary = ids.getFirst().equals(cvId) && repo.primary(userId).map(r -> r.id().equals(cvId)).orElse(false);
+            repo.delete(userId, cvId);
+            if (wasPrimary) {
+                repo.setPrimary(userId, ids.stream().filter(id -> !id.equals(cvId)).findFirst().orElseThrow());
+            }
+        });
+    }
+
+    public CvView save(UUID userId, UUID cvId, JsonNode tree, int version, String note) {
         ObjectNode clean = CvTree.clean(tree);
         tx.executeWithoutResult(s -> {
-            repo.put(userId, clean);
-            repo.snapshot(userId, clean, "Version " + n + " reprise");
+            if (!repo.update(userId, cvId, clean, version)) {
+                throw repo.find(userId, cvId).isEmpty() ? ApiException.notFound() : changed();
+            }
+            repo.snapshot(userId, cvId, clean, blankToNull(note));
         });
-        return get(userId);
+        return get(userId, cvId);
+    }
+
+    List<CvRepository.VersionRow> versions(UUID userId, UUID cvId) {
+        row(userId, cvId);
+        return repo.versions(userId, cvId);
+    }
+
+    CvRepository.VersionTree version(UUID userId, UUID cvId, UUID versionId) {
+        return repo.version(userId, cvId, versionId).orElseThrow(ApiException::notFound);
+    }
+
+    CvView restore(UUID userId, UUID cvId, UUID versionId) {
+        CvRepository.VersionTree v = version(userId, cvId, versionId);
+        ObjectNode clean = CvTree.clean(v.tree());
+        tx.executeWithoutResult(s -> {
+            repo.replace(userId, cvId, clean);
+            repo.snapshot(userId, cvId, clean, "Version " + v.n() + " reprise");
+        });
+        return get(userId, cvId);
+    }
+
+    /** Two versions of one CV, section by section; without {@code to}, the CV as it is now. */
+    ObjectNode compare(UUID userId, UUID cvId, UUID from, UUID to) {
+        CvRepository.VersionTree a = version(userId, cvId, from);
+        ObjectNode out = json.createObjectNode();
+        out.set("from", side(a.id(), a.n(), a.note(), a.createdAt()));
+        JsonNode after;
+        if (to == null) {
+            CvRow now = row(userId, cvId);
+            out.set("to", side(null, null, "Version actuelle", now.updatedAt()));
+            after = now.tree();
+        } else {
+            CvRepository.VersionTree b = version(userId, cvId, to);
+            out.set("to", side(b.id(), b.n(), b.note(), b.createdAt()));
+            after = b.tree();
+        }
+        ArrayNode parts = CvCompare.diff(CvTree.clean(a.tree()), CvTree.clean(after));
+        out.put("changed", parts.valueStream().filter(p -> !"same".equals(p.path("status").asString())).count());
+        out.set("parts", parts);
+        return out;
     }
 
     /** Fills, with the AI, the texts written in one language only. */
-    CvView translate(UUID userId, String to, int version) {
+    CvView translate(UUID userId, UUID cvId, String to, int version) {
         limits.check("cv-translate:" + userId, 10, Duration.ofHours(1));
-        CvRow row = repo.find(userId).orElseThrow(CvService::noCv);
+        CvRow row = row(userId, cvId);
         if (row.version() != version) {
             throw changed();
         }
         ObjectNode tree = CvTree.clean(row.tree());
         List<CvTree.Missing> missing = CvTree.missing(tree, to);
         if (missing.isEmpty()) {
-            return new CvView(row.tree(), row.version(), row.updatedAt(), null);
+            return CvView.of(row, null);
         }
         List<CvTree.Missing> batch = missing.subList(0, Math.min(missing.size(), BATCH));
         ArrayNode items = json.createArrayNode();
@@ -236,15 +372,89 @@ public class CvService {
         }
         ObjectNode clean = CvTree.clean(tree);
         tx.executeWithoutResult(s -> {
-            if (!repo.update(userId, clean, row.version())) {
+            if (!repo.update(userId, cvId, clean, row.version())) {
                 throw changed();
             }
-            repo.snapshot(userId, clean, "en".equals(to) ? "Traduit en anglais par l’IA" : "Traduit en français par l’IA");
+            repo.snapshot(userId, cvId, clean, "en".equals(to) ? "Traduit en anglais par l’IA" : "Traduit en français par l’IA");
         });
-        CvView saved = get(userId);
         String rest = missing.size() > batch.size() || done < batch.size()
                 ? "Une partie reste à traduire : relancez la traduction." : null;
-        return new CvView(saved.tree(), saved.version(), saved.updatedAt(), rest);
+        return CvView.of(row(userId, cvId), rest);
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private record Written(ObjectNode tree, String aiError) {
+    }
+
+    /** The CV written from the profile by the AI (the profile's words when the AI is down), outside any transaction. */
+    private Written write(UUID userId, String language, String email, String phone, Optional<CvRow> before) {
+        JsonNode profile = profiles.doc(userId);
+        if (profile.path("entries").isEmpty() && profile.path("target").asString("").isBlank()) {
+            throw ApiException.conflict("profile_empty",
+                    "Votre profil est vide : faites d’abord l’entretien de départ, ou remplissez votre profil.");
+        }
+        String lang = "en".equals(language) ? "en" : "fr";
+        JsonNode written = null;
+        String aiError = null;
+        try {
+            AiClient.Result result = ai.chat("cv.write", List.of(
+                            new AiClient.Message("system", WRITE_SYSTEM),
+                            new AiClient.Message("user", "Profil du candidat :\n" + CvTree.facts(profile))),
+                    4000, 0.3, true, account.nameParts(userId));
+            written = result.data();
+            if (written == null || !written.isObject()) {
+                log.warn("Unusable CV from the AI");
+                aiError = WRITE_FALLBACK;
+                written = null;
+            }
+        } catch (ApiException e) {
+            log.warn("No CV from the AI: {} {}", e.status(), e.code());
+            aiError = WRITE_FALLBACK;
+        }
+        if (before.isPresent()) {
+            JsonNode header = before.get().tree().path("header");
+            email = email != null ? email : blankToNull(CvTree.pick(header.get("email"), lang));
+            phone = phone != null ? phone : blankToNull(CvTree.pick(header.get("phone"), lang));
+        }
+        ObjectNode tree = CvTree.fromProfile(profile, written, new CvTree.Contact(name(userId), email, phone), lang);
+        before.ifPresent(b -> tree.set("design", CvTree.clean(b.tree()).get("design")));
+        return new Written(tree, aiError);
+    }
+
+    private CvRow row(UUID userId, UUID cvId) {
+        return repo.find(userId, cvId).orElseThrow(ApiException::notFound);
+    }
+
+    private UUID checkApplication(UUID userId, UUID applicationId) {
+        if (applicationId != null && !repo.ownsApplication(userId, applicationId)) {
+            throw ApiException.notFound();
+        }
+        return applicationId;
+    }
+
+    private UUID checkJob(UUID jobId) {
+        if (jobId != null && !repo.jobExists(jobId)) {
+            throw ApiException.notFound();
+        }
+        return jobId;
+    }
+
+    private ObjectNode side(UUID id, Integer n, String note, OffsetDateTime at) {
+        ObjectNode o = json.createObjectNode();
+        o.put("id", id == null ? null : id.toString());
+        if (n == null) {
+            o.putNull("n");
+        } else {
+            o.put("n", n);
+        }
+        o.put("note", note);
+        o.put("createdAt", at == null ? null : at.toString());
+        return o;
+    }
+
+    private static String cut(String s, int max) {
+        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
     }
 
     private String name(UUID userId) {

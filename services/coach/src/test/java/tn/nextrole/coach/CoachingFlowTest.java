@@ -91,6 +91,9 @@ class CoachingFlowTest extends ServiceIntegrationTest {
         assertThat(read(applied).get("status").asString()).isEqualTo("pending");
         assertThat(post("/api/coach/applications", application, amiraCandidate).statusCode()).isEqualTo(409);
         assertThat(get("/api/coach/admin/coaches", amiraCandidate).statusCode()).isEqualTo(403);
+        // Until she is approved, only she reads her profile (row-level security)
+        assertThat(get("/api/coach/coaches/" + amira, sarraToken).statusCode()).isEqualTo(404);
+        assertThat(get("/api/coach/coaches/" + amira, amiraCandidate).statusCode()).isEqualTo(200);
 
         JsonNode pending = read(get("/api/coach/admin/coaches?status=pending", admin));
         assertThat(pending.get("items").get(0).get("name").asString()).isEqualTo("Amira Ben Salem");
@@ -281,7 +284,18 @@ class CoachingFlowTest extends ServiceIntegrationTest {
         assertThat(get("/api/coach/pro/home", bearer(nour, "coach", "coach")).statusCode()).isEqualTo(404);
         post("/api/coach/admin/coaches/" + amira + "/decision", Map.of("decision", "suspend"), admin);
         assertThat(read(get("/api/coach/coaches", sarraToken))).isEmpty();
+        assertThat(get("/api/coach/coaches/" + amira, sarraToken).statusCode()).isEqualTo(404);
         assertThat(outbox(Event.Types.COACH_STATUS_CHANGED)).isEqualTo(2);
+        // 12. Sarra closes her account: her paid session to come is cancelled and refunded, her data goes
+        int before = outbox(Event.Types.BOOKING_REFUND_DUE);
+        EventHandler deleted = handlers.stream().filter(h -> h.type().equals(Event.Types.USER_DELETED)).findFirst().orElseThrow();
+        rls.asSystem(() -> deleted.handle(new Event(UUID.randomUUID(), Event.Types.USER_DELETED, OffsetDateTime.now(),
+                JSON.readTree("{\"userId\":\"" + sarra + "\"}"))));
+        assertThat(outbox(Event.Types.BOOKING_REFUND_DUE)).isEqualTo(before + 1);
+        assertThat(rls.asSystem(() -> jdbc.sql("select status from coach.bookings where id = ?").param(UUID.fromString(late))
+                .query(String.class).single())).isEqualTo("cancelled");
+        assertThat(rls.asSystem(() -> jdbc.sql("select count(*) from coach.bookings where candidate_id = ? and status in "
+                + "('awaiting_payment', 'requested', 'confirmed')").param(sarra).query(Integer.class).single())).isZero();
     }
 
     /** A free slot well after the 24-hour notice, so that the seconds of the test never matter. */

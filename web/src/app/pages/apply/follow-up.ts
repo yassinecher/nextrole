@@ -49,7 +49,7 @@ import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind } from './model';
                   <label class="field"><span class="lbl">Objet</span><span class="input"><input [(ngModel)]="subject" name="subject" maxlength="200"></span></label>
                   <label class="field"><span class="lbl">Message</span><span class="input area"><textarea rows="11" [(ngModel)]="body" name="body" maxlength="4000"></textarea></span></label>
                 </div>
-                <p class="c11 c-sec">Votre nom et votre numéro sont ajoutés ici, après la rédaction : ils ne sont jamais envoyés à l’IA.</p>
+                <p class="c11 c-sec">Votre nom et votre numéro sont ajoutés ici, après la rédaction : ils ne sont jamais envoyés à l’IA.</p>
                 <div class="row wrap" style="gap: 8px">
                   <button class="btn btn-secondary" type="button" (click)="copy()"><svg nrIcon="copy"></svg>Copier le message</button>
                   <a class="btn btn-secondary" [href]="mailto()"><svg nrIcon="mail"></svg>Ouvrir dans ma messagerie</a>
@@ -85,7 +85,7 @@ import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind } from './model';
             </section>
             <section class="card" aria-labelledby="h-tips">
               <h2 class="h16" id="h-tips">Une bonne relance</h2>
-              <p class="tip b13"><svg nrIcon="check" class="ic-12"></svg>Courte : trois ou quatre phrases.</p>
+              <p class="tip b13"><svg nrIcon="check" class="ic-12"></svg>Courte : trois ou quatre phrases.</p>
               <p class="tip b13"><svg nrIcon="check" class="ic-12"></svg>Rappelez le poste et la date d’envoi.</p>
               <p class="tip b13"><svg nrIcon="check" class="ic-12"></svg>Ajoutez un fait utile pour le poste, sans recopier la lettre.</p>
               <p class="tip b13"><svg nrIcon="check" class="ic-12"></svg>Sans réponse une semaine après, un appel suffit.</p>
@@ -129,7 +129,7 @@ export class FollowUpPage extends ApplicationBase {
 
   protected draft(): void {
     void this.run('draft', () => this.api.post<Detail>(this.url('/follow-up'), { tone: this.tone, length: this.length, lang: this.lang }),
-      'Message rédigé : relisez-le');
+      'Message rédigé : relisez-le');
   }
 
   protected mailto(): string {
@@ -141,7 +141,7 @@ export class FollowUpPage extends ApplicationBase {
       await navigator.clipboard.writeText(`${this.subject}\n\n${this.body}`);
       this.toast.ok('Message copié');
     } catch {
-      this.toast.error('La copie a échoué : sélectionnez le texte à la main.');
+      this.toast.error('La copie a échoué : sélectionnez le texte à la main.');
     }
   }
 

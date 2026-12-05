@@ -61,14 +61,14 @@ import { CONTRACTS, CvView, InterviewView, Lang, ProfileView, WORK_MODES, draft,
               </div>
             </section>
             <section class="card" aria-labelledby="h-cvsec">
-              <div class="card-h"><h2 class="h16" id="h-cvsec">Votre CV : ce qui sera écrit</h2><span class="c11 c-sec">Modèle Original · français et anglais</span></div>
+              <div class="card-h"><h2 class="h16" id="h-cvsec">Votre CV : ce qui sera écrit</h2><span class="c11 c-sec">Modèle Original · français et anglais</span></div>
               <div class="grid3">
                 <div class="st"><span class="row between"><b class="t13">Résumé</b><span class="badge bd-n">À la création</span></span><span class="p12 c-sec">2 ou 3 phrases, écrites par l’IA à partir de votre profil.</span></div>
                 @for (s of sectionTiles(); track s.title) {
                   <div class="st"><span class="row between"><b class="t13">{{ s.title }}</b><span class="c11m c-sec">{{ s.n }}</span></span><span class="p12 c-sec">{{ s.text }}</span></div>
                 }
               </div>
-              <p class="c11 c-sec">L’IA reformule vos mots, sans rien ajouter : aucun chiffre, outil ou diplôme que vous n’avez pas donné.</p>
+              <p class="c11 c-sec">L’IA reformule vos mots, sans rien ajouter : aucun chiffre, outil ou diplôme que vous n’avez pas donné.</p>
             </section>
           </div>
           <aside class="sc">
@@ -82,7 +82,7 @@ import { CONTRACTS, CvView, InterviewView, Lang, ProfileView, WORK_MODES, draft,
             }
             <button class="btn btn-primary btn-lg btn-block" type="button" [disabled]="busy() || empty()" (click)="create()">
               {{ hasCv() ? 'Refaire mon CV depuis le profil' : 'Créer mon CV' }}<svg nrIcon="arrow-right"></svg></button>
-            @if (empty()) { <p class="c11 c-warn">Votre profil est vide : répondez d’abord à quelques questions.</p> }
+            @if (empty()) { <p class="c11 c-warn">Votre profil est vide : répondez d’abord à quelques questions.</p> }
             @if (interview()?.status === 'active') { <a class="btn btn-secondary btn-block" routerLink="/app/entretien-de-depart">Revenir à l’entretien</a> }
             <p class="c11 c-sec">Vous pourrez tout modifier dans Profil et CV. {{ hasCv() ? 'Votre CV actuel reste dans l’historique des versions.' : '' }}</p>
             <div class="hero"><span class="ov c-lime">Ensuite</span><b class="t14">Vos premières offres</b>

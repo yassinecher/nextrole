@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import tn.nextrole.platform.security.ActorContext;
@@ -30,23 +31,31 @@ class PracticeController {
     record NewSessionBody(
             @NotNull @Pattern(regexp = "general|bank|offer", message = "Type de séance inconnu.") String source,
             @Min(1) @Max(8) Integer count,
-            @Pattern(regexp = "fr|en|ar", message = "Langue inconnue.") String language,
+            @Pattern(regexp = "fr|en|ar|tn", message = "Langue inconnue.") String language,
             @Min(0) @Max(30) Integer thinkSeconds,
             @Size(max = 12) List<UUID> questionIds,
             @Size(max = 12) List<UUID> bankIds,
             UUID offerId,
-            @Pattern(regexp = "text|audio|video", message = "Mode inconnu.") String mode) {
+            @Pattern(regexp = "text|audio|video", message = "Mode inconnu.") String mode,
+            @Pattern(regexp = "intro|motivation|behavioral|situational|strength|weakness|technical|project", message = "Type inconnu.") String focus) {
     }
 
     record AnswerBody(@NotBlank(message = "Écrivez votre réponse.") @Size(max = 6000, message = "6 000 caractères au plus.") String answer,
-                      tools.jackson.databind.JsonNode metrics) {
+                      tools.jackson.databind.JsonNode metrics, Boolean withFeedback, Boolean more) {
+    }
+
+    record ListenBody(@NotBlank @Size(max = 6000) String text) {
+    }
+
+    /** A question asked aloud by the voice of the call; without it, the AI writes the next one. */
+    record NextBody(@Size(min = 5, max = 600) String text) {
     }
 
     record ModeBody(@NotNull @Pattern(regexp = "text|audio|video", message = "Mode inconnu.") String mode) {
     }
 
     record BankBody(
-            @NotNull @Pattern(regexp = "intro|motivation|behavioral|strength|weakness|technical|project", message = "Type inconnu.") String kind,
+            @NotNull @Pattern(regexp = "intro|motivation|behavioral|situational|strength|weakness|technical|project", message = "Type inconnu.") String kind,
             @NotBlank @Size(min = 5, max = 600, message = "Entre 5 et 600 caractères.") String text,
             @Size(max = 600) String expects) {
     }
@@ -80,7 +89,7 @@ class PracticeController {
             think = 0;
         }
         return practice.create(me(), new PracticeService.NewSession(body.source(), body.count(), body.language(), think,
-                body.offerId(), body.questionIds(), body.bankIds(), body.mode() == null ? "text" : body.mode()));
+                body.offerId(), body.questionIds(), body.bankIds(), body.mode() == null ? "text" : body.mode(), body.focus()));
     }
 
     @GetMapping("/sessions/{id}")
@@ -113,7 +122,14 @@ class PracticeController {
     @PutMapping("/sessions/{id}/questions/{questionId}/answer")
     PracticeService.QuestionView answer(@PathVariable UUID id, @PathVariable UUID questionId,
                                         @Valid @RequestBody AnswerBody body) {
-        return practice.answer(me(), id, questionId, body.answer(), body.metrics());
+        return practice.answer(me(), id, questionId, body.answer(), body.metrics(), body.withFeedback() == null || body.withFeedback(),
+                Boolean.TRUE.equals(body.more()));
+    }
+
+    /** At a pause of the voice call: what the AI understood of the words so far. Nothing is saved. */
+    @PostMapping("/sessions/{id}/questions/{questionId}/listen")
+    PracticeService.Heard listen(@PathVariable UUID id, @PathVariable UUID questionId, @Valid @RequestBody ListenBody body) {
+        return practice.listen(me(), id, questionId, body.text().strip());
     }
 
     @DeleteMapping("/sessions/{id}/questions/{questionId}/answer")
@@ -122,8 +138,21 @@ class PracticeController {
     }
 
     @PostMapping("/sessions/{id}/questions/{questionId}/feedback")
-    PracticeService.QuestionView feedback(@PathVariable UUID id, @PathVariable UUID questionId) {
-        return practice.feedback(me(), id, questionId);
+    PracticeService.QuestionView feedback(@PathVariable UUID id, @PathVariable UUID questionId,
+                                          @RequestParam(name = "again", defaultValue = "true") boolean again) {
+        return practice.feedback(me(), id, questionId, again);
+    }
+
+    /** Writes the next question while the candidate answers the current one (nothing when all are there). */
+    @PostMapping("/sessions/{id}/next")
+    PracticeService.SessionView next(@PathVariable UUID id, @Valid @RequestBody(required = false) NextBody body) {
+        return body == null || body.text() == null ? practice.next(me(), id) : practice.asked(me(), id, body.text().strip());
+    }
+
+    /** The voice call with Gemini Live: where the browser connects. */
+    @PostMapping("/sessions/{id}/call")
+    tn.nextrole.coach.clients.AiClient.Door call(@PathVariable UUID id) {
+        return practice.call(me(), id);
     }
 
     @GetMapping("/progress")

@@ -1,7 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Api } from '../../core/api';
-import { fmtDateTime, fmtDay, initials } from '../../core/format';
+import { fmtDateTime, fmtDay, initials, plural } from '../../core/format';
 import { Icon, IconName } from '../../core/icons';
 
 interface Account { id: string; displayName: string; role: 'candidate' | 'coach' | 'admin'; status: 'active' | 'disabled'; createdAt: string }
@@ -28,15 +28,15 @@ const ROLE: Record<string, string> = { candidate: 'Candidat', coach: 'Coach', ad
   template: `
     <main class="main">
       <div class="ph"><div class="hd"><h1 class="d28">Vue d’ensemble</h1>
-        <p class="b13 c-sec">Des chiffres seulement : vous ne voyez ni les CV, ni les réponses, ni les lettres des candidats.</p></div></div>
+        <p class="b13 c-sec">Des chiffres seulement : vous ne voyez ni les CV, ni les réponses, ni les lettres des candidats.</p></div></div>
 
       <div class="stats6">
-        <div class="metric"><span class="c11 c-sec">Candidats</span><b class="d28">{{ accounts()?.byRole?.['candidate'] ?? '–' }}</b><span class="c11 c-sec">{{ accounts()?.byRole?.['coach'] ?? 0 }} coach(s)</span></div>
-        <div class="metric"><span class="c11 c-sec">Avec un profil</span><b class="d28">{{ career()?.profiles ?? '–' }}</b><span class="c11 c-sec">Entretiens terminés : {{ career()?.interviewsDone ?? '–' }}</span></div>
+        <div class="metric"><span class="c11 c-sec">Candidats</span><b class="d28">{{ accounts()?.byRole?.['candidate'] ?? '–' }}</b><span class="c11 c-sec">{{ plural(accounts()?.byRole?.['coach'] ?? 0, 'coach', 'coachs') }}</span></div>
+        <div class="metric"><span class="c11 c-sec">Avec un profil</span><b class="d28">{{ career()?.profiles ?? '–' }}</b><span class="c11 c-sec">Entretiens terminés : {{ career()?.interviewsDone ?? '–' }}</span></div>
         <div class="metric"><span class="c11 c-sec">Avec un CV</span><b class="d28">{{ career()?.cvs ?? '–' }}</b><span class="c11 c-sec">{{ career()?.offerCvs ?? '–' }} CV par offre</span></div>
-        <div class="metric"><span class="c11 c-sec">Candidatures</span><b class="d28">{{ career()?.applications ?? '–' }}</b><span class="c11 c-sec">{{ career()?.applicationsSent ?? '–' }} envoyée(s)</span></div>
+        <div class="metric"><span class="c11 c-sec">Candidatures</span><b class="d28">{{ career()?.applications ?? '–' }}</b><span class="c11 c-sec">@if (career(); as c) { {{ plural(c.applicationsSent, 'envoyée', 'envoyées') }} } @else { – }</span></div>
         <div class="metric"><span class="c11 c-sec">Offres trouvées</span><b class="d28">{{ search()?.counts?.jobs ?? '–' }}</b><span class="c11 c-sec">Recherche approfondie</span></div>
-        <div class="metric"><span class="c11 c-sec">Appels à l’IA, 24 h</span><b class="d28">{{ ai()?.calls24h ?? '–' }}</b><span class="c11 c-sec">{{ ai()?.errors24h ?? 0 }} en erreur</span></div>
+        <div class="metric"><span class="c11 c-sec">Appels à l’IA, 24 h</span><b class="d28">{{ ai()?.calls24h ?? '–' }}</b><span class="c11 c-sec">{{ ai()?.errors24h ?? 0 }} en erreur</span></div>
       </div>
 
       <div class="cols" style="align-items: flex-start">
@@ -54,9 +54,9 @@ const ROLE: Record<string, string> = { candidate: 'Candidat', coach: 'Coach', ad
               </div>
               <h3 class="t13" style="margin: 8px 0 0">Dépenses par tâche</h3>
               @for (t of a.byTask.slice(0, 6); track t.task) {
-                <div class="row between b13"><span>{{ t.label }}</span><span class="c-sec">{{ t.calls }} appel(s) · {{ usd(t.usd) }}</span></div>
+                <div class="row between b13"><span>{{ t.label }}</span><span class="c-sec">{{ plural(t.calls, 'appel', 'appels') }} · {{ usd(t.usd) }}</span></div>
               } @empty { <p class="b13 c-sec">Aucun appel ce mois-ci.</p> }
-            } @else { <p class="b13 c-sec">{{ failed().has('ai') ? 'Le service IA ne répond pas.' : 'Chargement…' }}</p> }
+            } @else if (failed().has('ai')) { <p class="callout danger" role="alert">Le service IA ne répond pas.</p> } @else { <div class="loading"><span class="spin"></span>Chargement…</div> }
           </section>
 
           <section class="card" aria-labelledby="h-acc">
@@ -67,7 +67,7 @@ const ROLE: Record<string, string> = { candidate: 'Candidat', coach: 'Coach', ad
                   <span class="b13"><b>{{ u.displayName }}</b><br><span class="c11 c-sec">{{ ROLE[u.role] }} · {{ fmtDay(u.createdAt) }}</span></span></span>
                 <span class="badge" [class.bd-s]="u.status === 'active'" [class.bd-w]="u.status !== 'active'">{{ u.status === 'active' ? 'Actif' : 'Désactivé' }}</span>
               </div>
-            } @empty { <p class="b13 c-sec">{{ failed().has('accounts') ? 'Le service des comptes ne répond pas.' : 'Aucun compte.' }}</p> }
+            } @empty { @if (failed().has('accounts')) { <p class="callout danger" role="alert">Le service des comptes ne répond pas.</p> } @else { <p class="b13 c-sec">Aucun compte.</p> } }
           </section>
         </div>
 
@@ -83,8 +83,8 @@ const ROLE: Record<string, string> = { candidate: 'Candidat', coach: 'Coach', ad
             <div class="card-h"><h2 class="h16" id="h-search">Recherche approfondie</h2><a class="c11" routerLink="/admin/recherche">Voir les détails</a></div>
             @if (search(); as s) {
               <p class="b13">@if (s.nextRun) { Prochaine recherche le {{ fmtDateTime(s.nextRun) }} } @else { Lancée à la main (pas de programmation) }</p>
-              <p class="c11 c-sec">@if (s.runs[0]; as r) { Dernière : {{ fmtDateTime(r.startedAt) }} · {{ r.status === 'done' ? 'terminée' : r.status === 'failed' ? 'échouée' : 'en cours' }} } @else { Aucune recherche pour l’instant }</p>
-            } @else { <p class="b13 c-sec">{{ failed().has('search') ? 'Le service career ne répond pas.' : 'Chargement…' }}</p> }
+              <p class="c11 c-sec">@if (s.runs[0]; as r) { Dernière : {{ fmtDateTime(r.startedAt) }} · {{ r.status === 'done' ? 'terminée' : r.status === 'failed' ? 'échouée' : 'en cours' }} } @else { Aucune recherche pour l’instant }</p>
+            } @else if (failed().has('search')) { <p class="callout danger" role="alert">Le service career ne répond pas.</p> } @else { <div class="loading"><span class="spin"></span>Chargement…</div> }
           </section>
         </aside>
       </div>
@@ -93,6 +93,7 @@ const ROLE: Record<string, string> = { candidate: 'Candidat', coach: 'Coach', ad
 })
 export class AdminOverview {
   private readonly api = inject(Api);
+  protected readonly plural = plural;
   protected readonly fmtDay = fmtDay;
   protected readonly fmtDateTime = fmtDateTime;
   protected readonly initials = initials;
@@ -131,17 +132,17 @@ export class AdminOverview {
     const dayAgo = Date.now() - 86400000;
     const denied = (refused?.items ?? []).filter((e) => e.action === 'account.login_failed' && new Date(e.at).getTime() > dayAgo).length;
     if (denied) {
-      watch.push({ icon: 'lock', tone: '#fff4e5', title: `${denied} connexion(s) refusée(s) en 24 h`, text: 'Mot de passe faux ou adresse inconnue.', link: '/admin/journal', linkText: 'Voir le journal' });
+      watch.push({ icon: 'lock', tone: '#fff4e5', title: `${plural(denied, 'connexion refusée', 'connexions refusées')} en 24 h`, text: 'Mot de passe faux ou adresse inconnue.', link: '/admin/journal', linkText: 'Voir le journal' });
     }
     const fresh = (accounts?.items ?? []).filter((u) => new Date(u.createdAt).getTime() > dayAgo).length;
     if (fresh) {
-      watch.push({ icon: 'users', tone: '#e8f3ec', title: `${fresh} inscription(s) en 24 h`, text: 'Nouveaux comptes.', link: '/admin/comptes', linkText: 'Voir les comptes' });
+      watch.push({ icon: 'users', tone: '#e8f3ec', title: `${plural(fresh, 'inscription', 'inscriptions')} en 24 h`, text: 'Nouveaux comptes.', link: '/admin/comptes', linkText: 'Voir les comptes' });
     }
     if (ai && ai.errors24h > 0) {
-      watch.push({ icon: 'sparkle', tone: '#fff4e5', title: `${ai.errors24h} appel(s) à l’IA en erreur en 24 h`, text: 'La chaîne de secours a peut-être pris le relais.', link: '/admin/ia', linkText: 'Voir l’IA' });
+      watch.push({ icon: 'sparkle', tone: '#fff4e5', title: `${plural(ai.errors24h, 'appel', 'appels')} à l’IA en erreur en 24 h`, text: 'La chaîne de secours a peut-être pris le relais.', link: '/admin/ia', linkText: 'Voir l’IA' });
     }
     if (ai?.settings.monthlyBudgetUsd && this.share(ai) >= 80) {
-      watch.push({ icon: 'info', tone: '#fdecea', title: `${this.share(ai)} % du budget de l’IA`, text: 'Alerte à 80 %.', link: '/admin/ia', linkText: 'Voir le budget' });
+      watch.push({ icon: 'info', tone: '#fdecea', title: `${this.share(ai)} % du budget de l’IA`, text: 'Alerte à 80 %.', link: '/admin/ia', linkText: 'Voir le budget' });
     }
     this.watch.set(watch);
   }

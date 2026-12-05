@@ -4,7 +4,7 @@ import { ApiError, messageOf } from '../../core/api';
 import { fmtDateTime } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { ApplicationBase } from './base';
-import { Detail, NEED_LABEL, Need, QUESTION_LABEL } from './model';
+import { Detail, NEED_LABEL, Need, QUESTION_LABEL, scored } from './model';
 
 /** S32: what the offer asks for, the candidate's examples, likely questions, and a training session on the offer. */
 @Component({
@@ -33,7 +33,7 @@ import { Detail, NEED_LABEL, Need, QUESTION_LABEL } from './model';
           <div class="metric"><span class="c11 c-sec">Entretien</span>
             <b class="h16" style="font-size: 16px">{{ a.nextKind === 'interview' && a.nextAt ? fmtDateTime(a.nextAt) : 'Date à préciser' }}</b>
             <span class="c11 c-sec">Notez-la dans le suivi de l’offre</span></div>
-          <div class="metric"><span class="c11 c-sec">Correspondance</span><b class="d28">{{ a.match.score }}&nbsp;%</b><span class="c11 c-sec">Entre l’offre et votre CV</span></div>
+          <div class="metric"><span class="c11 c-sec">Correspondance</span><b class="d28">{{ scored(a.match) ? a.match.score + ' %' : '–' }}</b><span class="c11 c-sec">Entre l’offre et votre CV</span></div>
           <div class="metric"><span class="c11 c-sec">Exigences avec un exemple</span><b class="d28">{{ withExample(a) }} / {{ a.prep?.needs?.length ?? 0 }}</b><span class="c11 c-sec">Tirés de votre CV</span></div>
           <div class="metric"><span class="c11 c-sec">Questions probables</span><b class="d28">{{ a.prep?.questions?.length ?? 0 }}</b><span class="c11 c-sec">À travailler à voix haute</span></div>
         </div>
@@ -56,7 +56,7 @@ import { Detail, NEED_LABEL, Need, QUESTION_LABEL } from './model';
                 </tbody>
               </table>
             </div>
-            <p class="c11 c-sec">« À défendre » : l’offre le demande et votre CV ne le montre pas. Préparez une réponse honnête : ce que vous savez déjà, comment vous apprenez vite.</p>
+            <p class="c11 c-sec">« À défendre » : l’offre le demande et votre CV ne le montre pas. Préparez une réponse honnête : ce que vous savez déjà, comment vous apprenez vite.</p>
           </section>
 
           <section class="card" aria-labelledby="h-q">
@@ -81,10 +81,10 @@ import { Detail, NEED_LABEL, Need, QUESTION_LABEL } from './model';
           </section>
         }
 
-        <section class="card" aria-labelledby="h-day">
+        <section class="hero" aria-labelledby="h-day">
           <h2 class="h16" id="h-day">Le jour J</h2>
           <p class="hrow b13"><svg nrIcon="check" class="ic-12"></svg>Relisez l’offre et votre CV pour cette offre.</p>
-          <p class="hrow b13"><svg nrIcon="check" class="ic-12"></svg>Pour chaque exemple : la situation, ce que vous avez fait, le résultat.</p>
+          <p class="hrow b13"><svg nrIcon="check" class="ic-12"></svg>Pour chaque exemple : la situation, ce que vous avez fait, le résultat.</p>
           <p class="hrow b13"><svg nrIcon="check" class="ic-12"></svg>Arrivez dix minutes en avance, ou testez le lien de la visioconférence la veille.</p>
         </section>
       } @else if (error()) {
@@ -96,6 +96,7 @@ import { Detail, NEED_LABEL, Need, QUESTION_LABEL } from './model';
   `,
 })
 export class InterviewPrep extends ApplicationBase {
+  protected readonly scored = scored;
   private readonly router = inject(Router);
   protected readonly fmtDateTime = fmtDateTime;
   protected readonly QUESTION_LABEL = QUESTION_LABEL;

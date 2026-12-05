@@ -1,8 +1,8 @@
-# Staging (https://nextrole-tunisie.duckdns.org): secure cookies, open sign-up for the demo.
+# Staging (https://thenextrole.tech): secure cookies, open sign-up for the demo.
 image:
   pullPolicy: Never
 env:
-  PUBLIC_BASE_URL: https://nextrole-tunisie.duckdns.org
+  PUBLIC_BASE_URL: https://thenextrole.tech
   COOKIE_SECURE: "true"
   OPEN_REGISTRATION: "true"
   JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k"

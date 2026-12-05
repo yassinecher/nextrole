@@ -24,7 +24,7 @@ const INLINE = [...readFileSync(join(ROOT, 'index.html'), 'utf8').matchAll(/<scr
 const HEADERS = {
   'Content-Security-Policy': [
     "default-src 'self'", `script-src 'self' 'wasm-unsafe-eval'${INLINE}`, "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:", "media-src 'self' blob:", "connect-src 'self'", "font-src 'self'",
+    "img-src 'self' data: blob:", "media-src 'self' blob:", "connect-src 'self' wss://generativelanguage.googleapis.com", "font-src 'self'",
     "worker-src 'self' blob:", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "object-src 'none'",
   ].join('; '),
   'X-Content-Type-Options': 'nosniff',

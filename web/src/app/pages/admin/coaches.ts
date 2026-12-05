@@ -1,14 +1,14 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, messageOf } from '../../core/api';
-import { ago, fmtDateTime, fmtDay, fmtRating, initials, stars } from '../../core/format';
+import { ago, fmtDateTime, fmtDay, fmtRating, initials, plural, stars } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Modal } from '../../core/modal';
 import { Toaster } from '../../core/toast';
 import { EXPERIENCE_LABEL, Specialty, SPECIALTY_LABEL } from '../coaching/common';
 import { pageOf, Pager } from '../../core/pager';
 
-type Tab = 'pending' | 'approved' | 'suspended' | 'reviews' | 'disputes';
+type Tab = 'pending' | 'approved' | 'suspended' | 'reviews';
 interface AdminCoach {
   id: string; name: string; status: string; job: string; experience: string; specialties: Specialty[]; link: string | null;
   motivation: string; identityOk: boolean; backgroundOk: boolean; callAt: string | null; decisionNote: string | null;
@@ -25,7 +25,7 @@ function toLocalInput(iso: string | null): string {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-/** S57: check the new coaches, watch the reviews, settle disputes. The content of sessions stays private. */
+/** S57: check the new coaches and watch the reviews. The content of sessions stays private. */
 @Component({
   selector: 'nr-admin-coaches',
   imports: [FormsModule, Icon, Modal, Pager],
@@ -33,11 +33,11 @@ function toLocalInput(iso: string | null): string {
   template: `
     <main class="main">
       <div class="ph"><div class="hd"><h1 class="d28">Coachs</h1>
-        <p class="b13 c-sec">Vérifier les nouveaux coachs, veiller sur les avis, régler les litiges. Le contenu des séances reste entre le coach et son client.</p></div></div>
+        <p class="b13 c-sec">Vérifier les nouveaux coachs et veiller sur les avis. Le contenu des séances reste entre le coach et son client.</p></div></div>
       @if (list(); as l) {
         <div class="grid4">
           <div class="metric"><span class="c11 c-sec">À vérifier</span><b class="d28">{{ l.counts['pending'] ?? 0 }}</b><span class="c11 c-sec">@if (l.oldestPending) { La plus ancienne {{ ago(l.oldestPending) }} } @else { Rien en attente }</span></div>
-          <div class="metric"><span class="c11 c-sec">Coachs actifs</span><b class="d28">{{ l.counts['approved'] ?? 0 }}</b><span class="c11 c-sec">{{ l.counts['suspended'] ?? 0 }} suspendu(s)</span></div>
+          <div class="metric"><span class="c11 c-sec">Coachs actifs</span><b class="d28">{{ l.counts['approved'] ?? 0 }}</b><span class="c11 c-sec">{{ plural(l.counts['suspended'] ?? 0, 'suspendu', 'suspendus') }}</span></div>
           <div class="metric"><span class="c11 c-sec">Note moyenne</span><b class="d28">{{ rating(l.rating) }}</b><span class="c11 c-sec">Sur tous les avis visibles</span></div>
           <div class="metric"><span class="c11 c-sec">Avis signalés</span><b class="d28">{{ l.flaggedReviews }}</b><span class="c11 c-sec">À relire</span></div>
         </div>
@@ -53,19 +53,16 @@ function toLocalInput(iso: string | null): string {
         @case ('reviews') {
           @for (r of pageOf(reviews(), pgReviews(), 20); track r.bookingId) {
             <section class="card" [attr.aria-label]="'Avis sur ' + r.coachName">
-              <div class="row between wrap"><span class="b13"><span style="color: #d99a1e">{{ stars(r.stars) }}</span> <b>{{ r.author }}</b> sur <b>{{ r.coachName }}</b> · {{ r.formatTitle }}</span>
+              <div class="row between wrap"><span class="b13"><span style="color: #d99a1e">{{ stars(r.stars) }}</span>&ngsp;<b>{{ r.author }}</b> sur <b>{{ r.coachName }}</b> · {{ r.formatTitle }}</span>
                 <span class="c11 c-sec">{{ day(r.createdAt) }}</span></div>
               @if (r.text) { <p class="qt">{{ r.text }}</p> }
-              @if (r.reply) { <p class="b12 c-sec"><b>Réponse du coach :</b> {{ r.reply }}</p> }
+              @if (r.reply) { <p class="b12 c-sec"><b>Réponse du coach :</b> {{ r.reply }}</p> }
               <div class="row between wrap"><span class="c11 c-sec">Un avis n’est masqué que s’il est injurieux, faux ou hors sujet.</span>
                 <span class="row" style="gap: 8px"><button class="btn btn-secondary btn-sm" type="button" [disabled]="busy()" (click)="moderate(r, 'keep')">Garder l’avis</button>
                   <button class="btn btn-danger btn-sm" type="button" [disabled]="busy()" (click)="moderate(r, 'hide')">Masquer</button></span></div>
             </section>
-          } @empty { <div class="empty card"><b>Aucun avis signalé</b><span class="b13 c-sec">Les coachs peuvent signaler un avis : il arrive ici.</span></div> }
+          } @empty { <div class="empty card"><b>Aucun avis signalé</b><span class="b13 c-sec">Les coachs peuvent signaler un avis : il arrive ici.</span></div> }
           <nr-pager [total]="reviews().length" [size]="20" [(page)]="pgReviews" label="Pages des avis" />
-        }
-        @case ('disputes') {
-          <div class="empty card"><b>Aucun litige</b><span class="b13 c-sec">Un client peut ouvrir un litige après une séance payée. Il arrive ici avec le paiement concerné.</span></div>
         }
         @default {
           @if (!list()) {
@@ -78,11 +75,11 @@ function toLocalInput(iso: string | null): string {
                     <div class="col" style="gap: 2px"><b class="h16">{{ c.name }}</b>
                       <span class="b12 c-sec">{{ c.job }} · {{ experience[c.experience] }} · candidature {{ ago(c.appliedAt) }}</span>
                       @if (c.status === 'approved') { <span class="b12">★ {{ rating(c.rating) }} · {{ c.reviews }} avis · validé le {{ day(c.decidedAt) }}</span> }</div></div>
-                  @if (c.link) { <a class="t13" [href]="c.link" target="_blank" rel="noopener noreferrer nofollow"><svg nrIcon="external" class="ic-14"></svg>Son parcours</a> }
+                  @if (c.link) { <a class="t13 row" style="gap: 6px" [href]="c.link" target="_blank" rel="noopener noreferrer nofollow"><svg nrIcon="external" class="ic-14"></svg>Son parcours</a> }
                 </div>
                 @if (c.specialties.length) { <div class="row wrap" style="gap: 6px">@for (s of c.specialties; track s) { <span class="chip static">{{ specialtyLabel[s] }}</span> }</div> }
                 <p class="qt">{{ c.motivation }}</p>
-                @if (c.decisionNote) { <p class="b12 c-sec"><b>Note :</b> {{ c.decisionNote }}</p> }
+                @if (c.decisionNote) { <p class="b12 c-sec"><b>Note :</b> {{ c.decisionNote }}</p> }
                 @if (c.status === 'pending') {
                   <div class="chk">
                     <label class="st" [class.ok]="c.identityOk" [class.todo]="!c.identityOk"><input type="checkbox" [checked]="c.identityOk" (change)="check(c, { identityOk: $any($event.target).checked })">Identité vérifiée</label>
@@ -136,11 +133,12 @@ export class AdminCoaches {
   protected readonly busy = signal(false);
   protected readonly tabs: { id: Tab; label: string }[] = [
     { id: 'pending', label: 'À vérifier' }, { id: 'approved', label: 'Actifs' }, { id: 'suspended', label: 'Suspendus' },
-    { id: 'reviews', label: 'Avis' }, { id: 'disputes', label: 'Litiges' },
+    { id: 'reviews', label: 'Avis signalés' },
   ];
   protected readonly experience = EXPERIENCE_LABEL;
   protected readonly specialtyLabel = SPECIALTY_LABEL;
   protected readonly initials = initials;
+  protected readonly plural = plural;
   protected readonly rating = fmtRating;
   protected readonly stars = stars;
   protected readonly day = fmtDay;
@@ -173,7 +171,7 @@ export class AdminCoaches {
     try {
       const t = this.tab();
       if (t === 'reviews') this.reviews.set(await this.api.get<FlaggedReview[]>('/api/coach/admin/reviews'));
-      const status = t === 'reviews' || t === 'disputes' ? 'pending' : t;
+      const status = t === 'reviews' ? 'pending' : t;
       const l = await this.api.get<AdminList>('/api/coach/admin/coaches', { status });
       this.list.set(l);
     } catch (e) {

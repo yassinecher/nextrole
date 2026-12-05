@@ -38,14 +38,16 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
     <main class="main">
       <div class="ph">
         <div class="hd" style="max-width: 780px">
-          <div class="row wrap" style="gap: 10px"><h1 class="d28">Revenus</h1><span class="badge bd-w"><span class="dot"></span>Mode démo : aucun vrai argent</span></div>
+          <div class="row wrap" style="gap: 10px"><h1 class="d28">Revenus</h1><span class="badge bd-w"><span class="dot"></span>Mode démo : aucun vrai argent</span></div>
           <p class="b13 c-sec">Ce que vos clients ont payé, la commission de nextrole et ce qui vous est versé, chaque lundi.</p>
         </div>
         @if (data(); as d) {
+          <div class="row wrap" style="gap: 8px">
           <label class="sel" style="width: 190px"><select aria-label="Mois" [ngModel]="d.month" (ngModelChange)="load($event)">
             @for (m of d.months; track m) { <option [value]="m">{{ month(m) }}</option> }
           </select><svg nrIcon="chevron-down"></svg></label>
           <a class="btn btn-secondary" routerLink="/pro/releve" [queryParams]="{ mois: d.month }"><svg nrIcon="download"></svg>Relevé de {{ monthShort(d.month) }} (PDF)</a>
+          </div>
         }
       </div>
       @if (error()) {
@@ -83,14 +85,14 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
               <div class="card-h"><h2 class="h16">Paiements de {{ monthShort(d.month) }}</h2><span class="c11m c-sec">{{ d.lines.length }}</span></div>
               @if (d.lines.length) {
                 <div class="tbl-box"><table class="tbl">
-                  <thead><tr><th scope="col">Date</th><th scope="col">Client</th><th scope="col">Prestation</th><th scope="col" style="text-align: right">Payé</th>
-                    <th scope="col" style="text-align: right">Commission</th><th scope="col" style="text-align: right">Pour vous</th><th scope="col">Versement</th></tr></thead>
+                  <thead><tr><th scope="col">Date</th><th scope="col">Client</th><th scope="col" style="text-align: right">Payé</th>
+                    <th scope="col" style="text-align: right">Pour vous</th><th scope="col">Versement</th></tr></thead>
                   <tbody>
                     @for (l of pageOf(d.lines, pgLines(), 20); track l.id) {
                       <tr>
-                        <td>{{ paidDay(l.paidAt) }}</td><td>{{ l.client }}</td><td class="wr">{{ l.title }}</td>
-                        <td class="num">{{ dt(l.paidMillimes) }}</td><td class="num c-sec">{{ dt(l.commissionMillimes) }}</td>
-                        <td class="num"><b>{{ dt(l.netMillimes) }}</b></td>
+                        <td>{{ paidDay(l.paidAt) }}</td><td class="wr"><b class="t13">{{ l.client }}</b><br><span class="c11 c-sec">{{ l.title }}</span></td>
+                        <td class="num">{{ dt(l.paidMillimes) }}</td>
+                        <td class="num"><b>{{ dt(l.netMillimes) }}</b><br><span class="c11 c-sec">commission {{ dt(l.commissionMillimes) }}</span></td>
                         <td>
                           @if (l.status === 'refunded') { <span class="badge bd-n">Remboursé au client</span> }
                           @else if (l.paidOut) { <span class="badge bd-s">Versé le {{ short(l.payoutOn!) }}</span> }
@@ -120,16 +122,16 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
             </section>
             <section class="card">
               <div class="card-h"><h2 class="h16">Mode démo</h2><span class="badge bd-w">Test</span></div>
-              <p class="p12 c-sec">Les clients paient sur la page de test de Konnect. Aucun argent ne bouge : les versements sont simulés.</p>
+              <p class="p12 c-sec">Les clients paient sur la page de test de Konnect. Aucun argent ne bouge : les versements sont simulés.</p>
             </section>
             <section class="card">
               <h2 class="h16">Comment ça marche</h2>
               <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
                 <li class="li"><svg nrIcon="check"></svg>Le client paie à la réservation.</li>
-                <li class="li"><svg nrIcon="check"></svg>Séance : versée le lundi qui suit. Programme : versé après la première séance.</li>
-                <li class="li"><svg nrIcon="check"></svg>Si vous refusez, ou si vous ne confirmez pas sous 24 h, le client est remboursé.</li>
+                <li class="li"><svg nrIcon="check"></svg>Séance : versée le lundi qui suit. Programme : versé après la première séance.</li>
+                <li class="li"><svg nrIcon="check"></svg>Si vous refusez, ou si vous ne confirmez pas sous 24 h, le client est remboursé.</li>
               </ul>
-              <p class="c11 c-sec">Commission de {{ d.commissionPercent }}&nbsp;% et délais : à valider.</p>
+              <p class="c11 c-sec">La commission de nextrole est de {{ d.commissionPercent }}&nbsp;%.</p>
             </section>
           </div>
         </div>

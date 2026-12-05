@@ -1,19 +1,22 @@
 import { Routes } from '@angular/router';
-import { hasRole, signedIn, signedOut } from './core/auth';
+import { hasRole, publicPage, signedIn, signedOut } from './core/auth';
 
 // Pages still being built show « Cette page arrive bientôt » (phases 2 to 6).
 const shell = () => import('./layout/shell').then((m) => m.Shell);
 const profile = () => import('./pages/career/profile');
 const cv = () => import('./pages/career/cv');
+const growth = () => import('./pages/growth/growth');
 const search = () => import('./pages/apply/search');
 
 export const routes: Routes = [
-  { path: '', title: 'nextrole · Votre prochain poste', loadComponent: () => import('./pages/public/landing').then((m) => m.Landing) },
+  { path: '', canActivate: [signedOut], loadComponent: () => import('./pages/public/landing').then((m) => m.Landing) },
   { path: 'connexion', title: 'Connexion', canActivate: [signedOut], loadComponent: () => import('./pages/public/auth-pages').then((m) => m.Login) },
   { path: 'inscription', title: 'Créer un compte', canActivate: [signedOut], loadComponent: () => import('./pages/public/auth-pages').then((m) => m.Register) },
-  { path: 'a-propos', title: 'À propos', loadComponent: () => import('./pages/public/about').then((m) => m.AboutPage) },
+  { path: 'a-propos', title: 'À propos', canActivate: [signedOut], loadComponent: () => import('./pages/public/about').then((m) => m.AboutPage) },
+  // Still open when signed in: privacy (linked from Settings), the coach application, the PDF pages, the payment return.
   { path: 'confidentialite', title: 'Confidentialité', loadComponent: () => import('./pages/public/privacy').then((m) => m.PrivacyPage) },
-  { path: 'devenir-coach', title: 'Devenir coach', loadComponent: () => import('./pages/coaching/become-coach').then((m) => m.BecomeCoach) },
+  { path: 'compte-ferme', title: 'Compte fermé', canActivate: [signedOut], loadComponent: () => import('./pages/public/closed').then((m) => m.ClosedPage) },
+  { path: 'devenir-coach', title: 'Devenir coach', canActivate: [publicPage('candidate', 'coach')], loadComponent: () => import('./pages/coaching/become-coach').then((m) => m.BecomeCoach) },
   { path: 'pro/releve', title: 'Relevé · PDF', canActivate: [signedIn, hasRole('coach')], loadComponent: () => import('./pages/pro/statement').then((m) => m.EarningsStatement) },
   { path: 'cv/imprimer', title: 'CV · PDF', canActivate: [signedIn], loadComponent: () => import('./pages/career/cv-print').then((m) => m.CvPrint) },
   { path: 'paiement/retour', title: 'Paiement', canActivate: [signedIn], loadComponent: () => import('./pages/candidate/payment-return').then((m) => m.PaymentReturn) },
@@ -32,7 +35,14 @@ export const routes: Routes = [
       { path: 'profil/cv/modeles', title: 'Modèles de CV', loadComponent: () => cv().then((m) => m.CvTemplates) },
       { path: 'profil/competences', title: 'Compétences et langues', loadComponent: () => profile().then((m) => m.SkillsPage) },
       { path: 'profil/liens', title: 'Liens et documents', loadComponent: () => profile().then((m) => m.LinksPage) },
-      { path: 'cv', redirectTo: 'profil/cv' },
+      { path: 'cv', pathMatch: 'full', redirectTo: 'profil/cv' },
+      { path: 'mes-cv', title: 'Mes CV', loadComponent: () => import('./pages/career/cvs').then((m) => m.CvLibrary) },
+      { path: 'cv/creer', title: 'Créer un CV', loadComponent: () => import('./pages/career/cv-target').then((m) => m.CvTargetNew) },
+      { path: 'cv/:id/objectif', title: 'CV par objectif', loadComponent: () => import('./pages/career/cv-target').then((m) => m.CvTargetPage) },
+      { path: 'cv/:id', title: 'CV', loadComponent: () => cv().then((m) => m.CvPage) },
+      { path: 'cv/:id/modeles', title: 'Modèles de CV', loadComponent: () => cv().then((m) => m.CvTemplates) },
+      { path: 'cv/:id/revue', title: 'Revue du CV', loadComponent: () => import('./pages/career/cv-review').then((m) => m.CvReviewPage) },
+      { path: 'cv/:id/comparer', title: 'Comparer deux versions', loadComponent: () => import('./pages/career/cvs').then((m) => m.CvCompareView) },
       { path: 'offres', title: 'Offres', loadComponent: () => search().then((m) => m.JobSearch) },
       { path: 'premiers-pas/offres', title: 'Vos premières offres', loadComponent: () => search().then((m) => m.FirstOffers) },
       { path: 'candidatures', title: 'Mes candidatures', loadComponent: () => import('./pages/apply/applications').then((m) => m.Applications) },
@@ -40,6 +50,12 @@ export const routes: Routes = [
       { path: 'candidatures/:id/cv', title: 'CV pour cette offre', loadComponent: () => import('./pages/apply/offer-cv').then((m) => m.OfferCvPage) },
       { path: 'candidatures/:id/relance', title: 'Relancer', loadComponent: () => import('./pages/apply/follow-up').then((m) => m.FollowUpPage) },
       { path: 'candidatures/:id/preparer', title: 'Préparer l’entretien', loadComponent: () => import('./pages/apply/prep').then((m) => m.InterviewPrep) },
+      { path: 'progresser', title: 'Besoins du marché', loadComponent: () => growth().then((m) => m.GrowthMarket) },
+      { path: 'progresser/manques', title: 'Mes manques', loadComponent: () => growth().then((m) => m.GrowthGaps) },
+      { path: 'progresser/certifications', title: 'Certifications', loadComponent: () => growth().then((m) => m.GrowthCertifications) },
+      { path: 'progresser/projets', title: 'Projets', loadComponent: () => growth().then((m) => m.GrowthProjects) },
+      { path: 'progresser/github', title: 'Mes projets GitHub', loadComponent: () => import('./pages/growth/github').then((m) => m.GrowthGithub) },
+      { path: 'progresser/feuille-de-route', title: 'Ma feuille de route', loadComponent: () => growth().then((m) => m.GrowthRoadmap) },
       { path: 'entrainement', title: 'Salle d’entraînement', loadComponent: () => import('./pages/practice/home').then((m) => m.PracticeHome) },
       { path: 'entrainement/seances/:id', title: 'Séance', loadComponent: () => import('./pages/practice/session').then((m) => m.PracticeSession) },
       { path: 'entrainement/seances/:id/rapport', title: 'Rapport de séance', loadComponent: () => import('./pages/practice/report').then((m) => m.PracticeReport) },
@@ -71,6 +87,7 @@ export const routes: Routes = [
       { path: 'revenus', title: 'Revenus', loadComponent: () => import('./pages/pro/earnings').then((m) => m.ProEarningsPage) },
       { path: 'avis', title: 'Avis', loadComponent: () => import('./pages/pro/reviews').then((m) => m.ProReviewsPage) },
       { path: 'profil', title: 'Mon profil public', loadComponent: () => import('./pages/pro/profile').then((m) => m.ProProfilePage) },
+      { path: 'profil/apercu', title: 'Aperçu du profil', data: { preview: true }, loadComponent: () => import('./pages/coaching/coach-profile').then((m) => m.CoachProfilePage) },
       { path: 'programmes', title: 'Programmes', data: { focus: 'formats' }, loadComponent: () => import('./pages/pro/profile').then((m) => m.ProProfilePage) },
     ],
   },
@@ -87,6 +104,7 @@ export const routes: Routes = [
       { path: 'comptes', title: 'Comptes', loadComponent: () => import('./pages/admin/accounts').then((m) => m.AdminAccounts) },
       { path: 'journal', title: 'Journal', loadComponent: () => import('./pages/admin/journal').then((m) => m.AdminJournal) },
       { path: 'coachs', title: 'Coachs', loadComponent: () => import('./pages/admin/coaches').then((m) => m.AdminCoaches) },
+      { path: 'codes', title: 'Codes promo', loadComponent: () => import('./pages/admin/coupons').then((m) => m.AdminCoupons) },
     ],
   },
   { path: '**', title: 'Page introuvable', loadComponent: () => import('./pages/soon').then((m) => m.NotFound) },

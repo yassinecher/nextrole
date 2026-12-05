@@ -9,3 +9,12 @@
 .ns{display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:16px;align-items:center;padding:11px 0;border-bottom:1px solid #e2e8e3}
 .ns:last-child{border-bottom:0;padding-bottom:0}
 .empty-col{border:1px dashed #cdd6cf;border-radius:10px;padding:18px 12px;background:#fff}
+
+/* Phones and tablets: the five columns scroll sideways, one column almost the screen's width. */
+@media (max-width:900px){
+  .board{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:min(82vw,320px);overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px;-webkit-overflow-scrolling:touch}
+  .bcol{scroll-snap-align:start}
+}
+@media (max-width:600px){
+  .ns{grid-template-columns:minmax(0,1fr);gap:6px}
+}

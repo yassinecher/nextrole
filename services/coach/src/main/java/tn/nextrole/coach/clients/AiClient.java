@@ -36,6 +36,12 @@ public class AiClient {
 
     public Result chat(String task, List<Message> messages, int maxTokens, double temperature, boolean json,
                        List<String> redact) {
+        return chat(task, messages, maxTokens, temperature, json, null, redact);
+    }
+
+    /** @param schema the JSON schema the answer must follow: no field can be left out */
+    public Result chat(String task, List<Message> messages, int maxTokens, double temperature, boolean json,
+                       Map<String, Object> schema, List<String> redact) {
         String bearer = ServiceClients.currentBearer()
                 .orElseThrow(() -> new IllegalStateException("The AI is called for a signed-in user only"));
         Map<String, Object> body = new LinkedHashMap<>();
@@ -44,6 +50,9 @@ public class AiClient {
         body.put("maxTokens", maxTokens);
         body.put("temperature", temperature);
         body.put("json", json);
+        if (schema != null) {
+            body.put("schema", schema);
+        }
         body.put("redact", redact);
         try {
             return http.post().uri("/internal/chat")
@@ -65,6 +74,25 @@ public class AiClient {
             throw unavailable();
         } catch (ResourceAccessException e) {
             throw unavailable();
+        }
+    }
+
+    /** Where the browser connects for the recruiter's voice (Gemini Live), with these instructions. */
+    public record Door(String url, String model) {
+    }
+
+    public Door live(String language, String system, List<String> redact) {
+        String bearer = ServiceClients.currentBearer()
+                .orElseThrow(() -> new IllegalStateException("The AI is called for a signed-in user only"));
+        try {
+            return http.post().uri("/internal/live")
+                    .header(HttpHeaders.AUTHORIZATION, bearer)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("lang", language, "system", system, "redact", redact))
+                    .retrieve()
+                    .body(Door.class);
+        } catch (RestClientResponseException | ResourceAccessException e) {
+            throw ApiException.unavailable("live_unavailable", "La voix ne répond pas pour le moment. L’appel continue avec une autre voix.");
         }
     }
 

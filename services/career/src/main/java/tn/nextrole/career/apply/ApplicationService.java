@@ -6,6 +6,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -19,6 +20,7 @@ import tn.nextrole.career.apply.ApplicationRepository.EventRow;
 import tn.nextrole.career.apply.ApplicationRepository.Row;
 import tn.nextrole.career.clients.AccountClient;
 import tn.nextrole.career.clients.AiClient;
+import tn.nextrole.career.context.CandidateContext;
 import tn.nextrole.career.cv.CvService;
 import tn.nextrole.career.cv.CvService.CvView;
 import tn.nextrole.career.cv.CvTree;
@@ -96,8 +98,9 @@ public class ApplicationService {
             """;
 
     static final String PREP_SYSTEM = """
-            Tu prépares un candidat en Tunisie à un entretien d’embauche pour une offre précise. Tu reçois l’offre et son CV, sans nom.
-            Règle d’or : rien d’inventé. Un exemple vient seulement du CV ; sans exemple, laisse "example" vide.
+            Tu prépares un candidat en Tunisie à un entretien d’embauche pour une offre précise. Tu reçois l’offre et ce qu’on sait
+            du candidat (son CV et son profil), sans nom.
+            Règle d’or : rien d’inventé. Un exemple vient seulement de ce qu’on sait du candidat ; sans exemple, laisse "example" vide.
             - needs : de 4 à 8 exigences de l’offre. Pour chacune : need (l’exigence, en quelques mots), example (l’exemple du CV
               qui y répond, en une phrase, avec le nom du stage ou du projet), state : "ready" (un exemple clair), "prepare"
               (un exemple existe mais il faut le préparer), "explain" (à expliquer, par exemple les années d’expérience demandées),
@@ -127,9 +130,11 @@ public class ApplicationService {
     private final TransactionTemplate tx;
     private final RateLimiter limits;
     private final JsonMapper json;
+    private final CandidateContext context;
 
     ApplicationService(ApplicationRepository repo, JobRepository jobs, CvService cvs, ProfileService profiles, AiClient ai,
-                       AccountClient account, TransactionTemplate tx, RateLimiter limits, JsonMapper json) {
+                       AccountClient account, TransactionTemplate tx, RateLimiter limits, JsonMapper json,
+                       CandidateContext context) {
         this.repo = repo;
         this.jobs = jobs;
         this.cvs = cvs;
@@ -139,6 +144,7 @@ public class ApplicationService {
         this.tx = tx;
         this.limits = limits;
         this.json = json;
+        this.context = context;
     }
 
     // ---------------------------------------------------------------- list and detail
@@ -352,7 +358,8 @@ public class ApplicationService {
         String aiError = null;
         try {
             AiClient.Result result = ai.chat("cv.offer", List.of(new AiClient.Message("system", OfferCv.SYSTEM),
-                            new AiClient.Message("user", OfferCv.user(main.tree(), lang, offer))),
+                            new AiClient.Message("user", OfferCv.user(main.tree(), lang, offer,
+                                    context.of(userId, lang, main.tree()).text(EnumSet.of(CandidateContext.Part.GOALS))))),
                     1500, 0.2, true, account.nameParts(userId));
             plan = result.data() != null && result.data().isObject() ? result.data() : null;
             if (plan == null) {
@@ -380,7 +387,8 @@ public class ApplicationService {
         String text;
         try {
             text = ai.chat("letter.write", List.of(new AiClient.Message("system", Letters.LETTER_SYSTEM),
-                            new AiClient.Message("user", Letters.letterUser(OfferCv.forPrompt(source, lang), offer, lang))),
+                            new AiClient.Message("user", Letters.letterUser(
+                                    context.of(userId, lang, source).text(CandidateContext.PROFILE), offer, lang))),
                     900, 0.4, false, account.nameParts(userId)).text();
         } catch (ApiException e) {
             log.warn("No letter from the AI: {} {}", e.status(), e.code());
@@ -428,7 +436,8 @@ public class ApplicationService {
         JsonNode data;
         try {
             data = ai.chat("followup.write", List.of(new AiClient.Message("system", Letters.FOLLOW_UP_SYSTEM),
-                            new AiClient.Message("user", Letters.followUpUser(OfferCv.forPrompt(main.tree(), lang), offerOf(a), sentOn,
+                            new AiClient.Message("user", Letters.followUpUser(
+                                    context.of(userId, lang, main.tree()).text(CandidateContext.PROFILE), offerOf(a), sentOn,
                                     "direct".equals(tone) ? "direct" : "courteous", "long".equals(length) ? "long" : "short", lang))),
                     700, 0.4, true, account.nameParts(userId)).data();
         } catch (ApiException e) {
@@ -479,7 +488,8 @@ public class ApplicationService {
         try {
             data = ai.chat("interview.prep", List.of(new AiClient.Message("system", PREP_SYSTEM),
                             new AiClient.Message("user", "Offre :\nPoste : " + offer.title() + "\nEntreprise : " + offer.company()
-                                    + "\n" + OfferCv.cut(offer.text(), 3500) + "\n\nCV du candidat :\n" + OfferCv.forPrompt(main.tree(), "fr"))),
+                                    + "\n" + OfferCv.cut(offer.text(), 3500) + "\n\nCe qu’on sait du candidat :\n"
+                                    + context.of(userId, "fr", main.tree()).text(CandidateContext.PROFILE))),
                     2500, 0.3, true, account.nameParts(userId)).data();
         } catch (ApiException e) {
             log.warn("No preparation from the AI: {} {}", e.status(), e.code());
@@ -588,6 +598,7 @@ public class ApplicationService {
         p.path("skills").forEach(s -> b.append('\n').append(s.path("name").asString("")));
         for (JsonNode e : p.path("entries")) {
             b.append('\n').append(e.path("title").asString("")).append('\n').append(e.path("text").asString(""));
+            b.append('\n').append(e.path("org").asString("")).append('\n').append(e.path("place").asString(""));
             e.path("tools").forEach(t -> b.append('\n').append(t.asString("")));
             e.path("bullets").forEach(t -> b.append('\n').append(t.asString("")));
         }

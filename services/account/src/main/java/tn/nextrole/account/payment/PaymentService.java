@@ -97,6 +97,7 @@ public class PaymentService {
 
     private final PaymentProperties properties;
     private final OrderRepository orders;
+    private final CouponRepository coupons;
     private final KonnectClient konnect;
     private final CoachBookings coach;
     private final AuditLog audit;
@@ -105,10 +106,12 @@ public class PaymentService {
     private final RateLimiter limiter;
     private final TransactionTemplate tx;
 
-    PaymentService(PaymentProperties properties, OrderRepository orders, KonnectClient konnect, CoachBookings coach,
+    PaymentService(PaymentProperties properties, OrderRepository orders, CouponRepository coupons, KonnectClient konnect,
+                   CoachBookings coach,
                    AuditLog audit, Outbox outbox, Rls rls, RateLimiter limiter, PlatformTransactionManager transactions) {
         this.properties = properties;
         this.orders = orders;
+        this.coupons = coupons;
         this.konnect = konnect;
         this.coach = coach;
         this.audit = audit;
@@ -135,32 +138,41 @@ public class PaymentService {
     // ---------------------------------------------------------------- start
 
     public Started start(UUID me, String kind, Integer days, UUID bookingId) {
-        if (!properties.ready()) {
+        return start(me, kind, days, bookingId, null);
+    }
+
+    /** With a promo code: a share off the price; at 100 % the order is paid at once, without Konnect. */
+    public Started start(UUID me, String kind, Integer days, UUID bookingId, String coupon) {
+        String code = couponCode(coupon);
+        Integer percent = code == null ? null : couponPercent(me, code);
+        if (!properties.ready() && (percent == null || percent < 100)) {
             throw ApiException.unavailable("payments_off", "Le paiement n’est pas encore configuré.");
         }
         limiter.check("pay:" + me, 10, Duration.ofMinutes(10));
+        Discount discount = code == null ? null : new Discount(code, percent);
         return switch (kind) {
-            case "pass" -> startPass(me, days);
-            case "coach_session" -> startSession(me, bookingId);
+            case "pass" -> startPass(me, days, discount);
+            case "coach_session" -> startSession(me, bookingId, discount);
             default -> throw ApiException.badRequest("unknown_kind", "Achat inconnu.");
         };
     }
 
-    private Started startPass(UUID me, Integer days) {
+    private Started startPass(UUID me, Integer days, Discount discount) {
         Integer price = days == null ? null : PASSES.get(days);
         if (price == null) {
             throw ApiException.badRequest("unknown_pass", "Ce pass n’existe pas.");
         }
-        Optional<OrderRow> open = rls.asSystem(() -> orders.openPass(me, days, OffsetDateTime.now().plusMinutes(5)));
+        Optional<OrderRow> open = discount != null ? Optional.empty()
+                : rls.asSystem(() -> orders.openPass(me, days, OffsetDateTime.now().plusMinutes(5)));
         if (open.isPresent()) {
             return new Started(open.get().id(), open.get().payUrl());
         }
         String title = "Pass Coach " + days + " jours";
         return open(me, "pass", days, null, null, title, null, price, 0, (int) properties.lifespan().toMinutes(),
-                title + " · nextrole");
+                title + " · nextrole", discount);
     }
 
-    private Started startSession(UUID me, UUID bookingId) {
+    private Started startSession(UUID me, UUID bookingId, Discount discount) {
         if (bookingId == null) {
             throw ApiException.badRequest("booking_required", "Choisissez la réservation à payer.");
         }
@@ -181,10 +193,10 @@ public class PaymentService {
         Optional<OrderRow> open = rls.asSystem(() -> orders.openForBooking(bookingId));
         if (open.isPresent()) {
             OrderRow o = open.get();
-            if (o.payUrl() != null && o.expiresAt().isAfter(now.plusMinutes(2))) {
+            if (discount == null && o.payUrl() != null && o.expiresAt().isAfter(now.plusMinutes(2))) {
                 return new Started(o.id(), o.payUrl());
             }
-            // An old page: it may have been paid; otherwise it makes room for a new one.
+            // An old page (or a code given now): it may have been paid; otherwise it makes room for a new one.
             OrderRow checked = check(o, Duration.ZERO);
             if ("paid".equals(checked.status())) {
                 throw ApiException.conflict("already_paid", "Cette réservation est déjà payée.");
@@ -198,24 +210,71 @@ public class PaymentService {
         int minutes = (int) Math.min(properties.lifespan().toMinutes(), left);
         int commission = (int) Math.round(b.priceMillimes() * properties.commissionPercent() / 100.0);
         return open(me, "coach_session", null, b.id(), b.coachId(), cut(b.title(), 120), b.startsAt(), b.priceMillimes(),
-                commission, minutes, "Séance de coaching · nextrole");
+                commission, minutes, "Séance de coaching · nextrole", discount);
+    }
+
+    /** A promo code given with a purchase, and its share off. */
+    private record Discount(String code, int percent) {
+    }
+
+    /** « test-100 » → « TEST-100 »; null when no code was given. */
+    static String couponCode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String code = raw.strip().toUpperCase(java.util.Locale.ROOT);
+        if (!COUPON.matcher(code).matches()) {
+            throw ApiException.badRequest("bad_coupon", "Ce code promo n’est pas valable.");
+        }
+        return code;
+    }
+
+    private static final Pattern COUPON = Pattern.compile("[A-Z0-9-]{4,32}");
+
+    /** The share a code takes off, if it can still be used; codes are not guessed by trying (rate limit). */
+    public int couponPercent(UUID me, String code) {
+        limiter.check("coupon:" + me, 20, Duration.ofMinutes(10));
+        return rls.asSystem(() -> coupons.find(code)).filter(c -> c.usable(OffsetDateTime.now()))
+                .map(CouponRepository.Coupon::percent)
+                .orElseThrow(() -> ApiException.badRequest("bad_coupon", "Ce code promo n’est pas valable."));
     }
 
     private Started open(UUID me, String kind, Integer days, UUID bookingId, UUID coachId, String title,
-                         OffsetDateTime sessionAt, int amount, int commission, int minutes, String description) {
+                         OffsetDateTime sessionAt, int price, int fullCommission, int minutes, String description,
+                         Discount discount) {
+        int off = discount == null ? 0 : (int) Math.round(price * discount.percent() / 100.0);
+        // Konnect asks for 1 DT at least: a code never leaves less than that, but 0 is free.
+        if (price - off > 0 && price - off < 1000) {
+            off = Math.max(0, price - 1000);
+        }
+        int amount = price - off;
+        int commission = price == 0 ? 0 : (int) Math.round(fullCommission * (double) amount / price);
+        int discounted = off;
+        if (discount != null && rls.asSystem(() -> coupons.take(discount.code())).isEmpty()) {
+            throw ApiException.badRequest("bad_coupon", "Ce code promo n’est pas valable.");
+        }
+        String code = discount == null ? null : discount.code();
         OffsetDateTime expiresAt = OffsetDateTime.now().plusMinutes(minutes);
         UUID id;
         try {
             id = rls.asSystem(() -> orders.insert(me, kind, days, bookingId, coachId, title, sessionAt, amount, commission,
-                    expiresAt));
+                    expiresAt, code, discounted));
         } catch (DuplicateKeyException e) {
+            giveBack(code);
             throw ApiException.conflict("payment_in_progress", "Un paiement est déjà en cours. Réessayez dans un instant.");
+        }
+        if (amount == 0) {
+            // Nothing to pay: paid now, the same way as a Konnect payment (event to coach, journal).
+            paid(id, OffsetDateTime.now());
+            audit.record("billing.coupon_used", "order", id, Map.of("kind", kind, "coupon", code, "discountMillimes", discounted));
+            return new Started(id, "/paiement/retour?commande=" + id);
         }
         KonnectClient.Started page;
         try {
             page = konnect.start(id, amount, description, minutes, properties.publicBaseUrl() + RETURN_PATH);
         } catch (RuntimeException e) {
             log.warn("Konnect did not start the payment of order {}: {}", id, e.getClass().getSimpleName());
+            giveBack(code);
             rls.asSystem(() -> orders.failed(id));
             audit.record("billing.start_failed", "order", id, Map.of("kind", kind));
             throw new ApiException(HttpStatus.BAD_GATEWAY, "payment_unavailable",
@@ -231,8 +290,64 @@ public class PaymentService {
         if (bookingId != null) {
             details.put("bookingId", bookingId);
         }
+        if (code != null) {
+            details.put("coupon", code);
+            details.put("discountMillimes", discounted);
+        }
         audit.record("billing.order_created", "order", id, details);
         return new Started(id, page.payUrl());
+    }
+
+    private void giveBack(String code) {
+        if (code != null) {
+            rls.asSystem(() -> coupons.giveBack(code));
+        }
+    }
+
+    // ---------------------------------------------------------------- promo codes (admin)
+
+    public record CouponView(String code, int percent, int maxUses, int uses, OffsetDateTime expiresAt, String note,
+                             boolean active, boolean usable, OffsetDateTime createdAt) {
+    }
+
+    private static final String CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+
+    public CouponView createCoupon(UUID admin, String rawCode, int percent, int maxUses, int days, String note) {
+        if (percent < 1 || percent > 100 || maxUses < 1 || maxUses > 10_000 || days < 1 || days > 365) {
+            throw ApiException.badRequest("bad_coupon", "Réduction de 1 à 100 %, 1 à 10 000 utilisations, 1 à 365 jours.");
+        }
+        String code = couponCode(rawCode);
+        if (code == null) {
+            StringBuilder b = new StringBuilder("NR-");
+            for (int i = 0; i < 8; i++) {
+                b.append(CODE_LETTERS.charAt(RANDOM.nextInt(CODE_LETTERS.length())));
+            }
+            code = b.toString();
+        }
+        String c = code;
+        String n = note == null || note.isBlank() ? null : cut(note.strip(), 80);
+        try {
+            rls.asSystem(() -> coupons.insert(c, percent, maxUses, OffsetDateTime.now().plusDays(days), n, admin));
+        } catch (DuplicateKeyException e) {
+            throw ApiException.conflict("coupon_exists", "Ce code existe déjà.");
+        }
+        audit.record("billing.coupon_created", "coupon", c, Map.of("code", c, "percent", percent, "maxUses", maxUses));
+        return coupons().stream().filter(x -> x.code().equals(c)).findFirst().orElseThrow();
+    }
+
+    public List<CouponView> coupons() {
+        OffsetDateTime now = OffsetDateTime.now();
+        return rls.asSystem(() -> coupons.list(200)).stream().map(c -> new CouponView(c.code(), c.percent(), c.maxUses(),
+                c.uses(), c.expiresAt(), c.note(), c.active(), c.usable(now), c.createdAt())).toList();
+    }
+
+    public void disableCoupon(String rawCode) {
+        String code = couponCode(rawCode);
+        if (code == null || rls.asSystem(() -> coupons.disable(code)) == 0) {
+            throw ApiException.notFound();
+        }
+        audit.record("billing.coupon_disabled", "coupon", code, Map.of("code", code));
     }
 
     // ---------------------------------------------------------------- checks

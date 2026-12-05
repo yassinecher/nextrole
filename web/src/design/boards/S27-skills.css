@@ -12,3 +12,4 @@
 .stp:last-of-type{border-bottom:0}
 .stp .n{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--bg-brand-soft);color:var(--text-brand);font:600 11px/1 var(--font)}
 .tbl td .ex{color:var(--text-secondary)}
+.savebar{position:sticky;bottom:16px;z-index:3;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-radius:12px;background:#fff;border:1px solid #cdd6cf;box-shadow:0 6px 16px rgba(24,44,37,.08)}

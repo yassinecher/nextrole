@@ -8,3 +8,6 @@
 .num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .po{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:10px 0;border-top:1px solid var(--border-default)}
 .po:first-of-type{border-top:0}
+/* The card adds its own gap between two rows: without this, there is twice as much space under a row as above it. */
+.po+.po{margin-top:-12px}
+@media (max-width:600px){.num{text-align:left}}

@@ -1,5 +1,6 @@
 package tn.nextrole.career.search;
 
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -10,7 +11,9 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -19,6 +22,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.support.CronExpression;
@@ -41,13 +46,50 @@ import tools.jackson.databind.node.ObjectNode;
 @Service
 public class SearchService {
 
-    record Ranked(UUID id, String title, String company, String location, String zone, String source, String url,
-                  boolean remote, String employmentType, String postedAt, String foundAt, int score, List<String> matched,
-                  List<String> missing, UUID applicationId) {
+    /** Where the offer was found: one link per site that publishes it (lot F, duplicates merged). */
+    record Link(String source, String url) {
     }
 
-    record CandidateView(List<Ranked> items, int total, List<String> keywords, String lastRun) {
+    record Ranked(UUID id, String title, String company, String location, String zone, String source, String url,
+                  boolean remote, String employmentType, String postedAt, String foundAt, int score, List<String> matched,
+                  List<String> missing, UUID applicationId, boolean fits, List<String> contracts, Boolean contractFits,
+                  List<Link> links, String validThrough, String summary, String why) {
     }
+
+    /** How many offers each site gives, for the source filter. */
+    record SourceCount(String name, int offers) {
+    }
+
+    /** One value of a filter and how many offers it gives with the other filters kept. */
+    record Facet(String value, int offers) {
+    }
+
+    /**
+     * The filters' menus (lot F): each value that has offers, with how many, counted in the same pass
+     * as the list. A menu's counts keep every other filter, not its own (as job sites do).
+     */
+    record Facets(List<Facet> days, List<Facet> contracts, int remote, List<Facet> cities, List<Facet> sources) {
+    }
+
+    record CandidateView(List<Ranked> items, int total, List<String> keywords, String lastRun, List<SourceCount> sources,
+                         Facets facets) {
+    }
+
+    /**
+     * The offers page's filters (lot F). sort: best (contract, job, CV), recent, score, closing;
+     * days: published in the last days (0: all); source: one site; hideApplied: not those already added.
+     */
+    record Filters(String zone, String contract, String q, String sort, int days, boolean remote, String source,
+                   boolean hideApplied, String city, String where) {
+        static Filters of(String zone, String contract, String q) {
+            return new Filters(zone, contract, q, "best", 0, false, "", false, "", "");
+        }
+    }
+
+    /** The date filter's choices, in days. */
+    static final List<Integer> DAYS = List.of(1, 3, 7, 30);
+    /** Words of the « Ville ou télétravail » box that mean remote work. */
+    private static final Set<String> REMOTE_WORDS = Set.of("teletravail", "remote", "distance", "domicile", "full-remote");
 
     /** The radar (S11): one employer seen in the offers found, with its offers ranked for this candidate. */
     record Company(String name, String location, String zone, int offers, int bestScore, List<Ranked> top) {
@@ -69,10 +111,13 @@ public class SearchService {
     private final Rls rls;
     private final JsonMapper json;
     private final Fetcher fetcher;
+    private final Apify apify;
     private final String cron;
     private final int pagesPerRun;
     private final int maxAgeDays;
     private final boolean autoWhenEmpty;
+    /** Offers older than this are checked again at their source (lot F). */
+    private int checkAfterDays = 7;
     private final ExecutorService runner = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "deep-search");
         t.setDaemon(true);
@@ -80,22 +125,25 @@ public class SearchService {
     });
 
     @Autowired
-    SearchService(JobRepository jobs, ProfileService profiles, CvService cvs, Rls rls, JsonMapper json,
+    SearchService(JobRepository jobs, ProfileService profiles, CvService cvs, Rls rls, JsonMapper json, Apify apify,
                   @Value("${career.search.cron:-}") String cron,
                   @Value("${career.search.pages-per-run:80}") int pagesPerRun,
                   @Value("${career.search.max-age-days:30}") int maxAgeDays,
-                  @Value("${career.search.auto-when-empty:true}") boolean autoWhenEmpty) {
-        this(jobs, profiles, cvs, rls, json, new Fetcher(), cron, pagesPerRun, maxAgeDays, autoWhenEmpty);
+                  @Value("${career.search.auto-when-empty:true}") boolean autoWhenEmpty,
+                  @Value("${career.search.check-after-days:7}") int checkAfterDays) {
+        this(jobs, profiles, cvs, rls, json, new Fetcher(), apify, cron, pagesPerRun, maxAgeDays, autoWhenEmpty);
+        this.checkAfterDays = Math.max(1, Math.min(checkAfterDays, 60));
     }
 
     SearchService(JobRepository jobs, ProfileService profiles, CvService cvs, Rls rls, JsonMapper json, Fetcher fetcher,
-                  String cron, int pagesPerRun, int maxAgeDays, boolean autoWhenEmpty) {
+                  Apify apify, String cron, int pagesPerRun, int maxAgeDays, boolean autoWhenEmpty) {
         this.jobs = jobs;
         this.profiles = profiles;
         this.cvs = cvs;
         this.rls = rls;
         this.json = json;
         this.fetcher = fetcher;
+        this.apify = apify;
         this.cron = cron == null || cron.isBlank() ? "-" : cron;
         this.pagesPerRun = Math.max(5, Math.min(pagesPerRun, 200));
         this.maxAgeDays = Math.max(3, Math.min(maxAgeDays, 90));
@@ -178,10 +226,15 @@ public class SearchService {
             Set<String> known = Collections.synchronizedSet(jobs.knownKeys());
             note.accept("Recherche lancée : " + (keywords.isEmpty() ? "aucun mot-clé (toutes les offres)"
                     : keywords.size() + " mot(s)-clé(s) des membres") + (world ? ", Tunisie et monde" : ", Tunisie"));
-            Sources.Options o = new Sources.Options(keywords, maxAgeDays, known::contains, budget, note);
+            Sources.Options o = new Sources.Options(keywords, maxAgeDays, known::contains, budget, note, apify);
+            boolean apifyDue = apifyDue(note);
             for (Sources.Source s : Sources.all()) {
-                if (s.world() && !world) {
+                if (s.world() && !world || s.apify() && !apifyDue) {
                     continue;
+                }
+                if (s.apify()) {
+                    // when Apify was last asked, even if it failed: a paid source is not retried every pass
+                    bySource.put(APIFY_AT, OffsetDateTime.now().toString());
                 }
                 tried++;
                 try {
@@ -197,12 +250,64 @@ public class SearchService {
                     note.accept("Source " + s.name() + " en erreur : " + e.getMessage());
                 }
             }
+            checkOpen(budget, note);
             jobs.finishRun(id, tried > 0 && failed == tried ? "failed" : "done", read, added, budget.used(), lines, bySource);
+            warm();
         } catch (RuntimeException e) {
             log.warn("Search {} failed", id, e);
             lines.add("Erreur : " + e.getMessage());
             jobs.finishRun(id, "failed", read, added, budget.used(), lines, bySource);
         }
+    }
+
+    /**
+     * Expired offers out: the offers older than {@code check-after-days} of the sources that can be
+     * read again cheaply get one page each, within what is left of the run's page budget (a quarter
+     * of it at most), through {@link Fetcher} (robots.txt, 1 request per second per site).
+     */
+    void checkOpen(Sources.Budget budget, Consumer<String> note) {
+        int room = Math.min(budget.left(), Math.max(1, pagesPerRun / 4));
+        List<JobRepository.ToCheck> due = jobs.toCheck(Sources.CHECKED, checkAfterDays, maxAgeDays, room);
+        if (due.isEmpty()) {
+            return;
+        }
+        int closed = 0;
+        int known = 0;
+        java.time.LocalDate today = java.time.LocalDate.now(TUNIS);
+        for (JobRepository.ToCheck t : due) {
+            if (!budget.take()) {
+                break;
+            }
+            Sources.Check c = Sources.check(fetcher, t.source(), t.url(), today);
+            if (c == null) {
+                continue;
+            }
+            known++;
+            jobs.checked(t.id(), c.closed(), c.validThrough());
+            if (c.closed()) {
+                closed++;
+            }
+        }
+        note.accept("Offres anciennes vérifiées : " + known + ", fermées : " + closed);
+    }
+
+    /** The key, in a run's sources, of the time Apify was asked. */
+    static final String APIFY_AT = "apifyAt";
+
+    /** LinkedIn and Indeed (paid, through Apify): with a key, and once every {@code every-hours} at most. */
+    private boolean apifyDue(Consumer<String> note) {
+        if (apify == null || !apify.enabled()) {
+            return false;
+        }
+        OffsetDateTime last = jobs.runs(60).stream().filter(r -> r.sources() != null && r.sources().has(APIFY_AT))
+                .map(JobRepository.Run::startedAt).findFirst().orElse(null);
+        OffsetDateTime next = last == null ? null : last.plusHours(apify.everyHours()).minusMinutes(10);
+        if (next != null && OffsetDateTime.now().isBefore(next)) {
+            note.accept("LinkedIn et Indeed (Apify) : prochain passage après "
+                    + next.atZoneSameInstant(TUNIS).format(DateTimeFormatter.ofPattern("dd/MM HH:mm")));
+            return false;
+        }
+        return true;
     }
 
     /** The figures of career for the admin overview (S04). */
@@ -269,6 +374,10 @@ public class SearchService {
         return new CompaniesView(items.stream().limit(60).toList(), items.size(), all.lastRun());
     }
 
+    private static String nz(String s) {
+        return s == null ? "" : s;
+    }
+
     /** « Vermeg SA », « VERMEG » → « vermeg ». */
     static String companyKey(String name) {
         return java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "")
@@ -279,11 +388,25 @@ public class SearchService {
 
     /** The offers of the last weeks, ranked against the candidate's CV and profile (S02, S25). */
     CandidateView forCandidate(UUID userId, String zone, int limit, Map<UUID, UUID> applied) {
-        return forCandidate(userId, zone, 0, limit, applied);
+        return forCandidate(userId, zone, "all", 0, limit, applied);
     }
 
     /** One page of the ranked offers: {@code offset} offers skipped, at most {@code limit} given. */
-    CandidateView forCandidate(UUID userId, String zone, int offset, int limit, Map<UUID, UUID> applied) {
+    CandidateView forCandidate(UUID userId, String zone, String contract, int offset, int limit, Map<UUID, UUID> applied) {
+        return forCandidate(userId, Filters.of(zone, contract, ""), offset, limit, applied);
+    }
+
+    /** {@code q}: the words typed in the search box; only offers with all of them, those with them in the title first. */
+    CandidateView forCandidate(UUID userId, String zone, String contract, String q, int offset, int limit,
+                               Map<UUID, UUID> applied) {
+        return forCandidate(userId, Filters.of(zone, contract, q), offset, limit, applied);
+    }
+
+    CandidateView forCandidate(UUID userId, Filters f, int offset, int limit, Map<UUID, UUID> applied) {
+        String zone = f.zone();
+        String contract = f.contract();
+        List<String> query = Text.queryWords(f.q());
+        Set<UUID> inTitle = new java.util.HashSet<>();
         JsonNode profile = profiles.doc(userId);
         JsonNode cv = cvs.find(userId).map(CvService.CvView::tree).orElse(null);
         List<String> own = new ArrayList<>();
@@ -319,25 +442,241 @@ public class SearchService {
                 targets.add(k.asString("").strip());
             }
         });
+        List<String> wantedContracts = new ArrayList<>();
+        profile.path("contracts").forEach(c -> wantedContracts.add(c.asString("")));
+        Set<String> kinds = Text.wantedKinds(wantedContracts, targets);
         List<String> vocab = Facts.vocabulary(own);
+        LocalDate today = LocalDate.now(TUNIS);
+        String source = f.source() == null ? "" : f.source().strip();
+        Map<String, Integer> perSource = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        Map<String, Integer> perCity = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        Map<String, Integer> perContract = new HashMap<>();
+        int[] perDays = new int[DAYS.size()];
+        int remoteCount = 0;
+        String city = f.city() == null ? "" : f.city().strip();
+        // « Ville ou télétravail »: « télétravail » asks for remote offers, the other words for the place
+        List<String> whereWords = new ArrayList<>(Text.queryWords(f.where()));
+        boolean whereRemote = whereWords.removeIf(w -> REMOTE_WORDS.contains(w) || w.startsWith("teletravail"));
+        whereWords.removeIf(w -> w.equals("en") || w.equals("ou"));
+        String candidate = Facts.norm(text.toString());
+        Facts.Terms terms = Facts.terms(vocab);
         List<Ranked> ranked = new ArrayList<>();
-        int total = 0;
-        for (JobRepository.Job j : jobs.recent(maxAgeDays, 1500)) {
+        Map<UUID, List<UUID>> copies = new HashMap<>();
+        for (Prepared p : prepared()) {
+            JobRepository.Job j = p.lead();
             if (("tunisia".equals(zone) || "world".equals(zone)) && !zone.equals(j.zone())) {
                 continue;
             }
-            if (!targets.isEmpty() && !Text.containsAny(j.title(), targets) && Facts.titleCloseness(j.title(), targets) < 0.5) {
+            if (!whereWords.isEmpty() && !Text.namesAll(p.place(), whereWords)) {
                 continue;
             }
-            total++;
-            Facts.Match m = Facts.match(j.title(), j.description(), text.toString(), targets, vocab);
-            ranked.add(new Ranked(j.id(), j.title(), j.company(), j.location(), j.zone(), j.source(), j.url(), j.remote(),
+            UUID applicationId = p.copies().stream().map(x -> applied.get(x.id())).filter(Objects::nonNull).findFirst().orElse(null);
+            if (f.hideApplied() && applicationId != null) {
+                continue;
+            }
+            if (!query.isEmpty()) {
+                if (Text.namesAll(p.head(), query)) {
+                    inTitle.add(j.id());
+                } else if (!Text.namesAll(p.words(), query)) {
+                    continue;
+                }
+            }
+            List<String> contracts = p.contracts();
+            // The menus' filters: each counted with the others kept
+            boolean okDays = f.days() <= 0 || !p.published().isBefore(today.minusDays(f.days()));
+            // « autre »: the offer names no contract we know
+            boolean okContract = Text.CONTRACTS.contains(contract) ? contracts.contains(contract)
+                    : !"autre".equals(contract) || contracts.isEmpty();
+            boolean okRemote = !(f.remote() || whereRemote) || p.remote();
+            boolean okCity = city.isEmpty() || city.equalsIgnoreCase(nz(p.city()));
+            boolean okSource = source.isEmpty() || p.links().stream().anyMatch(l -> l.source().equalsIgnoreCase(source));
+            if (okContract && okRemote && okCity && okSource) {
+                for (int i = 0; i < DAYS.size(); i++) {
+                    if (!p.published().isBefore(today.minusDays(DAYS.get(i)))) {
+                        perDays[i]++;
+                    }
+                }
+            }
+            if (okDays && okRemote && okCity && okSource) {
+                if (contracts.isEmpty()) {
+                    perContract.merge("autre", 1, Integer::sum);
+                }
+                contracts.forEach(c -> perContract.merge(c, 1, Integer::sum));
+            }
+            if (okDays && okContract && okCity && okSource && p.remote()) {
+                remoteCount++;
+            }
+            if (okDays && okContract && okRemote && okSource && p.city() != null) {
+                perCity.merge(p.city(), 1, Integer::sum);
+            }
+            if (okDays && okContract && okRemote && okCity) {
+                p.links().forEach(l -> perSource.merge(l.source(), 1, Integer::sum));
+            }
+            if (!(okDays && okContract && okRemote && okCity && okSource)) {
+                continue;
+            }
+            // Every offer stays visible (user, 2026-11-25): those close to the wanted jobs come first.
+            boolean fits = targets.isEmpty() || Text.relevant(j.title(), targets);
+            Facts.Match m = Facts.match(p.offer(), j.title(), candidate, targets, terms);
+            ranked.add(new Ranked(j.id(), j.title(), j.company(), j.location(), j.zone(), j.source(), j.url(), p.remote(),
                     j.employmentType(), j.postedAt() == null ? null : j.postedAt().toString(), j.foundAt().toString(), m.score(),
-                    m.matched().stream().limit(4).toList(), m.missing().stream().limit(3).toList(), applied.get(j.id())));
+                    m.matched().stream().limit(4).toList(), m.missing().stream().limit(3).toList(), applicationId, fits, contracts,
+                    Text.kindFits(kinds, contracts), p.links(), p.until() == null ? null : p.until().toString(), null, null));
+            if (p.copies().size() > 1) {
+                copies.put(j.id(), p.copies().stream().map(JobRepository.Job::id).toList());
+            }
         }
-        ranked.sort(Comparator.comparingInt(Ranked::score).reversed().thenComparing(Ranked::foundAt, Comparator.reverseOrder()));
-        String lastRun = rls.asSystem(() -> jobs.runs(1).stream().findFirst()
-                .map(r -> r.finishedAt() == null ? null : r.finishedAt().toString()).orElse(null));
-        return new CandidateView(ranked.stream().skip(offset).limit(limit).toList(), total, targets, lastRun);
+        ranked.sort(order(f.sort(), query, inTitle));
+        List<Ranked> page = withInsights(userId, profile, cv, ranked.stream().skip(offset).limit(limit).toList(), copies);
+        String lastRun = rls.asSystem(jobs::lastRunEnd);
+        List<SourceCount> sources = perSource.entrySet().stream().map(e -> new SourceCount(e.getKey(), e.getValue())).toList();
+        List<Facet> days = new ArrayList<>();
+        for (int i = 0; i < DAYS.size(); i++) {
+            if (perDays[i] > 0) {
+                days.add(new Facet(String.valueOf(DAYS.get(i)), perDays[i]));
+            }
+        }
+        List<Facet> contractFacets = new ArrayList<>();
+        for (String c : Text.CONTRACTS) {
+            if (perContract.containsKey(c)) {
+                contractFacets.add(new Facet(c, perContract.get(c)));
+            }
+        }
+        if (perContract.containsKey("autre")) {
+            contractFacets.add(new Facet("autre", perContract.get("autre")));
+        }
+        Facets facets = new Facets(days, contractFacets, remoteCount, byCount(perCity), byCount(perSource));
+        return new CandidateView(page, ranked.size(), targets, lastRun, sources, facets);
+    }
+
+    /**
+     * One offer as every candidate sees it, its copies on other sites merged: all that does not depend
+     * on the candidate, worked out once per state of the offers (lot F: about 0,25 s per search).
+     */
+    record Prepared(JobRepository.Job lead, List<JobRepository.Job> copies, Facts.Offer offer, List<String> contracts,
+                    boolean remote, LocalDate published, List<Link> links, LocalDate until, String head, String words,
+                    String city, String place) {
+    }
+
+    /** At startup, in the background: the first candidate after a restart does not wait for it. */
+    @EventListener(ApplicationReadyEvent.class)
+    void warmAtStart() {
+        Thread.ofVirtual().name("offers-warm").start(this::warm);
+    }
+
+    /** After a run: the offers are worked out now, not by the first candidate who opens the page. */
+    private void warm() {
+        try {
+            prepared();
+        } catch (RuntimeException e) {
+            log.warn("Offers not prepared after the run: {}", e.getMessage());
+        }
+    }
+
+    private record Snapshot(String state, List<Prepared> offers) {
+    }
+
+    private volatile Snapshot snapshot;
+
+    /**
+     * The open offers, grouped and read once, kept in memory while they do not change: a cheap
+     * fingerprint of the offers (how many, the newest, a hash of their short fields) is read on each
+     * search, and everything is worked out again only when a run, a check or an edit changed it.
+     */
+    List<Prepared> prepared() {
+        String state = rls.asSystem(() -> jobs.state(maxAgeDays));
+        Snapshot s = snapshot;
+        if (s != null && s.state().equals(state)) {
+            return s.offers();
+        }
+        synchronized (this) {
+            s = snapshot;
+            if (s != null && s.state().equals(state)) {
+                return s.offers();
+            }
+            List<JobRepository.Job> open = rls.asSystem(() -> jobs.recent(maxAgeDays, 1500));
+            // The same offer on several sites is one card (lot F): the copy that says the most leads.
+            List<List<JobRepository.Job>> groups = Duplicates.group(open,
+                    j -> new Duplicates.Copy<>(j, j.title(), j.company(), j.location(), j.description()));
+            List<Prepared> out = new ArrayList<>(groups.size());
+            for (List<JobRepository.Job> g : groups) {
+                JobRepository.Job j = g.getFirst();
+                List<Link> links = new ArrayList<>();
+                for (JobRepository.Job x : g) {
+                    if (links.stream().noneMatch(l -> l.source().equalsIgnoreCase(x.source()))) {
+                        links.add(new Link(x.source(), x.url()));
+                    }
+                }
+                LocalDate published = g.stream()
+                        .map(x -> x.postedAt() != null ? x.postedAt() : x.foundAt().atZoneSameInstant(TUNIS).toLocalDate())
+                        .min(Comparator.naturalOrder()).orElseThrow();
+                String head = Text.words(String.join(" ", j.title(), nz(j.company()), nz(j.location())));
+                String d = nz(j.description());
+                LocalDate until = g.stream().map(JobRepository.Job::validThrough).filter(Objects::nonNull)
+                        .min(Comparator.naturalOrder()).orElse(null);
+                out.add(new Prepared(j, List.copyOf(g), Facts.offer(j.title(), j.description()),
+                        Text.contracts(j.employmentType(), j.title(), j.description()), g.stream().anyMatch(JobRepository.Job::remote),
+                        published, List.copyOf(links), until, Text.searchable(head),
+                        Text.searchable(head + " " + Text.words(d.length() > 8000 ? d.substring(0, 8000) : d)),
+                        g.stream().map(x -> Duplicates.cityName(x.location())).filter(c -> !c.isEmpty()).findFirst().orElse(null),
+                        Text.searchable(Text.words(String.join(" ", g.stream().map(x -> nz(x.location())).toList())))));
+            }
+            List<Prepared> offers = List.copyOf(out);
+            snapshot = new Snapshot(state, offers);
+            return offers;
+        }
+    }
+
+    /** The most offers first, then by name. */
+    private static List<Facet> byCount(Map<String, Integer> counts) {
+        return counts.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()
+                        .thenComparing(Map.Entry.comparingByKey(String.CASE_INSENSITIVE_ORDER)))
+                .map(e -> new Facet(e.getKey(), e.getValue())).toList();
+    }
+
+    /** The day an offer was published, or found when the site gives no date. */
+    private static String day(Ranked r) {
+        return r.postedAt() != null ? r.postedAt() : r.foundAt().substring(0, 10);
+    }
+
+    static Comparator<Ranked> order(String sort, List<String> query, Set<UUID> inTitle) {
+        Comparator<Ranked> newest = Comparator.comparing(SearchService::day).thenComparing(Ranked::foundAt).reversed();
+        Comparator<Ranked> bestScore = Comparator.comparingInt(Ranked::score).reversed();
+        return switch (nz(sort)) {
+            case "recent" -> newest;
+            case "score" -> bestScore.thenComparing(newest);
+            // the ones that close soonest first; those with no end date after
+            case "closing" -> Comparator.comparing(Ranked::validThrough, Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(bestScore);
+            // A stage for someone who looks for a job (or the reverse) comes last (user, 2026-11-25), then the job, then the CV.
+            default -> Comparator.comparing((Ranked r) -> !query.isEmpty() && !inTitle.contains(r.id()))
+                    .thenComparing((Ranked r) -> Boolean.FALSE.equals(r.contractFits()))
+                    .thenComparing(Comparator.comparing(Ranked::fits).reversed()).thenComparing(bestScore)
+                    .thenComparing(Ranked::foundAt, Comparator.reverseOrder());
+        };
+    }
+
+    /** The summaries and « pourquoi elle vous va » already kept for one page: read here, never asked. */
+    private List<Ranked> withInsights(UUID userId, JsonNode profile, JsonNode cv, List<Ranked> page, Map<UUID, List<UUID>> copies) {
+        if (page.isEmpty()) {
+            return page;
+        }
+        List<UUID> ids = new ArrayList<>();
+        page.forEach(r -> ids.addAll(copies.getOrDefault(r.id(), List.of(r.id()))));
+        Map<UUID, String> summaries = jobs.summaries(ids);
+        Map<UUID, String> fits = jobs.fits(userId, Insights.version(Insights.profileText(profile, cv)), ids);
+        if (summaries.isEmpty() && fits.isEmpty()) {
+            return page;
+        }
+        List<Ranked> out = new ArrayList<>(page.size());
+        for (Ranked r : page) {
+            List<UUID> all = copies.getOrDefault(r.id(), List.of(r.id()));
+            String summary = all.stream().map(summaries::get).filter(Objects::nonNull).findFirst().orElse(null);
+            String why = all.stream().map(fits::get).filter(Objects::nonNull).findFirst().orElse(null);
+            out.add(new Ranked(r.id(), r.title(), r.company(), r.location(), r.zone(), r.source(), r.url(), r.remote(),
+                    r.employmentType(), r.postedAt(), r.foundAt(), r.score(), r.matched(), r.missing(), r.applicationId(),
+                    r.fits(), r.contracts(), r.contractFits(), r.links(), r.validThrough(), summary, why));
+        }
+        return out;
     }
 }

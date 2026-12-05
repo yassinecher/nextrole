@@ -14,11 +14,16 @@ spec:
     metadata:
       labels:
         {{- include "service.labels" . | nindent 8 }}
-      {{- if .Values.metrics }}
+      {{- if or .Values.metrics .Values.whisper.enabled }}
       annotations:
+        {{- if .Values.metrics }}
         prometheus.io/scrape: "true"
         prometheus.io/port: "8080"
         prometheus.io/path: /actuator/prometheus
+        {{- end }}
+        {{- if .Values.whisper.enabled }}
+        nextrole.tn/whisper-code: {{ .Files.Get "files/whisper/server.py" | sha256sum | trunc 16 | quote }}
+        {{- end }}
       {{- end }}
     spec:
       automountServiceAccountToken: false
@@ -104,9 +109,18 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: whisper-code
+              mountPath: /app/server.py
+              subPath: server.py
+              readOnly: true
         {{- end }}
         {{- end }}
       volumes:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        {{- if .Values.whisper.enabled }}
+        - name: whisper-code
+          configMap:
+            name: {{ .Release.Name }}-whisper
+        {{- end }}

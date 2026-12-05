@@ -1,65 +1,62 @@
 import { Component, computed, inject, input, model, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Api, ApiError, messageOf } from '../../core/api';
 import { Auth } from '../../core/auth';
-import { fmtDateTime } from '../../core/format';
+import { fmtDateTime, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Ask, Confirm, Modal } from '../../core/modal';
 import { Toaster } from '../../core/toast';
+import { CvChat } from './cv-chat';
+import { CvDesignPanel } from './cv-design';
 import { CvPreview } from './cv-sheet';
+import { designOf } from './cv-templates';
 import {
-  CvItem, CvSection, CvTree, CvVersion, CvView, Lang, SECTION_LABELS, SectionType, TEMPLATES, Template, Text, clone,
-  missing, pick, rid, side, withSide,
+  CvItem, CvSection, CvTree, CvVersion, CvView, Lang, SectionType, Text, clone,
+  missing, pick, plain, rid, side, withSide,
 } from './model';
 import { ProfileTabs } from './profile';
+import { Rich } from './rich';
 
-/** One text in French and English, as two inputs in the .bi grid of S05 (the host takes no box). */
+/** One text of the CV, in the language being edited (the host takes no box: its parts sit in the .bi grid). */
 @Component({
   selector: 'nr-bi',
-  imports: [FormsModule],
+  imports: [FormsModule, Rich],
   host: { style: 'display: contents' },
   styles: `
-    .k { font: 600 12px/16px Inter, system-ui, sans-serif; color: #182c25 }
-    .tg { font: 600 10px/1 Inter, system-ui, sans-serif; color: #5f6b65; background: #eaeeeb; border-radius: 4px; padding: 3px 5px; flex: none }
+    .k { grid-column: 1 / -1; font: 600 12px/16px var(--font); color: var(--text-primary) }
     .input.miss { border-color: #e3c27a; background: #fffbf2 }
-    .input.area textarea { min-height: 64px }
+    .input.area { padding-right: 8px }
     .ops { display: flex; gap: 2px; justify-content: flex-end }
   `,
   template: `
     <span class="k">{{ label() }}</span>
-    @for (l of langs; track l) {
-      @if (area()) {
-        <span class="input area" [class.miss]="miss(l)"><span class="tg">{{ l.toUpperCase() }}</span>
-          <textarea rows="3" [ngModel]="side(text(), l)" (ngModelChange)="set(l, $event)" [attr.aria-label]="label() + ' (' + l + ')'"
-                    [placeholder]="miss(l) ? 'À traduire' : ''" [maxlength]="max()"></textarea></span>
-      } @else {
-        <span class="input" [class.miss]="miss(l)"><span class="tg">{{ l.toUpperCase() }}</span>
-          <input type="text" [ngModel]="side(text(), l)" (ngModelChange)="set(l, $event)" [attr.aria-label]="label() + ' (' + l + ')'"
-                 [placeholder]="miss(l) ? 'À traduire' : ''" [maxlength]="max()"></span>
-      }
+    @if (area()) {
+      <span class="input area" [class.miss]="miss()">
+        <nr-rich [text]="side(text(), lang())" (textChange)="set($event)" [label]="label()" [hint]="hint()" [max]="max()" [lang]="lang()" /></span>
+    } @else {
+      <span class="input" [class.miss]="miss()">
+        <input type="text" [ngModel]="side(text(), lang())" (ngModelChange)="set($event)" [attr.aria-label]="label()"
+               [placeholder]="hint()" [maxlength]="max()"></span>
     }
     @if (ops()) { <span class="ops"><ng-content /></span> }
   `,
 })
 export class BiField {
   readonly label = input.required<string>();
+  readonly lang = input.required<Lang>();
   readonly area = input(false);
   readonly max = input(400);
-  /** False in the three-column grids (.bi.nb), which have no buttons column. */
+  /** False in the one-column grids (.bi.nb), which have no buttons column. */
   readonly ops = input(true);
   readonly text = model<Text | undefined>();
-  protected readonly langs: Lang[] = ['fr', 'en'];
   protected readonly side = side;
+  private readonly other = computed<Lang>(() => (this.lang() === 'fr' ? 'en' : 'fr'));
+  protected readonly miss = computed(() => !side(this.text(), this.lang()).trim() && !!side(this.text(), this.other()).trim());
+  protected readonly hint = computed(() => (this.miss() ? 'À traduire : ' + side(this.text(), this.other()) : ''));
 
-  protected miss(l: Lang): boolean {
-    const t = this.text();
-    const other: Lang = l === 'fr' ? 'en' : 'fr';
-    return !side(t, l).trim() && !!side(t, other).trim();
-  }
-
-  protected set(l: Lang, value: string): void {
-    this.text.set(withSide(this.text(), l, value));
+  protected set(value: string): void {
+    this.text.set(withSide(this.text(), this.lang(), value));
   }
 }
 
@@ -83,14 +80,22 @@ abstract class CvBase {
   protected readonly none = signal(false);
   protected readonly error = signal('');
   protected readonly busy = signal(false);
+  /** The CV of /app/cv/:id (« Mes CV »); without an id, the primary CV. */
+  protected readonly cvId = inject(ActivatedRoute).snapshot.paramMap.get('id');
 
   constructor() {
     void this.load();
   }
 
+  /** The API of this CV: /api/career/cvs/{id} once known, else the primary CV. */
+  protected url(rest = ''): string {
+    const id = this.cv()?.id ?? this.cvId;
+    return id ? `/api/career/cvs/${id}${rest}` : `/api/career/cv${rest}`;
+  }
+
   protected async load(): Promise<void> {
     try {
-      const cv = await this.api.get<CvView>('/api/career/cv');
+      const cv = await this.api.get<CvView>(this.url());
       this.cv.set(cv);
       this.none.set(false);
       this.loaded(cv);
@@ -107,7 +112,7 @@ abstract class CvBase {
     if (!cv) return false;
     this.busy.set(true);
     try {
-      const saved = await this.api.put<CvView>('/api/career/cv', { tree, version: cv.version });
+      const saved = await this.api.put<CvView>(this.url(), { tree, version: cv.version });
       this.cv.set(saved);
       this.loaded(saved);
       if (ok) this.toaster.ok(ok);
@@ -124,8 +129,24 @@ abstract class CvBase {
 /** S05: the CV in French and English side by side, the preview, the PDF, the versions. */
 @Component({
   selector: 'nr-cv-page',
-  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, ProfileTabs, BiField, CvPreview],
+  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, ProfileTabs, BiField, CvPreview, CvChat],
   styleUrl: '../../../design/boards/S05-my-cv.css',
+  styles: `
+    .edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start }
+    .edl, .edb, .edr { display: flex; flex-direction: column; gap: 14px; min-width: 0 }
+    .edr { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; scrollbar-width: thin; padding: 2px }
+    .edit .bi { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px }
+    .edit .bi.nb { grid-template-columns: minmax(0, 1fr) }
+    .card-h h2::first-letter { text-transform: uppercase }
+    .seg .small { display: none }
+    @media (max-width: 1000px) {
+      .edit { grid-template-columns: minmax(0, 1fr) }
+      .seg .small { display: inline-flex }
+      .edr { position: static; max-height: none; display: none }
+      .edit.see .edr { display: flex }
+      .edit.see .edb { display: none }
+    }
+  `,
   template: `
     <main class="main">
       <nr-profile-tabs />
@@ -134,7 +155,7 @@ abstract class CvBase {
       } @else if (none()) {
         <section class="card" style="align-items: flex-start; gap: 14px; max-width: 720px">
           <h1 class="d28">Mon CV</h1>
-          <p class="b13 c-sec">Pas encore de CV. Faites-le à partir de votre profil : l’IA l’écrit en français et en anglais avec vos mots, sans rien inventer.</p>
+          <p class="b13 c-sec">Pas encore de CV. Faites-le à partir de votre profil : l’IA l’écrit en français et en anglais avec vos mots, sans rien inventer.</p>
           <div class="row wrap">
             <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="create(false)"><svg nrIcon="sparkle"></svg>Créer depuis mon profil</button>
             <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="create(true)">Partir d’un CV vide</button>
@@ -147,12 +168,32 @@ abstract class CvBase {
       } @else {
         @let t = draft()!;
         <div class="ph">
-          <div class="hd"><h1 class="d28">Mon CV</h1><p class="b13 c-sec">Vos coordonnées restent ici : elles ne sont jamais envoyées à l’IA.</p></div>
-          <span class="row"><span class="badge bd-n">Version {{ cv()!.version }}</span>
-            <button class="c11s" type="button" style="background: none; border: 0; cursor: pointer; color: #2f7053" (click)="openVersions()">Historique des versions</button></span>
+          <div class="hd"><h1 class="d28">{{ cv()!.name || 'Mon CV' }}</h1><p class="b13 c-sec">Vos coordonnées restent ici : elles ne sont jamais envoyées à l’IA.</p></div>
+          <span class="row wrap" style="gap: 8px">
+            <a class="btn btn-secondary btn-sm" [routerLink]="['/app/cv', cv()!.id, 'revue']"><svg nrIcon="check"></svg>Revue du CV</a>
+            <button class="btn btn-ghost btn-sm" type="button" (click)="openVersions()"><svg nrIcon="clock"></svg>Version {{ cv()!.version }}</button></span>
         </div>
-        <div class="cols">
-          <div class="mc">
+        <div class="edit" [class.see]="panel() === 'preview'">
+          <div class="edl">
+            <div class="row between wrap" style="gap: 8px">
+              <div class="seg" role="group" aria-label="Que voulez-vous faire">
+                <button type="button" [class.is-active]="panel() === 'content'" [attr.aria-pressed]="panel() === 'content'" (click)="panel.set('content')"><svg nrIcon="edit" class="ic-14"></svg>Modifier</button>
+                <button type="button" [class.is-active]="panel() === 'chat'" [attr.aria-pressed]="panel() === 'chat'" (click)="panel.set('chat')"><svg nrIcon="message" class="ic-14"></svg>Chat RH</button>
+                <button class="small" type="button" [class.is-active]="panel() === 'preview'" [attr.aria-pressed]="panel() === 'preview'" (click)="panel.set('preview')"><svg nrIcon="eye" class="ic-14"></svg>Aperçu</button>
+              </div>
+              <div class="seg" role="group" aria-label="Langue du CV">
+                <button type="button" [class.is-active]="lang() === 'fr'" [attr.aria-pressed]="lang() === 'fr'" (click)="lang.set('fr')">Français</button>
+                <button type="button" [class.is-active]="lang() === 'en'" [attr.aria-pressed]="lang() === 'en'" (click)="lang.set('en')">English</button>
+              </div>
+            </div>
+            @if (toTranslate(); as n) {
+              <div class="callout"><span class="grow">{{ plural(n, 'texte', 'textes') }} sans version {{ lang() === 'fr' ? 'française' : 'anglaise' }}.</span>
+                <button class="btn btn-secondary btn-sm" type="button" [disabled]="dirty() || busy()" (click)="translate(lang())"><svg nrIcon="sparkle"></svg>Traduire avec l’IA</button></div>
+            }
+            @if (panel() === 'chat') {
+              <nr-cv-chat [cvId]="cv()!.id" [version]="cv()!.version" [lang]="lang()" [blocked]="dirty()" (applied)="cv.set($event); loaded($event)" />
+            } @else {
+            <div class="edb">
             <section class="card" aria-labelledby="h-head">
               <div class="card-h"><span class="row"><svg nrIcon="user"></svg><h2 class="h16" id="h-head">En-tête et coordonnées</h2></span></div>
               <div class="grid2" style="gap: 10px">
@@ -161,8 +202,8 @@ abstract class CvBase {
                 <label class="field"><span class="lbl">E-mail</span><span class="input"><input type="email" [ngModel]="pick(t.header.email, 'fr')" (ngModelChange)="t.header.email = $event; touch()" maxlength="120"></span></label>
                 <label class="field"><span class="lbl">Téléphone</span><span class="input"><input type="tel" [ngModel]="pick(t.header.phone, 'fr')" (ngModelChange)="t.header.phone = $event; touch()" maxlength="40"></span></label>
               </div>
-              <div class="bi nb"><span></span><span class="lh">Français</span><span class="lh">English</span>
-                <nr-bi [ops]="false" label="Titre" [max]="120" [(text)]="t.header.title" (textChange)="touch()" /></div>
+              <div class="bi nb">
+                <nr-bi [lang]="lang()" [ops]="false" label="Titre" [max]="120" [(text)]="t.header.title" (textChange)="touch()" /></div>
               <div style="display: flex; flex-direction: column; gap: 8px">
                 <span class="lbl">Liens</span>
                 @for (l of t.header.links; track l.id) {
@@ -179,58 +220,61 @@ abstract class CvBase {
             </section>
             <section class="card" aria-labelledby="h-sum">
               <div class="card-h"><h2 class="h16" id="h-sum">Résumé</h2></div>
-              <div class="bi nb"><span></span><span class="lh">Français</span><span class="lh">English</span>
-                <nr-bi [ops]="false" label="Deux ou trois phrases" [area]="true" [max]="1500" [(text)]="t.summary" (textChange)="touch()" /></div>
+              <div class="bi nb">
+                <nr-bi [lang]="lang()" [ops]="false" label="Votre métier, vos années d’expérience, vos points forts" [area]="true" [max]="1500" [(text)]="t.summary" (textChange)="touch()" /></div>
             </section>
             @for (s of t.sections; track s.id; let si = $index) {
               <section class="card" [attr.aria-label]="pick(s.title, 'fr')">
-                <div class="card-h"><span class="row"><h2 class="h16">{{ pick(s.title, 'fr') || 'Section' }}</h2><span class="c11 c-sec">{{ typeLabel(s.type) }}</span>
+                <div class="card-h"><span class="row"><h2 class="h16">{{ pick(s.title, 'fr') || 'Section' }}</h2>
                   @if (t.hidden[s.id]) { <span class="badge bd-n">Masquée</span> }</span>
                   <span class="row" style="gap: 2px">
-                    <button class="ib ib-ghost ib-sm" type="button" aria-label="Monter la section" [disabled]="si === 0" (click)="move(t.sections, si, -1)"><svg nrIcon="chevron-up"></svg></button>
-                    <button class="ib ib-ghost ib-sm" type="button" aria-label="Descendre la section" [disabled]="si === t.sections.length - 1" (click)="move(t.sections, si, 1)"><svg nrIcon="chevron-down"></svg></button>
-                    <button class="ib ib-ghost ib-sm" type="button" [attr.aria-label]="t.hidden[s.id] ? 'Montrer la section dans le PDF' : 'Masquer la section du PDF'" (click)="toggleHidden(s.id)"><svg nrIcon="eye"></svg></button>
-                    <button class="ib ib-ghost ib-sm" type="button" aria-label="Supprimer la section" (click)="removeSection(s)"><svg nrIcon="trash"></svg></button>
+                    <button class="ib ib-ghost ib-sm" type="button" title="Renommer la section" aria-label="Renommer la section" (click)="open.set(open() === s.id ? null : s.id)"><svg nrIcon="edit"></svg></button>
+                    <button class="ib ib-ghost ib-sm" type="button" title="Monter la section" aria-label="Monter la section" [disabled]="si === 0" (click)="move(t.sections, si, -1)"><svg nrIcon="chevron-up"></svg></button>
+                    <button class="ib ib-ghost ib-sm" type="button" title="Descendre la section" aria-label="Descendre la section" [disabled]="si === t.sections.length - 1" (click)="move(t.sections, si, 1)"><svg nrIcon="chevron-down"></svg></button>
+                    <button class="ib ib-ghost ib-sm" type="button" [title]="t.hidden[s.id] ? 'Montrer la section dans le PDF' : 'Masquer la section du PDF'" [attr.aria-label]="t.hidden[s.id] ? 'Montrer la section dans le PDF' : 'Masquer la section du PDF'" (click)="toggleHidden(s.id)"><svg nrIcon="eye"></svg></button>
+                    <button class="ib ib-ghost ib-sm" type="button" title="Supprimer la section" aria-label="Supprimer la section" (click)="removeSection(s)"><svg nrIcon="trash"></svg></button>
                   </span></div>
-                <div class="bi nb"><span></span><span class="lh">Français</span><span class="lh">English</span>
-                  <nr-bi [ops]="false" label="Titre de la section" [max]="60" [(text)]="s.title" (textChange)="touch()" /></div>
+                @if (open() === s.id) {
+                <div class="bi nb">
+                  <nr-bi [lang]="lang()" [ops]="false" label="Titre de la section" [max]="60" [(text)]="s.title" (textChange)="touch()" /></div>
+                }
                 @for (i of s.items; track i.id; let ii = $index) {
                   @if (open() === i.id) {
                     <div class="box">
-                      <div class="row between"><b class="c11s c-sec">Élément {{ ii + 1 }}</b>
+                      <div class="row between"><b class="t13 grow">{{ nameOf(i) || 'Nouveau' }}</b>
                         <span class="row" style="gap: 2px">
                           <button class="ib ib-ghost ib-sm" type="button" aria-label="Monter" [disabled]="ii === 0" (click)="move(s.items, ii, -1)"><svg nrIcon="chevron-up"></svg></button>
                           <button class="ib ib-ghost ib-sm" type="button" aria-label="Descendre" [disabled]="ii === s.items.length - 1" (click)="move(s.items, ii, 1)"><svg nrIcon="chevron-down"></svg></button>
-                          <button class="btn btn-ghost btn-sm" type="button" (click)="toggleHidden(i.id)">{{ t.hidden[i.id] ? 'Montrer dans le PDF' : 'Masquer du PDF' }}</button>
-                          <button class="btn btn-ghost btn-sm" type="button" (click)="removeItem(s, ii)">Supprimer</button>
+                          <button class="ib ib-ghost ib-sm" type="button" [title]="t.hidden[i.id] ? 'Montrer dans le PDF' : 'Masquer du PDF'" [attr.aria-label]="t.hidden[i.id] ? 'Montrer dans le PDF' : 'Masquer du PDF'" (click)="toggleHidden(i.id)"><svg nrIcon="eye"></svg></button>
+                          <button class="ib ib-ghost ib-sm" type="button" title="Supprimer" aria-label="Supprimer" (click)="removeItem(s, ii)"><svg nrIcon="trash"></svg></button>
                           <button class="btn btn-secondary btn-sm" type="button" (click)="open.set(null)">Fermer</button>
                         </span></div>
-                      <div class="bi"><span></span><span class="lh">Français</span><span class="lh">English</span><span></span>
+                      <div class="bi">
                         @switch (s.type) {
                           @case ('jobs') {
-                            <nr-bi label="Poste" [max]="200" [(text)]="i.title" (textChange)="touch()" />
-                            <nr-bi label="Dates" [max]="200" [(text)]="i.date" (textChange)="touch()" />
+                            <nr-bi [lang]="lang()" label="Poste" [max]="200" [(text)]="i.title" (textChange)="touch()" />
+                            <nr-bi [lang]="lang()" label="Dates" [max]="200" [(text)]="i.date" (textChange)="touch()" />
                           }
                           @case ('projects') {
-                            <nr-bi label="Projet" [max]="200" [(text)]="i.name" (textChange)="touch()" />
-                            <nr-bi label="Dates" [max]="200" [(text)]="i.date" (textChange)="touch()" />
-                            <nr-bi label="En une phrase" [max]="800" [(text)]="i.text" (textChange)="touch()" />
+                            <nr-bi [lang]="lang()" label="Projet" [max]="200" [(text)]="i.name" (textChange)="touch()" />
+                            <nr-bi [lang]="lang()" label="Dates" [max]="200" [(text)]="i.date" (textChange)="touch()" />
+                            <nr-bi [lang]="lang()" label="En une phrase" [max]="800" [(text)]="i.text" (textChange)="touch()" />
                           }
                           @case ('education') {
-                            <nr-bi label="Diplôme" [max]="200" [(text)]="i.degree" (textChange)="touch()" />
-                            <nr-bi label="Dates" [max]="200" [(text)]="i.date" (textChange)="touch()" />
-                            <nr-bi label="Détail" [max]="800" [(text)]="i.text" (textChange)="touch()" />
+                            <nr-bi [lang]="lang()" label="Diplôme" [max]="200" [(text)]="i.degree" (textChange)="touch()" />
+                            <nr-bi [lang]="lang()" label="Dates" [max]="200" [(text)]="i.date" (textChange)="touch()" />
+                            <nr-bi [lang]="lang()" label="Détail" [max]="800" [(text)]="i.text" (textChange)="touch()" />
                           }
                           @case ('skills') {
-                            <nr-bi label="Groupe" [max]="200" [(text)]="i.label" (textChange)="touch()" />
+                            <nr-bi [lang]="lang()" label="Groupe" [max]="200" [(text)]="i.label" (textChange)="touch()" />
                           }
                           @default {
-                            <nr-bi label="Texte" [area]="s.type === 'paragraph'" [max]="800" [(text)]="i.text" (textChange)="touch()" />
+                            <nr-bi [lang]="lang()" label="Texte" [area]="s.type === 'paragraph'" [max]="800" [(text)]="i.text" (textChange)="touch()" />
                           }
                         }
                         @if (s.type === 'jobs' || s.type === 'projects') {
                           @for (b of i.bullets ?? []; track b.id; let bi = $index) {
-                            <nr-bi [label]="'Point ' + (bi + 1)" [(text)]="b.text" (textChange)="touch()">
+                            <nr-bi [lang]="lang()" [area]="true" [label]="'Point ' + (bi + 1)" [(text)]="b.text" (textChange)="touch()">
                               <button class="ib ib-ghost ib-sm" type="button" aria-label="Monter le point" [disabled]="bi === 0" (click)="move(i.bullets!, bi, -1)"><svg nrIcon="chevron-up"></svg></button>
                               <button class="ib ib-ghost ib-sm" type="button" aria-label="Retirer le point" (click)="removeBullet(i, bi)"><svg nrIcon="trash"></svg></button>
                             </nr-bi>
@@ -256,8 +300,7 @@ abstract class CvBase {
                     </div>
                   } @else {
                     <button class="sec" type="button" style="width: 100%; background: none; border-left: 0; border-right: 0; border-top: 0; cursor: pointer; text-align: left" (click)="open.set(i.id)">
-                      <svg nrIcon="chevron-right" class="ic-14"></svg><span class="c11s c-sec">Élément {{ ii + 1 }}</span>
-                      <span class="b13 grow" [class.c-sec]="t.hidden[i.id]">{{ summary(s, i) || 'Vide' }}</span>
+                      <svg nrIcon="chevron-right" class="ic-14"></svg><span class="b13 grow" [class.c-sec]="t.hidden[i.id]">{{ summary(s, i) || 'Vide' }}</span>
                       @if (t.hidden[i.id]) { <span class="badge bd-n">Masqué</span> }
                     </button>
                   }
@@ -271,48 +314,28 @@ abstract class CvBase {
                   @for (n of newSections; track $index) { <option [ngValue]="n">{{ n.fr }}</option> }</select><svg nrIcon="chevron-down"></svg></span>
                 <button class="btn btn-secondary btn-sm" type="button" (click)="addSection()"><svg nrIcon="plus"></svg>Ajouter</button></div>
             </section>
+            <section class="card">
+              <h2 class="h16">Refaire depuis le profil</h2>
+              <p class="p12 c-sec">L’IA réécrit le CV à partir de votre profil. Le CV actuel reste dans les versions.</p>
+              <div class="row"><button class="btn btn-secondary btn-sm" type="button" [disabled]="busy()" (click)="askRemake()"><svg nrIcon="refresh"></svg>Refaire mon CV</button></div>
+            </section>
+            </div>
+            }
             @if (dirty()) {
               <div class="savebar" role="region" aria-label="Enregistrer" style="position: sticky; bottom: 16px; z-index: 3">
                 <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="save()">Enregistrer</button>
-                <button class="btn btn-ghost" type="button" (click)="undo()">Annuler les modifications</button>
+                <button class="btn btn-ghost" type="button" (click)="undo()">Annuler</button>
                 <span class="c11 c-sec">Modifications non enregistrées</span></div>
             }
           </div>
-          <aside class="sc">
-            @if (warnings().length) {
-              <div class="callout warn"><div><b class="t13">Avant le PDF</b>
-                <ul style="margin: 4px 0 0; padding-left: 18px">@for (w of warnings(); track w) { <li class="p12">{{ w }}</li> }</ul></div></div>
-            }
-            <section class="card" aria-labelledby="h-pdf">
-              <h2 class="h16" id="h-pdf">PDF</h2>
-              <div class="row wrap">
-                <button class="btn btn-primary" type="button" [disabled]="dirty()" (click)="pdf('fr')"><svg nrIcon="download"></svg>PDF en français</button>
-                <button class="btn btn-secondary" type="button" [disabled]="dirty()" (click)="pdf('en')">PDF en anglais</button>
-              </div>
-              <span class="c11 c-sec">{{ dirty() ? 'Enregistrez d’abord vos modifications.' : 'La page s’ouvre : choisissez « Enregistrer au format PDF ».' }}</span>
-              @if (missingEn() || missingFr()) {
-                <button class="btn btn-secondary btn-sm" type="button" [disabled]="dirty() || busy()" (click)="translate(missingEn() ? 'en' : 'fr')">
-                  <svg nrIcon="sparkle"></svg>Traduire avec l’IA ({{ missingEn() || missingFr() }} {{ (missingEn() || missingFr()) > 1 ? 'textes' : 'texte' }})</button>
-              }
-              <hr class="divider">
-              <div class="row between wrap"><span class="c11 c-sec">Aperçu · {{ lang() === 'fr' ? 'français' : 'anglais' }}</span>
-                <div class="seg" role="group" aria-label="Langue de l’aperçu">
-                  <button type="button" [class.is-active]="lang() === 'fr'" [attr.aria-pressed]="lang() === 'fr'" (click)="lang.set('fr')">FR</button>
-                  <button type="button" [class.is-active]="lang() === 'en'" [attr.aria-pressed]="lang() === 'en'" (click)="lang.set('en')">EN</button>
-                </div></div>
-              <nr-cv-preview [tree]="preview()" [lang]="lang()" />
-              <span class="c11 c-sec">Le trait pointillé marque la fin de la première page.</span>
-            </section>
-            <section class="card" aria-labelledby="h-layout">
-              <div class="card-h"><h2 class="h16" id="h-layout">Mise en page</h2><a class="c11s" routerLink="/app/profil/cv/modeles">Voir les modèles</a></div>
-              <label class="field"><span class="lbl">Modèle</span><span class="sel"><select [ngModel]="t.design.template" (ngModelChange)="t.design.template = $event; touch()">
-                @for (m of templates; track m.v) { <option [value]="m.v">{{ m.label }}</option> }</select><svg nrIcon="chevron-down"></svg></span></label>
-            </section>
-            <section class="card">
-              <h2 class="h16">Refaire depuis le profil</h2>
-              <p class="p12 c-sec">L’IA réécrit le CV à partir de votre profil. Le CV actuel reste dans l’historique.</p>
-              <button class="btn btn-secondary btn-sm" type="button" [disabled]="busy()" (click)="askRemake()"><svg nrIcon="refresh"></svg>Refaire mon CV</button>
-            </section>
+          <aside class="edr" aria-label="Aperçu du CV">
+            <div class="row between wrap" style="gap: 8px">
+              <a class="btn btn-secondary btn-sm" [routerLink]="cv()!.primary ? '/app/profil/cv/modeles' : ['/app/cv', cv()!.id, 'modeles']"><svg nrIcon="sliders"></svg>Modèle et couleurs</a>
+              <button class="btn btn-primary btn-sm" type="button" [disabled]="dirty()" (click)="pdf(lang())"><svg nrIcon="download"></svg>Télécharger le PDF</button>
+            </div>
+            <span class="c11 c-sec">{{ dirty() ? 'Enregistrez pour télécharger le PDF.' : plural(pv.pages(), 'page', 'pages') + ' A4. Dans la fenêtre qui s’ouvre, choisissez « Enregistrer au format PDF ».' }}</span>
+            @for (w of warnings(); track w) { <div class="callout warn">{{ w }}</div> }
+            <nr-cv-preview #pv [tree]="preview()" [lang]="lang()" [photo]="photo()" />
           </aside>
         </div>
       }
@@ -331,7 +354,10 @@ abstract class CvBase {
           <div style="display: flex; flex-direction: column; gap: 10px">
             @if (seen(); as s) {
               <nr-cv-preview [tree]="s.tree" [lang]="lang()" />
-              <button class="btn btn-primary btn-sm" type="button" [disabled]="busy()" (click)="restore(s.id)">Reprendre la version {{ s.n }}</button>
+              <span class="row wrap" style="gap: 8px">
+                <button class="btn btn-primary btn-sm" type="button" [disabled]="busy()" (click)="restore(s.id)">Reprendre la version {{ s.n }}</button>
+                <a class="btn btn-secondary btn-sm" [routerLink]="['/app/cv', cv()!.id, 'comparer']" [queryParams]="{ de: s.id }">Comparer avec la version actuelle</a>
+              </span>
             } @else {
               <p class="b13 c-sec">Choisissez une version pour la voir.</p>
             }
@@ -350,10 +376,12 @@ export class CvPage extends CvBase {
   protected readonly dirty = computed(() => (this.rev(), JSON.stringify(this.draft()) !== this.saved()));
   protected readonly open = signal<string | null>(null);
   protected readonly lang = signal<Lang>('fr');
+  /** Left side: the CV's texts or the HR chat. On a phone the preview takes its place. */
+  protected readonly panel = signal<'content' | 'chat' | 'preview'>('content');
+  protected readonly photo = signal<string | null>(null);
   protected readonly versions = signal<CvVersion[] | null>(null);
   protected readonly seen = signal<{ id: string; n: number; tree: CvTree } | null>(null);
   protected readonly ask = signal<Ask | null>(null);
-  protected readonly templates = TEMPLATES;
   protected readonly newSections = NEW_SECTIONS;
   protected newSection = NEW_SECTIONS[0];
   protected readonly pick = pick;
@@ -362,8 +390,9 @@ export class CvPage extends CvBase {
     this.rev();
     return clone(this.draft()!);
   });
-  protected readonly missingEn = computed(() => (this.rev(), this.draft() ? missing(this.draft()!, 'en') : 0));
-  protected readonly missingFr = computed(() => (this.rev(), this.draft() ? missing(this.draft()!, 'fr') : 0));
+  /** Texts still to write in the language shown. */
+  protected readonly toTranslate = computed(() => (this.rev(), this.draft() ? missing(this.draft()!, this.lang()) : 0));
+  protected readonly plural = plural;
   protected readonly warnings = computed(() => {
     this.rev();
     const t = this.draft();
@@ -371,8 +400,6 @@ export class CvPage extends CvBase {
     const out: string[] = [];
     const empty = t.sections.filter((s) => !t.hidden[s.id] && !s.items.some((i) => !t.hidden[i.id]));
     if (empty.length) out.push(`Sections vides (absentes du PDF) : ${empty.map((s) => pick(s.title, 'fr')).join(', ')}`);
-    if (this.missingEn()) out.push(`${this.missingEn()} texte(s) sans version anglaise.`);
-    if (this.missingFr()) out.push(`${this.missingFr()} texte(s) sans version française.`);
     if (!pick(t.header.email, 'fr').trim() && !pick(t.header.phone, 'fr').trim()) out.push('Ni e-mail ni téléphone dans l’en-tête.');
     return out;
   });
@@ -382,6 +409,9 @@ export class CvPage extends CvBase {
     this.saved.set(JSON.stringify(cv.tree));
     this.rev.update((n) => n + 1);
     if (cv.aiError) this.toaster.error(cv.aiError);
+    if (!this.photo() && designOf(cv.tree.design).photo) {
+      void this.api.get<{ photo: string | null }>('/api/career/photo').then((r) => this.photo.set(r.photo), () => undefined);
+    }
   }
 
   protected touch(): void {
@@ -415,11 +445,11 @@ export class CvPage extends CvBase {
 
   protected askRemake(): void {
     this.ask.set({
-      title: 'Refaire le CV depuis le profil ?',
-      text: 'L’IA réécrit tout le CV à partir de votre profil. Vos modifications à la main seront remplacées ; le CV actuel reste dans l’historique des versions.',
+      title: 'Refaire le CV depuis le profil ?',
+      text: 'L’IA réécrit tout le CV à partir de votre profil. Vos modifications à la main seront remplacées ; le CV actuel reste dans l’historique des versions.',
       confirm: 'Refaire mon CV',
       run: async () => {
-        const cv = await this.api.post<CvView>('/api/career/cv/create', { email: pick(this.cv()?.tree.header.email, 'fr') });
+        const cv = await this.api.post<CvView>(this.url('/remake'), { email: pick(this.cv()?.tree.header.email, 'fr') });
         this.cv.set(cv);
         this.loaded(cv);
       },
@@ -431,7 +461,7 @@ export class CvPage extends CvBase {
     if (!cv) return;
     this.busy.set(true);
     try {
-      const done = await this.api.post<CvView>('/api/career/cv/translate', { to, version: cv.version });
+      const done = await this.api.post<CvView>(this.url('/translate'), { to, version: cv.version });
       this.cv.set(done);
       this.loaded(done);
       if (!done.aiError) this.toaster.ok('Traduit');
@@ -444,12 +474,13 @@ export class CvPage extends CvBase {
   }
 
   protected pdf(l: Lang): void {
-    window.open(`/cv/imprimer?langue=${l}`, '_blank', 'noopener');
+    const id = this.cv()?.id;
+    window.open(`/cv/imprimer?langue=${l}${id && !this.cv()?.primary ? `&cv=${id}` : ''}`, '_blank', 'noopener');
   }
 
   protected async openVersions(): Promise<void> {
     try {
-      this.versions.set(await this.api.get<CvVersion[]>('/api/career/cv/versions'));
+      this.versions.set(await this.api.get<CvVersion[]>(this.url('/versions')));
     } catch (e) {
       this.toaster.error(messageOf(e));
     }
@@ -457,7 +488,7 @@ export class CvPage extends CvBase {
 
   protected async see(v: CvVersion): Promise<void> {
     try {
-      const r = await this.api.get<{ tree: CvTree }>(`/api/career/cv/versions/${v.id}`);
+      const r = await this.api.get<{ tree: CvTree }>(this.url(`/versions/${v.id}`));
       this.seen.set({ id: v.id, n: v.n, tree: r.tree });
     } catch (e) {
       this.toaster.error(messageOf(e));
@@ -467,7 +498,7 @@ export class CvPage extends CvBase {
   protected async restore(id: string): Promise<void> {
     this.busy.set(true);
     try {
-      const cv = await this.api.post<CvView>(`/api/career/cv/versions/${id}/restore`);
+      const cv = await this.api.post<CvView>(this.url(`/versions/${id}/restore`));
       this.cv.set(cv);
       this.loaded(cv);
       this.versions.set(null);
@@ -484,13 +515,15 @@ export class CvPage extends CvBase {
     return fmtDateTime(at);
   }
 
-  protected typeLabel(type: SectionType): string {
-    return SECTION_LABELS[type];
+  protected nameOf(i: CvItem): string {
+    const l = this.lang();
+    return pick(i.title, l) || pick(i.name, l) || pick(i.degree, l) || pick(i.label, l) || plain(pick(i.text, l));
   }
 
   protected summary(s: CvSection, i: CvItem): string {
-    const first = pick(i.title, 'fr') || pick(i.name, 'fr') || pick(i.degree, 'fr') || pick(i.label, 'fr') || pick(i.text, 'fr');
-    const more = s.type === 'skills' ? this.termsOf(i) : [pick(i.where, 'fr') || pick(i.school, 'fr'), pick(i.date, 'fr')].filter(Boolean).join(' · ');
+    const l = this.lang();
+    const first = this.nameOf(i);
+    const more = s.type === 'skills' ? this.termsOf(i) : [pick(i.where, l) || pick(i.school, l), pick(i.date, l)].filter(Boolean).join(' · ');
     return [first, more].filter(Boolean).join(' · ');
   }
 
@@ -564,7 +597,7 @@ export class CvPage extends CvBase {
 
   protected removeSection(s: CvSection): void {
     this.ask.set({
-      title: 'Supprimer la section ?', text: `« ${pick(s.title, 'fr')} » et ses éléments seront retirés du CV (après enregistrement).`,
+      title: 'Supprimer la section ?', text: `« ${pick(s.title, 'fr')} » et ses éléments seront retirés du CV (après enregistrement).`,
       confirm: 'Supprimer', danger: true,
       run: async () => {
         const t = this.draft()!;
@@ -575,34 +608,27 @@ export class CvPage extends CvBase {
   }
 }
 
-/** S28: the three templates with the candidate's own CV in each. */
+/** S28: the design studio (lot CV-2), the candidate's own CV in each look; saved as a new version. */
 @Component({
   selector: 'nr-cv-templates',
-  imports: [RouterLink, Icon, ProfileTabs, CvPreview],
+  imports: [RouterLink, Icon, ProfileTabs, CvDesignPanel],
   styleUrl: '../../../design/boards/S28-cv-templates.css',
   template: `
     <main class="main">
       <nr-profile-tabs />
-      <div class="ph"><div class="hd"><h1 class="d28">Modèles de CV</h1><p class="b13 c-sec">Le même contenu, trois mises en page. Vous pouvez changer quand vous voulez.</p></div>
-        <a class="btn btn-ghost btn-sm" routerLink="/app/profil/cv"><svg nrIcon="arrow-left"></svg>Retour au CV</a></div>
+      <div class="ph"><div class="hd"><h1 class="d28">Modèles de CV</h1><p class="b13 c-sec">Le même contenu, 12 modèles. Changez quand vous voulez : rien n’est perdu.</p></div>
+        <div class="row" style="gap: 8px">
+          @if (look()) {
+            <button class="btn btn-ghost btn-sm" type="button" [disabled]="busy()" (click)="look.set(null)">Annuler</button>
+            <button class="btn btn-primary btn-sm" type="button" [disabled]="busy()" (click)="save()">Enregistrer le design</button>
+          }
+          <a class="btn btn-ghost btn-sm" [routerLink]="cvId ? ['/app/cv', cvId] : '/app/profil/cv'"><svg nrIcon="arrow-left"></svg>Retour au CV</a></div></div>
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (none()) {
-        <div class="callout">Pas encore de CV. <a routerLink="/app/profil/cv">Créez-le d’abord</a>.</div>
+        <p class="callout">Pas encore de CV. <a routerLink="/app/profil/cv">Créez-le d’abord</a>.</p>
       } @else if (cv(); as c) {
-        <div class="grid3" style="gap: 16px; align-items: start">
-          @for (m of templates; track m.v) {
-            <div class="tp" [class.is-on]="c.tree.design.template === m.v">
-              <nr-cv-preview [tree]="withTemplate(c.tree, m.v)" lang="fr" />
-              <div class="row between wrap"><b class="t14">{{ m.label }}</b>
-                @if (c.tree.design.template === m.v) { <span class="badge bd-s">Choisi</span> }</div>
-              <p class="p12 c-sec">{{ m.text }}</p>
-              @if (c.tree.design.template !== m.v) {
-                <button class="btn btn-secondary btn-sm" type="button" [disabled]="busy()" (click)="choose(c.tree, m.v)">Choisir ce modèle</button>
-              }
-            </div>
-          }
-        </div>
+        <nr-cv-design [tree]="look() ?? c.tree" (treeChange)="look.set($event)" lang="fr" />
       } @else {
         <div class="loading"><span class="spin"></span>Chargement…</div>
       }
@@ -610,17 +636,12 @@ export class CvPage extends CvBase {
   `,
 })
 export class CvTemplates extends CvBase {
-  protected readonly templates = TEMPLATES;
-  private readonly cache = new Map<string, CvTree>();
+  /** The design being tried, not saved yet. */
+  protected readonly look = signal<CvTree | null>(null);
 
-  protected withTemplate(tree: CvTree, template: Template): CvTree {
-    const key = `${this.cv()?.version}:${template}`;
-    if (!this.cache.has(key)) this.cache.set(key, { ...tree, design: { ...tree.design, template } });
-    return this.cache.get(key)!;
-  }
-
-  protected async choose(tree: CvTree, template: Template): Promise<void> {
-    await this.put({ ...tree, design: { ...tree.design, template } }, 'Modèle choisi');
+  protected async save(): Promise<void> {
+    const t = this.look();
+    if (t && (await this.put(t, 'Design enregistré'))) this.look.set(null);
   }
 }
 

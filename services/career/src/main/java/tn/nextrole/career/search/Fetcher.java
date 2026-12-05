@@ -53,6 +53,13 @@ class Fetcher {
         }
     }
 
+    /** The page is gone (404 or 410): the offer was taken down. */
+    static class Gone extends IOException {
+        Gone(String message) {
+            super(message);
+        }
+    }
+
     record Fetched(String url, String text) {
     }
 
@@ -200,6 +207,9 @@ class Fetcher {
             throw new Refused("robots.txt de " + uri.getHost() + " n’autorise pas " + uri.getPath());
         }
         Response r = follow(uri, accept, page);
+        if (r.status() == 404 || r.status() == 410) {
+            throw new Gone("HTTP " + r.status() + " pour " + url);
+        }
         if (r.status() < 200 || r.status() >= 300) {
             throw new IOException("HTTP " + r.status() + " pour " + url);
         }

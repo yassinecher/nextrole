@@ -18,3 +18,20 @@
 .trq input{width:16px;height:16px;margin:2px 0 0;accent-color:#2f7053;flex:none}
 .sh{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--border-default)}
 .sh:first-of-type{border-top:0}
+
+@media (max-width:600px){.pg{grid-template-columns:96px repeat(3,minmax(0,1fr));gap:8px}.ins{grid-template-columns:minmax(0,1fr)}}
+/* The card adds its own gap between two rows: without this, there is twice as much space under a row as above it. */
+.card>.sh+.sh{margin-top:-12px}
+.gt th:last-child,.gt td:last-child{width:44px}
+/* Phone: one block per question, the text on top, the three notes under it. */
+@media (max-width:600px){
+.gt,.gt tbody{display:block;overflow:visible}
+.gt thead{display:none}
+.gt tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 36px;gap:10px 8px;padding:14px 0;border-bottom:1px solid var(--border-default)}
+.gt tr:last-child{border-bottom:0}
+.gt td,.gt td.n{display:block;width:auto;padding:0;border:0;text-align:left}
+.gt td:first-child{grid-column:1/-1}
+.gt td.n::before{content:attr(data-k);display:block;margin-bottom:4px;font:600 11px/14px var(--font);color:#5f6b65}
+.gt td:last-child{width:auto;align-self:end}
+.gt .sel{width:100%}
+}

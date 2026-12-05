@@ -1,4 +1,4 @@
-# prometheus-community/prometheus 30.0.0: the server only, 7 days, scrapes the pods annotated
+# prometheus-community/prometheus 30.0.0: the server only, 3 days, scrapes the pods annotated
 # prometheus.io/scrape (the 5 services: /actuator/prometheus) and kube-state-metrics.
 alertmanager:
   enabled: false
@@ -12,7 +12,7 @@ kube-state-metrics:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {memory: 96Mi}
 server:
-  retention: 7d
+  retention: 3d
   global:
     scrape_interval: 30s
     evaluation_interval: 30s
@@ -25,3 +25,9 @@ configmapReload:
   prometheus:
     resources:
       limits: {memory: 32Mi}
+# Kubernetes' own figures: 92 % of everything recorded, and Prometheus ran out of memory every 2 hours. No dashboard uses them.
+scrapeConfigs:
+  kubernetes-api-servers:
+    enabled: false
+  kubernetes-nodes:
+    enabled: false

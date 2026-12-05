@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import tn.nextrole.ai.model.ChatGateway;
 import tn.nextrole.platform.web.InternalKey;
+import tools.jackson.databind.JsonNode;
 
 /**
  * For coach and career only (the gateway never routes /internal). Either the user's own internal
@@ -37,6 +38,7 @@ class InternalChatController {
                     @Min(16) @Max(6000) Integer maxTokens,
                     @DecimalMin("0.0") @DecimalMax("1.5") Double temperature,
                     Boolean json,
+                    JsonNode schema,
                     @Size(max = 20) List<@Size(max = 80) String> redact) {
     }
 
@@ -62,6 +64,6 @@ class InternalChatController {
                 .map(m -> new ChatGateway.Message(m.role() == null ? "user" : m.role(), m.content()))
                 .toList();
         return gateway.run(new ChatGateway.Request(body.task(), messages, body.maxTokens(), body.temperature(),
-                Boolean.TRUE.equals(body.json()), body.redact() == null ? List.of() : body.redact()), user);
+                Boolean.TRUE.equals(body.json()), body.schema() != null && body.schema().isObject() ? body.schema() : null, body.redact() == null ? List.of() : body.redact()), user);
     }
 }

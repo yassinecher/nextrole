@@ -146,7 +146,7 @@ export class ProHomePage {
     const parts = [];
     if (h.stats.requests) parts.push(plural(h.stats.requests, 'demande à confirmer', 'demandes à confirmer'));
     parts.push(plural(h.stats.weekSessions, 'séance cette semaine', 'séances cette semaine'));
-    if (h.status === 'suspended') return 'Votre profil est suspendu : il n’apparaît plus aux candidats.';
+    if (h.status === 'suspended') return 'Votre profil est suspendu : il n’apparaît plus aux candidats.';
     return parts.join(' · ') + '.';
   }
 }

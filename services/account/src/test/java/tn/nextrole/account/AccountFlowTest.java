@@ -21,6 +21,8 @@ class AccountFlowTest extends AccountIntegrationTest {
     java.util.List<tn.nextrole.platform.events.EventHandler> handlers;
     @Autowired
     tn.nextrole.platform.db.Rls rls;
+    @Autowired
+    tn.nextrole.account.user.AuthService auth;
 
     @Test
     void anApprovedCoachGetsTheCoachRoleAndASuspendedOneLosesIt() {
@@ -165,6 +167,83 @@ class AccountFlowTest extends AccountIntegrationTest {
         assertThat(post("/api/account/auth/login", json("email", "salma@example.test", "password", "un-mot-de-passe-long")).statusCode())
                 .isEqualTo(401);
         login("salma@example.test", "un-autre-mot-de-passe");
+    }
+
+    @Test
+    void aCandidateClosesTheirAccountWithTheWordAndThePassword() {
+        // Made through the service: the sign-up limit per address is shared by every test.
+        String first = auth.register("yasmine@example.test", "un-mot-de-passe-long", "Yasmine").sessionToken();
+        String other = login("yasmine@example.test", "un-mot-de-passe-long");
+        String bearer = "Bearer " + tokenFor(first, "account");
+        UUID id = UUID.fromString(claims(tokenFor(first, "account")).get("sub").asString());
+        // A paid order of hers: the books keep it, without her.
+        UUID order = rls.asSystem(() -> jdbc.queryForObject("""
+                insert into payments.orders (user_id, kind, pass_days, title, amount_millimes, status, expires_at, paid_at)
+                values (?, 'pass', 30, 'Pass Coach 30 jours', 30000, 'paid', now() + interval '1 hour', now()) returning id""",
+                UUID.class, id));
+
+        HttpResponse<String> noWord = post("/api/account/me/close", json("confirm", "oui", "password", "un-mot-de-passe-long"),
+                "Authorization", bearer);
+        assertThat(noWord.statusCode()).isEqualTo(400);
+        assertThat(read(noWord).get("error").asString()).isEqualTo("wrong_word");
+        HttpResponse<String> wrong = post("/api/account/me/close", json("confirm", "FERMER", "password", "pas-le-bon-mot"),
+                "Authorization", bearer);
+        assertThat(wrong.statusCode()).isEqualTo(400);
+        assertThat(read(wrong).get("error").asString()).isEqualTo("wrong_password");
+        assertThat(post("/api/account/me/close", json("confirm", "FERMER"), "Authorization", bearer).statusCode())
+                .as("a password account needs its password").isEqualTo(400);
+        assertThat(post("/api/account/me/close", json("confirm", "FERMER", "password", "un-mot-de-passe-long")).statusCode())
+                .as("signed out").isEqualTo(401);
+
+        HttpResponse<String> closed = post("/api/account/me/close", json("confirm", " fermer ", "password", "un-mot-de-passe-long"),
+                "Authorization", bearer);
+        assertThat(closed.statusCode()).as(closed.body()).isEqualTo(204);
+        assertThat(setCookie(closed, "nr_session")).hasValueSatisfying(c -> assertThat(c).contains("Max-Age=0"));
+
+        // Every session is gone, the account too; the order stays without her.
+        assertThat(exchange(first, "account", INTERNAL_KEY).statusCode()).isEqualTo(401);
+        assertThat(exchange(other, "account", INTERNAL_KEY).statusCode()).isEqualTo(401);
+        assertThat(post("/api/account/auth/login", json("email", "yasmine@example.test", "password", "un-mot-de-passe-long"))
+                .statusCode()).isEqualTo(401);
+        assertThat(rls.asSystem(() -> jdbc.queryForObject("select count(*) from accounts.users where id = ?", Integer.class, id)))
+                .isZero();
+        assertThat(rls.asSystem(() -> jdbc.queryForObject("select user_id is null from payments.orders where id = ?",
+                Boolean.class, order))).isTrue();
+        // career, coach and ai hear it; the event carries the id only.
+        String event = rls.asSystem(() -> jdbc.queryForObject(
+                "select payload::text from platform.outbox where type = 'account.user_deleted' and payload->>'userId' = ?",
+                String.class, id.toString()));
+        assertThat(event).doesNotContain("yasmine");
+
+        String admin = tokenFor(login(ADMIN_EMAIL, ADMIN_PASSWORD), "account");
+        JsonNode journal = read(get("/api/account/admin/audit?kind=accounts", "Authorization", "Bearer " + admin));
+        assertThat(journal.get("items").toString()).contains("account.deleted", "\"by\":\"self\"", "\"sessions\":2");
+        // The same e-mail can start again from nothing.
+        assertThat(auth.findIdByEmail("yasmine@example.test")).isEmpty();
+        auth.register("yasmine@example.test", "un-mot-de-passe-long", "Yasmine");
+    }
+
+    @Test
+    void aGoogleAccountClosesWithTheWordAndLosesItsSignIn() {
+        UUID id = auth.registerExternal("karim@example.test", "Karim", "google");
+        rls.asSystem(() -> jdbc.update("insert into accounts.identities (provider, subject, user_id, email) values ('google', 'g-karim', ?, ?)",
+                id, "karim@example.test"));
+        String session = auth.openExternal(id, "google").sessionToken();
+        String bearer = "Bearer " + tokenFor(session, "account");
+
+        assertThat(read(post("/api/account/me/close", json("confirm", "non"), "Authorization", bearer)).get("error").asString())
+                .isEqualTo("wrong_word");
+        assertThat(post("/api/account/me/close", json("confirm", "FERMER"), "Authorization", bearer).statusCode()).isEqualTo(204);
+        assertThat(exchange(session, "account", INTERNAL_KEY).statusCode()).isEqualTo(401);
+        assertThat(rls.asSystem(() -> jdbc.queryForObject("select count(*) from accounts.identities where subject = 'g-karim'",
+                Integer.class))).as("the Google sign-in is unlinked").isZero();
+
+        // An admin is closed by another admin, not here.
+        String admin = "Bearer " + tokenFor(login(ADMIN_EMAIL, ADMIN_PASSWORD), "account");
+        HttpResponse<String> refused = post("/api/account/me/close", json("confirm", "FERMER", "password", ADMIN_PASSWORD),
+                "Authorization", admin);
+        assertThat(refused.statusCode()).isEqualTo(409);
+        assertThat(read(refused).get("error").asString()).isEqualTo("admin_account");
     }
 
     @Test

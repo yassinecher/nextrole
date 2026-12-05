@@ -55,10 +55,11 @@ function mondayOf(d: Date): Date {
                   <div class="fr" [style.top.px]="w.top" [style.height.px]="w.height" aria-hidden="true">Libre</div>
                 }
                 @for (b of d.bookings; track b.booking.id) {
-                  <a class="ev" [class.ok]="b.booking.status !== 'requested'" [class.wt]="b.booking.status === 'requested'"
+                  <a class="ev" [class.ok]="b.booking.status !== 'requested'" [class.wt]="b.booking.status === 'requested'" [class.sm]="b.height < 40"
                      [style.top.px]="b.top" [style.height.px]="b.height" [routerLink]="['/pro/seances', b.booking.id]"
-                     [attr.aria-label]="time(b.booking.startsAt) + ' ' + b.booking.candidateName">
-                    <b>{{ time(b.booking.startsAt) }} · {{ b.booking.candidateName }}</b><span>{{ title(b.booking) }}</span></a>
+                     [attr.aria-label]="time(b.booking.startsAt) + ' ' + b.booking.candidateName"
+                     [attr.title]="time(b.booking.startsAt) + ' · ' + b.booking.candidateName + ' · ' + title(b.booking)">
+                    <b>{{ time(b.booking.startsAt) }}</b><b class="nm">{{ b.booking.candidateName }}</b>@if (b.height >= 54) { <span class="nm">{{ title(b.booking) }}</span> }</a>
                 }
               </div>
             }
@@ -111,11 +112,11 @@ function mondayOf(d: Date): Date {
           </form>
           <section class="card" aria-labelledby="h-rules">
             <h2 class="h16" id="h-rules">Les règles de réservation</h2>
-            <div class="kv"><span>Préavis</span><b>24 h au moins</b></div>
-            <div class="kv"><span>Entre deux séances</span><b>15 min de pause</b></div>
+            <div class="kv"><span>Préavis</span><b>24 h au moins</b></div>
+            <div class="kv"><span>Entre deux séances</span><b>15 min de pause</b></div>
             <div class="kv"><span>Réservation</span><b>Jusqu’à 30 jours</b></div>
-            <div class="kv"><span>Confirmation</span><b>Sous 24 h, sinon remboursé</b></div>
-            <div class="kv"><span>Annulation gratuite</span><b>Jusqu’à 24 h avant</b></div>
+            <div class="kv"><span>Confirmation</span><b>Sous 24 h, sinon remboursement</b></div>
+            <div class="kv"><span>Annulation gratuite</span><b>Jusqu’à 24 h avant</b></div>
           </section>
         </aside>
       </div>

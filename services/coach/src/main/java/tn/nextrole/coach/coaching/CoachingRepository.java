@@ -351,6 +351,13 @@ public class CoachingRepository {
                 .param(id).update();
     }
 
+    /** A closed account, as coach or candidate: its sessions to come are cancelled (run as the system). */
+    List<BookingRow> cancelOpenOf(UUID userId) {
+        return jdbc.sql("update coach.bookings set status = 'cancelled', cancelled_at = now()"
+                        + " where (coach_id = ? or candidate_id = ?) and status in " + ACTIVE + " returning " + BOOKING)
+                .params(userId, userId).query(this::bookingRow).list();
+    }
+
     /** The next sessions of a program go with its first one (run as the system). */
     int cancelFollowUps(UUID rootId) {
         return jdbc.sql("update coach.bookings set status = 'cancelled', cancelled_at = now() where program_id = ? and status in " + ACTIVE)

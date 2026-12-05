@@ -70,6 +70,28 @@ public class CareerClient {
         }
     }
 
+    /**
+     * The shared context of the signed-in candidate (goals, experiences, skills; never a name or a
+     * contact), read with their own token. Empty when career does not answer: the questions are then
+     * written from the offer or the session only.
+     */
+    public String context(String language) {
+        String bearer = ServiceClients.currentBearer().orElse(null);
+        if (bearer == null) {
+            return "";
+        }
+        try {
+            JsonNode body = http.get().uri(b -> b.path("/api/career/context").queryParam("lang", "en".equals(language) ? "en" : "fr").build())
+                    .header(HttpHeaders.AUTHORIZATION, bearer)
+                    .retrieve()
+                    .body(JsonNode.class);
+            return body == null ? "" : body.path("profile").asString("");
+        } catch (RestClientResponseException | ResourceAccessException e) {
+            log.info("No candidate context from career: {}", e.getMessage());
+            return "";
+        }
+    }
+
     public Offer offer(UUID applicationId) {
         String bearer = ServiceClients.currentBearer()
                 .orElseThrow(() -> new IllegalStateException("An offer is read for a signed-in candidate only"));

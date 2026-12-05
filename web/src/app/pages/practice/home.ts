@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, ApiError, messageOf } from '../../core/api';
 import { fmtDay, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
+import { unlockSpeech } from '../../core/speech';
 import { Exercise, exerciseFacts } from '../coaching/common';
 import { MODE_LABEL, PracticeTabs, score, Session, SessionItem } from './common';
 import { pageOf, Pager } from '../../core/pager';
@@ -34,17 +35,24 @@ interface Home {
               <button class="btn btn-ghost btn-sm" type="button" (click)="more.set(!more())" [attr.aria-expanded]="more()">{{ more() ? 'Moins d’options' : 'Plus d’options' }}</button></div>
             <label class="field"><span class="lbl">Questions</span>
               <span class="sel"><select name="source" [(ngModel)]="source">
-                @for (o of offers(); track o.id) { <option [value]="'offer:' + o.id">Pour une offre : {{ o.title }}@if (o.company) { · {{ o.company }} }</option> }
+                @for (o of offers(); track o.id) { <option [value]="'offer:' + o.id">Pour une offre : {{ o.title }}@if (o.company) { · {{ o.company }} }</option> }
                 <option value="general">Entretien général (questions classiques)</option>
               </select><svg nrIcon="chevron-down"></svg></span>
               <span class="hint">{{ source.startsWith('offer:') ? 'Les questions partent de l’offre et de votre CV.' : 'Des questions classiques d’entretien.' }}
-                Pour vos propres questions : <a routerLink="/app/entrainement/questions">Mes questions</a>.</span></label>
+                Pour vos propres questions : <a routerLink="/app/entrainement/questions">Mes questions</a>.</span></label>
             <div class="field"><span class="lbl">Langue de l’entretien</span>
               <div class="seg" role="group" aria-label="Langue de l’entretien">
                 <button type="button" [class.is-active]="language === 'fr'" [attr.aria-pressed]="language === 'fr'" (click)="language = 'fr'">Français</button>
                 <button type="button" [class.is-active]="language === 'en'" [attr.aria-pressed]="language === 'en'" (click)="language = 'en'">English</button>
-                <button type="button" [class.is-active]="language === 'tn'" [attr.aria-pressed]="language === 'tn'" (click)="language = 'tn'" lang="ar">تونسي</button>
+                <button type="button" [class.is-active]="arabic()" [attr.aria-pressed]="arabic()" (click)="language = arabic() ? language : 'tn'" lang="ar">عربي</button>
               </div></div>
+            @if (arabic()) {
+              <div class="field"><span class="lbl">Quel arabe ?</span>
+                <div class="seg" role="group" aria-label="Quel arabe ?">
+                  <button type="button" [class.is-active]="language === 'tn'" [attr.aria-pressed]="language === 'tn'" (click)="language = 'tn'" lang="ar">الدارجة التونسية</button>
+                  <button type="button" [class.is-active]="language === 'ar'" [attr.aria-pressed]="language === 'ar'" (click)="language = 'ar'" lang="ar">العربية الفصحى</button>
+                </div></div>
+            }
             @if (more()) {
               <div class="field"><span class="lbl">Contenu de la séance</span>
                 <div class="seg" role="group" aria-label="Nombre de questions">
@@ -116,7 +124,7 @@ interface Home {
             } @else if (!home()) {
               <div class="loading"><span class="spin"></span>Chargement…</div>
             } @else if (!home()!.sessions.length) {
-              <p class="b13 c-sec">Pas encore de séance. Commencez par un entretien général : 5 questions, un avis sur chaque réponse.</p>
+              <p class="b13 c-sec">Pas encore de séance. Commencez par un entretien général : 5 questions, un avis sur chaque réponse.</p>
             } @else {
               <div class="tbl-box">
                 <table class="tbl">
@@ -145,19 +153,19 @@ interface Home {
         <aside class="sc">
           <section class="card" aria-label="Ce que vous recevez">
             <h2 class="h16">Ce que vous recevez</h2>
-            <ul>
+            <ul style="display: grid; gap: 8px; margin: 0; padding: 0; list-style: none">
               <li class="li"><svg nrIcon="check"></svg>Les questions d’un vrai entretien, et ce qu’on attend d’une bonne réponse</li>
-              <li class="li"><svg nrIcon="check"></svg>À l’oral : la transcription, votre débit, vos « euh » et vos longs silences</li>
-              <li class="li"><svg nrIcon="check"></svg>En vidéo : un contrôle de la lumière de l’image</li>
+              <li class="li"><svg nrIcon="check"></svg>À l’oral : la transcription, votre débit, vos « euh » et vos longs silences</li>
+              <li class="li"><svg nrIcon="check"></svg>En vidéo : un contrôle de la lumière de l’image</li>
               <li class="li"><svg nrIcon="check"></svg>Un avis de l’IA sur le contenu de chaque réponse</li>
-              <li class="li"><svg nrIcon="check"></svg>Trois notes : répond à la question, structure, exemples concrets</li>
+              <li class="li"><svg nrIcon="check"></svg>Trois notes : répond à la question, structure, exemples concrets</li>
               <li class="li"><svg nrIcon="check"></svg>Vos points forts et quoi améliorer</li>
               <li class="li"><svg nrIcon="check"></svg>Vos progrès, séance après séance</li>
             </ul>
           </section>
           <section class="card" aria-label="Ce que l’IA ne fait jamais">
             <h2 class="h16">Ce que l’IA ne fait jamais</h2>
-            <ul>
+            <ul style="display: grid; gap: 8px; margin: 0; padding: 0; list-style: none">
               <li class="li"><svg nrIcon="x"></svg>Analyser vos émotions, votre stress ou votre confiance</li>
               <li class="li"><svg nrIcon="x"></svg>Juger votre visage ou votre apparence</li>
               <li class="li"><svg nrIcon="x"></svg>Donner une note sur votre personne</li>
@@ -166,7 +174,7 @@ interface Home {
           </section>
           @if (!home()?.pass) {
             <div class="hero">
-              <span class="badge bd-a">Pass Coach</span>
+              <span class="badge bd-a" style="align-self: flex-start">Pass Coach</span>
               <p class="t14">Entraînement illimité pendant 7, 30 ou 90 jours</p>
               <p class="p12 c-onbm">Paiement unique, sans renouvellement automatique.</p>
               <a class="btn btn-accent btn-sm" routerLink="/app/pass">Voir les pass</a>
@@ -184,14 +192,19 @@ export class PracticeHome {
   private readonly router = inject(Router);
 
   protected source = 'general';
-  protected mode: 'text' | 'audio' | 'video' = 'text';
+  /** Voice by default: the session opens as a call (user, 2026-12-02). */
+  protected mode: 'text' | 'audio' | 'video' = 'audio';
   protected readonly modes = [
+    { v: 'audio' as const, label: 'Appel vocal', icon: 'mic' as const, text: 'L’IA pose les questions à voix haute, vous répondez en parlant, comme au téléphone.' },
     { v: 'text' as const, label: 'Écrit', icon: 'pen' as const, text: 'Vous écrivez comme vous parleriez au recruteur.' },
-    { v: 'audio' as const, label: 'Audio (micro)', icon: 'mic' as const, text: 'Vous parlez ; vous relisez la transcription avant l’envoi.' },
     { v: 'video' as const, label: 'Vidéo (caméra et micro)', icon: 'video' as const, text: 'Comme un entretien en visio. La vidéo reste dans ce navigateur.' },
   ];
   protected readonly offers = signal<{ id: string; title: string; company: string }[]>([]);
-  protected language: 'fr' | 'en' | 'tn' = 'fr';
+  protected language: 'fr' | 'en' | 'ar' | 'tn' = 'fr';
+  /** Arabic: the candidate says which one, Tunisian Derja (tn, first) or standard Arabic (ar). */
+  protected arabic(): boolean {
+    return this.language === 'ar' || this.language === 'tn';
+  }
   protected count = 5;
   protected think = 0;
   protected readonly more = signal(false);
@@ -259,6 +272,8 @@ export class PracticeHome {
   }
 
   protected async start(): Promise<void> {
+    // Inside the click: lets the browser play the AI's voice when the session opens.
+    if (this.mode === 'audio') unlockSpeech();
     this.busy.set(true);
     this.error.set('');
     this.needsPass.set(false);

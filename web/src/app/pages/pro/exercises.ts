@@ -19,14 +19,14 @@ interface ExerciseFile { exercise: Exercise; shares: Shares; weaknesses: string 
   template: `
     <main class="main">
       <div class="ph"><div class="hd"><h1 class="d28">Exercices</h1>
-        <p class="b13 c-sec">Préparez avec l’IA un entraînement sur mesure : de vraies questions d’entretien, pour un client.</p></div>
+        <p class="b13 c-sec">Préparez avec l’IA un entraînement sur mesure : de vraies questions d’entretien, pour un client.</p></div>
         <button class="btn btn-primary" type="button" (click)="openNew()"><svg nrIcon="plus"></svg>Nouvel exercice</button></div>
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!list()) {
         <div class="loading"><span class="spin"></span>Chargement…</div>
       } @else if (!list()!.length) {
-        <div class="empty card"><b>Pas encore d’exercice</b><span class="b13 c-sec">Choisissez un client : l’IA vous propose des questions d’après vos notes sur l’entreprise et ses points faibles.</span></div>
+        <div class="empty card"><b>Pas encore d’exercice</b><span class="b13 c-sec">Choisissez un client : l’IA vous propose des questions d’après vos notes sur l’entreprise et ses points faibles.</span></div>
       } @else {
         <div class="tbl-box">
           <table class="tbl">
@@ -50,7 +50,7 @@ interface ExerciseFile { exercise: Exercise; shares: Shares; weaknesses: string 
     @if (creating()) {
       <nr-modal title="Nouvel exercice" (closed)="creating.set(false)">
         <form class="col" style="gap: 14px" (ngSubmit)="create()">
-          <label class="field"><span class="lbl">Pour quel client ?</span>
+          <label class="field"><span class="lbl">Pour quel client ?</span>
             <span class="sel" style="width: 100%"><select name="client" [(ngModel)]="clientId" required>
               @for (c of clients(); track c.id) { <option [value]="c.id">{{ c.name }}</option> }
             </select><svg nrIcon="chevron-down"></svg></span>
@@ -129,7 +129,7 @@ export class ProExercisesPage {
           <div class="hd"><span class="badge" [class]="status[e.status].badge" style="align-self: flex-start">{{ status[e.status].label }}</span>
             @if (draft()) {
               <label class="sr-only" for="ex-title">Titre</label>
-              <span class="input" style="min-width: 420px"><input id="ex-title" name="title" maxlength="120" [(ngModel)]="title" class="h18"></span>
+              <span class="input" style="width: 420px; max-width: 100%"><input id="ex-title" name="title" maxlength="120" [(ngModel)]="title" class="h18"></span>
             } @else { <h1 class="d28">{{ e.title }}</h1> }
             <p class="b13 c-sec">Pour {{ e.candidateName }}@if (e.sentAt) { · envoyé le {{ day(e.sentAt) }} }</p></div>
           @if (draft()) {
@@ -149,11 +149,11 @@ export class ProExercisesPage {
                 <div class="srcb"><span class="tile"><svg nrIcon="trend"></svg></span>
                   <div class="tx"><b class="t13">Ses points faibles</b>
                     @if (file()!.weaknesses) { <p class="b12 c-sec" style="white-space: pre-line">{{ file()!.weaknesses }}</p> }
-                    @else { <p class="b12 c-sec">{{ first(e.candidateName) }} ne partage pas ses progrès : l’IA ne s’appuie que sur vos notes.</p> }</div></div>
+                    @else { <p class="b12 c-sec">{{ first(e.candidateName) }} ne partage pas ses progrès : l’IA ne s’appuie que sur vos notes.</p> }</div></div>
                 <label class="field"><span class="lbl">Vos notes sur l’entreprise et le poste</span>
                   <span class="input area"><textarea name="company" maxlength="2000" style="min-height: 110px" [(ngModel)]="companyNotes"
                     placeholder="Ce que vous savez de l’entretien : le poste, l’équipe, les questions habituelles, ce que le recruteur cherche."></textarea></span>
-                  <span class="hint"><svg nrIcon="lock" class="ic-12"></svg> Jamais montrées à {{ first(e.candidateName) }}. Sans nom ni coordonnées : elles partent à l’IA.</span></label>
+                  <span class="hint"><svg nrIcon="lock" class="ic-12"></svg> Jamais montrées à {{ first(e.candidateName) }}. Sans nom ni coordonnées : elles partent à l’IA.</span></label>
               </section>
               <section class="card" aria-labelledby="h-q">
                 <div class="card-h"><h2 class="h16" id="h-q">2. Les questions</h2><span class="c11m c-sec">{{ questions().length }} sur 12</span></div>
@@ -172,7 +172,7 @@ export class ProExercisesPage {
                     <div class="seg" role="group" aria-label="Langue">
                       <button type="button" [class.is-active]="language === 'fr'" [attr.aria-pressed]="language === 'fr'" (click)="language = 'fr'">Français</button>
                       <button type="button" [class.is-active]="language === 'en'" [attr.aria-pressed]="language === 'en'" (click)="language = 'en'">English</button>
-                <button type="button" [class.is-active]="language === 'tn'" [attr.aria-pressed]="language === 'tn'" (click)="language = 'tn'" lang="ar">تونسي</button>
+                      <button type="button" [class.is-active]="language === 'ar'" [attr.aria-pressed]="language === 'ar'" (click)="language = 'ar'" lang="ar">عربي</button>
                     </div>
                     <button class="btn btn-accent btn-sm" type="button" [disabled]="suggesting() || questions().length >= 12" (click)="suggest()">
                       <svg nrIcon="sparkle"></svg>{{ suggesting() ? 'L’IA prépare les questions…' : 'Proposer des questions' }}</button>
@@ -181,7 +181,7 @@ export class ProExercisesPage {
                 </div>
                 @for (q of questions(); track $index; let i = $index) {
                   <div class="qq">
-                    <span class="gr" aria-hidden="true"><svg nrIcon="grip" class="ic-14"></svg></span><span class="n">{{ i + 1 }}</span>
+                    <span class="n">{{ i + 1 }}</span>
                     <div class="bd">
                       <div class="row wrap" style="gap: 8px">
                         <span class="sel"><select [ngModel]="q.kind" (ngModelChange)="patch(i, { kind: $event })" [attr.aria-label]="'Type de la question ' + (i + 1)">
@@ -230,7 +230,7 @@ export class ProExercisesPage {
               @if (file()!.result; as result) {
                 <section class="card" aria-labelledby="h-res">
                   <h2 class="h16" id="h-res">Le résultat de {{ first(e.candidateName) }}</h2>
-                  <p class="c11 c-sec">Les notes et les avis de l’IA, parce qu’il partage ses progrès avec vous. Jamais ses réponses.</p>
+                  <p class="c11 c-sec">Les notes et les avis de l’IA, car {{ first(e.candidateName) }} partage ses progrès avec vous. Jamais ses réponses.</p>
                   @for (r of result; track r.position) {
                     <div class="col" style="gap: 8px; padding: 12px 0; border-top: 1px solid var(--border-default)">
                       <div class="row between wrap"><b class="t13">{{ r.position }}. {{ r.text }}</b>
@@ -240,25 +240,33 @@ export class ProExercisesPage {
                   }
                 </section>
               } @else if (e.status === 'started' || e.status === 'done') {
-                <div class="callout"><svg nrIcon="lock"></svg><span>{{ first(e.candidateName) }} ne partage pas ses progrès : vous ne voyez pas le résultat.</span></div>
+                <div class="callout"><svg nrIcon="lock"></svg><span>{{ first(e.candidateName) }} ne partage pas ses progrès : vous ne voyez pas le résultat.</span></div>
               }
             }
           </div>
           <aside class="sc">
+            @if (!draft()) {
+              <section class="card" aria-labelledby="h-given">
+                <h2 class="h16" id="h-given">Votre consigne</h2>
+                <span class="c11 c-sec">{{ facts() }}@if (e.dueOn) { · avant le {{ day(e.dueOn) }} }</span>
+                <p class="b13" [class.c-sec]="!e.instructions" style="white-space: pre-line">{{ e.instructions || 'Pas de consigne.' }}</p>
+              </section>
+            } @else {
             <section class="card" aria-labelledby="h-prev">
               <h2 class="h16" id="h-prev">Ce que {{ first(e.candidateName) }} verra</h2>
               <div class="prev">
                 <span class="ov c-brand">Exercice de votre coach</span>
-                <b class="h16">{{ draft() ? (title || e.title) : e.title }}</b>
+                <b class="h16">{{ title || e.title }}</b>
                 <span class="c11 c-sec">{{ facts() }}@if (dueOn) { · avant le {{ day(dueOn) }} }</span>
-                @if (draft() ? instructions : e.instructions) { <p class="b12" style="white-space: pre-line">{{ draft() ? instructions : e.instructions }}</p> }
+                @if (instructions) { <p class="b12" style="white-space: pre-line">{{ instructions }}</p> }
                 <div class="row" style="gap: 6px"><span class="btn btn-ghost btn-sm" aria-hidden="true">Refuser</span><span class="btn btn-primary btn-sm" aria-hidden="true">Commencer</span></div>
               </div>
-              <span class="shr"><svg nrIcon="check" class="ok"></svg>Les questions s’ouvrent quand il commence</span>
-              <span class="shr"><svg nrIcon="x" class="nok"></svg>Vos notes sur l’entreprise restent privées</span>
+              <span class="shr"><svg nrIcon="check" class="ok"></svg>Les questions s’ouvrent au début de l’exercice</span>
+              <span class="shr"><svg nrIcon="lock" class="ok"></svg>Vos notes sur l’entreprise restent privées</span>
               <span class="shr"><svg nrIcon="check" class="ok"></svg>Un avis de l’IA sur chaque réponse</span>
             </section>
             <div class="callout"><svg nrIcon="shield"></svg><span class="b12">L’IA propose, vous décidez. Rien n’est envoyé sans vous.</span></div>
+            }
           </aside>
         </div>
       }
@@ -291,7 +299,7 @@ export class ProExercisePage {
   protected title = '';
   protected instructions = '';
   protected companyNotes = '';
-  protected language: 'fr' | 'en' | 'tn' = 'fr';
+  protected language: 'fr' | 'en' | 'ar' = 'fr';
   protected think = 0;
   protected dueOn = '';
   protected requiresVideo = false;
@@ -415,7 +423,7 @@ export class ProExercisePage {
 
   protected askDelete(e: Exercise): void {
     this.ask.set({
-      title: 'Supprimer cet exercice ?',
+      title: 'Supprimer cet exercice ?',
       text: `Le brouillon « ${e.title} » est supprimé.`,
       confirm: 'Supprimer',
       danger: true,

@@ -1,6 +1,7 @@
 package tn.nextrole.career.interview;
 
 import java.util.List;
+import tn.nextrole.career.context.CandidateContext.Known;
 
 /**
  * The six themes of the onboarding interview (S23), each with its first question in French and in
@@ -56,7 +57,55 @@ final class Themes {
 
     static final int LAST = ALL.size() - 1;
 
+    /** Shorter first questions, when the profile or the CV already gives half of the theme: {fr, en, ar}. */
+    private static final String[] CITY_ONLY = {"Dans quelle ville aimeriez-vous travailler ?",
+            "In which city would you like to work?", "في أيّ مدينة تودّ أن تعمل؟"};
+    private static final String[] TARGET_ONLY = {"Quel poste cherchez-vous en ce moment ?",
+            "What job are you looking for right now?", "ما هو العمل الذي تبحث عنه حاليًا؟"};
+    private static final String[] LANGUAGES_ONLY = {"Quelles langues parlez-vous, et à quel niveau ?",
+            "Which languages do you speak, and how well?", "ما هي اللغات التي تتحدّثها، وما هو مستواك فيها؟"};
+    private static final String[] SKILLS_ONLY = {"Quels outils et quelles compétences maîtrisez-vous le mieux ?",
+            "Which tools and skills do you know best?", "ما هي الأدوات والمهارات التي تتقنها أكثر؟"};
+    private static final String[] START_ONLY = {"Quand pouvez-vous commencer ?", "When can you start?", "متى يمكنك أن تبدأ؟"};
+
     private Themes() {
+    }
+
+    /** The profile or the CV already answers the whole theme: it is not asked. */
+    static boolean known(int theme, Known k) {
+        return switch (theme) {
+            case 0 -> k.target() && k.city();
+            case 1 -> k.education();
+            case 2 -> k.jobs();
+            case 3 -> k.projects();
+            case 4 -> k.skills() && k.languages();
+            default -> k.contracts() && k.workModes() && k.available();
+        };
+    }
+
+    /** The first question of a theme, asking only for what is not known yet. */
+    static String firstQuestion(int theme, Known k, String language) {
+        int l = "en".equals(language) ? 1 : "ar".equals(language) ? 2 : 0;
+        if (theme == 0 && k.target() != k.city()) {
+            return (k.target() ? CITY_ONLY : TARGET_ONLY)[l];
+        }
+        if (theme == 4 && k.skills() != k.languages()) {
+            return (k.skills() ? LANGUAGES_ONLY : SKILLS_ONLY)[l];
+        }
+        if (theme == 5 && k.contracts() && k.workModes()) {
+            return START_ONLY[l];
+        }
+        return ALL.get(theme).question(language);
+    }
+
+    /** The next theme after {@code theme} that is not known yet; -1 when none is left. */
+    static int next(int theme, Known k) {
+        for (int n = theme + 1; n <= LAST; n++) {
+            if (!known(n, k)) {
+                return n;
+            }
+        }
+        return -1;
     }
 
     static String system(String language) {
@@ -71,7 +120,7 @@ final class Themes {
         };
         return """
                 Tu mènes l’« entretien de départ » d’un candidat en Tunisie. Le but : remplir son profil avec ses propres mots, pour faire son CV.
-                Tu reçois le thème, ce qui est déjà dans le profil, l’échange de ce thème et la dernière réponse.
+                Tu reçois le thème, ce qu’on sait déjà du candidat (son profil et son CV), l’échange de ce thème et la dernière réponse.
                 1. « proposal » : ce que la dernière réponse apprend pour le profil. Seulement ce que le candidat a dit :
                    rien d’inventé, aucun chiffre, outil, diplôme ou entreprise qu’il n’a pas cités. Si la réponse n’apprend rien, mets null.
                    Format, avec seulement les champs utiles :
@@ -84,16 +133,17 @@ final class Themes {
                    Les bullets commencent par un verbe d’action, une idée chacun. Une entrée déjà dans le profil n’est pas proposée à nouveau.
                 2. « followUp » : une seule question de relance, courte, si une information importante manque pour ce thème
                    (les dates, le résultat, les outils, le rôle exact du candidat). Sinon null.
-                   Ne redemande jamais ce qui a déjà été dit. Jamais de question sur l’âge, la famille, la religion, la santé ou l’origine.
+                   Ne redemande jamais ce qui a déjà été dit, ni ce qu’on sait déjà du candidat. Jamais de question sur l’âge, la famille, la religion, la santé ou l’origine.
                 %s
                 Réponds seulement avec ce JSON : {"proposal":{…} ou null,"followUp":"…" ou null}
                 """.formatted(lang);
     }
 
-    static String user(Theme theme, String profile, List<String[]> exchange, int followUpsLeft) {
+    /** @param context what is already known about the candidate (the shared context, without the applications) */
+    static String user(Theme theme, String context, List<String[]> exchange, int followUpsLeft) {
         StringBuilder b = new StringBuilder();
         b.append("Thème : ").append(theme.label()).append(" (à remplir : ").append(theme.fills()).append(")\n");
-        b.append("Déjà dans le profil :\n").append(profile.isBlank() ? "rien pour l’instant" : profile).append('\n');
+        b.append("Ce qu’on sait déjà du candidat :\n").append(context.isBlank() ? "rien pour l’instant" : context).append('\n');
         b.append("Échange de ce thème :\n");
         for (String[] qa : exchange) {
             b.append("Question : ").append(qa[0]).append('\n');

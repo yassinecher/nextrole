@@ -45,13 +45,15 @@ class OrderRepository {
     }
 
     UUID insert(UUID userId, String kind, Integer passDays, UUID bookingId, UUID coachId, String title,
-                OffsetDateTime sessionAt, int amountMillimes, int commissionMillimes, OffsetDateTime expiresAt) {
+                OffsetDateTime sessionAt, int amountMillimes, int commissionMillimes, OffsetDateTime expiresAt,
+                String couponCode, int discountMillimes) {
         return jdbc.sql("""
                         insert into payments.orders (user_id, kind, pass_days, booking_id, coach_id, title, session_at,
-                                                     amount_millimes, commission_millimes, expires_at)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning id""")
+                                                     amount_millimes, commission_millimes, expires_at, coupon_code,
+                                                     discount_millimes)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning id""")
                 .params(userId, kind, passDays, bookingId, coachId, title, sessionAt, amountMillimes, commissionMillimes,
-                        expiresAt)
+                        expiresAt, couponCode, discountMillimes)
                 .query(UUID.class)
                 .single();
     }

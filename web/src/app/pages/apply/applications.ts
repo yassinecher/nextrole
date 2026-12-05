@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api, ApiError, messageOf } from '../../core/api';
-import { fmtDay, fmtDayShort } from '../../core/format';
+import { fmtDay, fmtDayShort, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Modal } from '../../core/modal';
 import { Toaster } from '../../core/toast';
@@ -29,7 +29,7 @@ const COLUMNS: { title: string; stages: Stage[]; empty: string }[] = [
       <div class="ph">
         <div class="hd">
           <h1 class="d28">Mes candidatures</h1>
-          <p class="b13 c-sec" style="max-width: 720px">Collez une offre d’emploi : la plateforme en tire un CV d’une page et une lettre, à partir de votre CV. Vous suivez ensuite chaque candidature. Rien n’est envoyé à votre place.</p>
+          <p class="b13 c-sec">Un CV et une lettre pour chaque offre. Rien n’est envoyé à votre place.</p>
         </div>
         <div class="row wrap" style="gap: 8px">
           <div class="seg" role="group" aria-label="Affichage">
@@ -51,11 +51,11 @@ const COLUMNS: { title: string; stages: Stage[]; empty: string }[] = [
         }
         <div class="grid4">
           <div class="metric"><span class="c11 c-sec">En cours</span><b class="d28">{{ d.stats.active }}</b>
-            <span class="c11 c-sec">{{ d.stats.toSend }} à envoyer · {{ d.stats.sent }} envoyée(s) · {{ d.stats.interviews }} entretien(s)</span></div>
+            <span class="c11 c-sec">{{ d.stats.toSend }} à envoyer · {{ plural(d.stats.sent, 'envoyée', 'envoyées') }} · {{ plural(d.stats.interviews, 'entretien', 'entretiens') }}</span></div>
           <div class="metric"><span class="c11 c-sec">Envoyées en tout</span><b class="d28">{{ d.stats.sentTotal }}</b>
             <span class="c11 c-sec">@if (firstSent(); as f) { Depuis le {{ fmtDay(f) }} } @else { Aucune pour l’instant }</span></div>
           <div class="metric"><span class="c11 c-sec">Réponses reçues</span><b class="d28">{{ d.stats.answers }}</b>
-            <span class="c11 c-sec">Sur {{ d.stats.sentTotal }} envoyée(s) · {{ d.stats.rejected }} refus</span></div>
+            <span class="c11 c-sec">Sur {{ plural(d.stats.sentTotal, 'envoyée', 'envoyées') }} · {{ d.stats.rejected }} refus</span></div>
           <div class="metric"><span class="c11 c-sec">Prochaine étape</span>
             @if (nextOne(); as n) {
               <b class="h16" style="font-size: 16px">{{ fmtDay(n.nextAt) }}</b>
@@ -156,7 +156,7 @@ const COLUMNS: { title: string; stages: Stage[]; empty: string }[] = [
                 {{ c.nextKind === 'interview' ? 'Préparer' : 'Relancer' }}<svg nrIcon="arrow-right"></svg></a>
             </div>
           } @empty {
-            <p class="b13 c-sec">Aucune étape datée. Après l’envoi, notez quand relancer : elle apparaîtra ici.</p>
+            <p class="b13 c-sec">Aucune étape datée. Après l’envoi, notez quand relancer : elle apparaîtra ici.</p>
           }
         </section>
       } @else if (!error()) {
@@ -185,6 +185,7 @@ const COLUMNS: { title: string; stages: Stage[]; empty: string }[] = [
   `,
 })
 export class Applications {
+  protected readonly plural = plural;
   private readonly api = inject(Api);
   private readonly router = inject(Router);
   private readonly toast = inject(Toaster);
@@ -276,7 +277,7 @@ export class Applications {
       this.newUrl = '';
       void this.router.navigate(['/app/candidatures', d.id]);
     } catch (e) {
-      this.addError.set(e instanceof ApiError && e.code === 'invalid' ? 'Vérifiez le lien : il doit commencer par https://' : messageOf(e));
+      this.addError.set(e instanceof ApiError && e.code === 'invalid' ? 'Vérifiez le lien : il doit commencer par https://' : messageOf(e));
     } finally {
       this.busy.set(false);
     }

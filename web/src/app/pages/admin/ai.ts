@@ -29,8 +29,8 @@ const month = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' 
     <main class="main">
       <div class="ph">
         <div class="hd">
-          <h1 class="d28">IA : clés, modèles et budget</h1>
-          <p class="b13 c-sec">Chaque tâche suit une chaîne de modèles : si le premier ne répond pas, le suivant prend le relais.</p>
+          <h1 class="d28">IA : clés, modèles et budget</h1>
+          <p class="b13 c-sec">Chaque tâche suit une chaîne de modèles : si le premier ne répond pas, le suivant prend le relais.</p>
         </div>
         <button class="btn btn-primary" type="button" (click)="editProvider(null)"><svg nrIcon="plus"></svg>Nouvelle clé</button>
       </div>
@@ -42,7 +42,7 @@ const month = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' 
       } @else {
         @let d = data()!;
         @if (!d.providers.length) {
-          <div class="callout brand"><svg nrIcon="info"></svg><span>Aucune clé pour l’instant : l’IA ne répond pas. Ajoutez la clé gratuite de NVIDIA (build.nvidia.com), puis ses modèles.</span></div>
+          <div class="callout brand"><svg nrIcon="info"></svg><span>Aucune clé pour l’instant : l’IA ne répond pas. Ajoutez la clé gratuite de NVIDIA (build.nvidia.com), puis ses modèles.</span></div>
         }
         <div class="cols">
           <div class="mc">
@@ -75,12 +75,13 @@ const month = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' 
             </section>
 
             <section class="card" aria-label="Chaînes par tâche">
-              <div class="card-h"><h2 class="h16">Chaînes par tâche</h2><span class="c11 c-sec">De gauche à droite : le premier modèle, puis les relais</span></div>
+              <div class="card-h"><h2 class="h16">Chaînes par tâche</h2><span class="c11 c-sec">De gauche à droite : le premier modèle, puis les relais</span></div>
               <div>
                 @for (c of d.chains; track c.task) {
-                  <div class="lrow tight">
-                    <span class="grow"><b class="t13">{{ c.label }}</b><span class="c11 c-sec">{{ c.hint }}</span></span>
-                    <span class="row wrap">
+                  <div class="lrow tight" style="align-items: flex-start">
+                    <span class="grow col" style="gap: 8px; min-width: 0">
+                    <span class="col" style="gap: 2px"><b class="t13">{{ c.label }}</b><span class="c11 c-sec">{{ c.hint }}</span></span>
+                    <span class="row wrap" style="gap: 6px">
                       @if (c.task !== '*' && !c.own) {
                         <span class="c11 c-sec">Comme la chaîne par défaut</span>
                       } @else if (!c.modelIds.length) {
@@ -91,8 +92,9 @@ const month = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' 
                           @if (!last) { <svg nrIcon="arrow" class="ic-14 c-sec"></svg> }
                         }
                       }
-                      <button class="btn btn-ghost btn-sm" type="button" (click)="editChain(c)" [attr.aria-label]="'Modifier la chaîne : ' + c.label">Modifier</button>
                     </span>
+                    </span>
+                    <button class="btn btn-ghost btn-sm" type="button" (click)="editChain(c)" [attr.aria-label]="'Modifier la chaîne : ' + c.label">Modifier</button>
                   </div>
                 }
               </div>
@@ -117,7 +119,7 @@ const month = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' 
                 }
               </div>
               <div class="row between">
-                <span class="c11 c-sec">{{ d.settings.dailyCallsPerUser }} appels par personne et par jour · {{ d.calls24h }} appels en 24 h{{ d.errors24h ? ', ' + d.errors24h + ' en erreur' : '' }}</span>
+                <span class="c11 c-sec">{{ d.settings.dailyCallsPerUser }} appels par personne et par jour · {{ d.calls24h }} appels en 24 h{{ d.errors24h ? ', ' + d.errors24h + ' en erreur' : '' }}</span>
                 <button class="btn btn-ghost btn-sm" type="button" (click)="editSettings()">Modifier</button>
               </div>
             </section>
@@ -127,20 +129,22 @@ const month = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' 
                 <button class="btn btn-ghost btn-sm" type="button" [disabled]="!d.providers.length" (click)="newModel()"><svg nrIcon="plus"></svg>Ajouter un modèle</button></div>
               <div>
                 @for (m of d.models; track m.id) {
-                  <div class="lrow tight">
-                    <span class="grow"><b class="mono" [class.c-sec]="!m.enabled">{{ m.model }}</b>
-                      <span class="c11 c-sec">{{ m.provider }} · entrée {{ money(m.inputPer1m) }}&nbsp;$ · sortie {{ money(m.outputPer1m) }}&nbsp;$</span></span>
-                    <span class="row">
-                      <button class="btn btn-ghost btn-sm" type="button" [disabled]="testing() === m.id" (click)="test(m)">{{ testing() === m.id ? 'Test…' : 'Tester' }}</button>
-                      <input class="switch" type="checkbox" [checked]="m.enabled" (change)="toggleModel(m)" [attr.aria-label]="(m.enabled ? 'Désactiver ' : 'Activer ') + m.model">
-                      <button class="ib ib-ghost ib-sm" type="button" (click)="deleteModel(m)" [attr.aria-label]="'Supprimer ' + m.model"><svg nrIcon="trash"></svg></button>
+                  <div class="lrow tight" style="flex-direction: column; align-items: stretch; gap: 6px">
+                    <span class="col" style="gap: 2px; min-width: 0"><b class="mono" style="overflow-wrap: anywhere" [class.c-sec]="!m.enabled">{{ m.model }}</b>
+                      <span class="c11 c-sec">{{ m.provider }} · {{ price(m) }}</span></span>
+                    <span class="row between">
+                      <label class="check"><input class="switch" type="checkbox" [checked]="m.enabled" (change)="toggleModel(m)" [attr.aria-label]="(m.enabled ? 'Désactiver ' : 'Activer ') + m.model">{{ m.enabled ? 'Actif' : 'Désactivé' }}</label>
+                      <span class="row" style="gap: 4px">
+                        <button class="btn btn-ghost btn-sm" type="button" [disabled]="testing() === m.id" (click)="test(m)">{{ testing() === m.id ? 'Test…' : 'Tester' }}</button>
+                        <button class="ib ib-ghost ib-sm" type="button" (click)="deleteModel(m)" [attr.aria-label]="'Supprimer ' + m.model"><svg nrIcon="trash"></svg></button>
+                      </span>
                     </span>
                   </div>
                 } @empty {
                   <p class="b13 c-sec">Aucun modèle.</p>
                 }
               </div>
-              <p class="c11 c-sec">Prix en dollars US par million de jetons (0 si gratuit).</p>
+              <p class="c11 c-sec">Prix en dollars US par million de jetons.</p>
             </section>
 
             <section class="card" aria-label="Erreurs récentes">
@@ -215,7 +219,7 @@ const month = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' 
 
     @if (chain(); as c) {
       <nr-modal [title]="'Chaîne : ' + c.label" (closed)="chain.set(null)">
-        <p class="b13 c-sec">Le premier modèle répond ; s’il échoue, le suivant prend le relais.</p>
+        <p class="b13 c-sec">Le premier modèle répond ; s’il échoue, le suivant prend le relais.</p>
         <div>
           @for (id of c.modelIds; track id; let i = $index, first = $first, last = $last) {
             <div class="lrow tight">
@@ -251,7 +255,7 @@ const month = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' 
             <span class="input"><input name="daily" type="number" min="1" max="10000" [(ngModel)]="s.dailyCallsPerUser" required></span></label>
           <label class="field"><span class="lbl">Budget du mois (dollars US)</span>
             <span class="input"><input name="budget" type="number" min="0" step="1" [(ngModel)]="s.monthlyBudgetUsd"></span>
-            <span class="hint">Une fois atteint, seuls les modèles gratuits répondent. Vide : sans limite.</span></label>
+            <span class="hint">Une fois atteint, seuls les modèles gratuits répondent. Vide : sans limite.</span></label>
           @if (formError()) { <p class="callout danger" role="alert">{{ formError() }}</p> }
           <div class="row" style="justify-content: flex-end">
             <button class="btn btn-ghost" type="button" (click)="settings.set(null)">Annuler</button>
@@ -314,6 +318,11 @@ export class AdminAi {
     return usd.format(Number(v ?? 0));
   }
 
+  /** What a model costs: « gratuit », or the two prices. */
+  protected price(m: Model): string {
+    return m.inputPer1m || m.outputPer1m ? `entrée ${this.money(m.inputPer1m)} $ · sortie ${this.money(m.outputPer1m)} $` : 'gratuit';
+  }
+
   protected host(url: string): string {
     return url.replace(/^https?:\/\//, '');
   }
@@ -352,7 +361,7 @@ export class AdminAi {
     this.provider.set(null);
     this.ask.set({
       title: `Supprimer ${p.name} ?`,
-      text: 'La clé et les modèles de ce fournisseur sont effacés ; les chaînes ne les utilisent plus.',
+      text: 'La clé et les modèles de ce fournisseur sont effacés ; les chaînes ne les utilisent plus.',
       confirm: 'Supprimer', danger: true,
       run: async () => {
         await this.api.delete(`/api/ai/admin/providers/${p.id}`);

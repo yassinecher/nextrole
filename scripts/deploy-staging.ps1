@@ -1,4 +1,4 @@
-# Deploys to staging: k3s on the medianet VPS, https://nextrole-tunisie.duckdns.org.
+# Deploys to staging: k3s on the medianet VPS, https://thenextrole.tech.
 # Builds the images on this PC (as deploy-local.ps1), sends them over SSH (no registry), imports them
 # into k3s, then runs Helm through an SSH tunnel to the k3s API (127.0.0.1:16443 here).
 # Never touches medianet: only the k3s namespaces of nextrole.
@@ -86,4 +86,4 @@ try {
   # Old images of these services: keep the running one only
   ssh -i $key -o BatchMode=yes $server "sudo k3s crictl rmi --prune >/dev/null 2>&1; true"
 } finally { if ($tunnel) { Stop-Process -Id $tunnel.Id -ErrorAction SilentlyContinue } }
-Write-Host "Deployed $Tag to https://nextrole-tunisie.duckdns.org"
+Write-Host "Deployed $Tag to https://thenextrole.tech"

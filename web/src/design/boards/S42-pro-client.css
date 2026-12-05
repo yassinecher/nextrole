@@ -18,3 +18,7 @@
 .ss:first-of-type{border-top:0}
 .ok{color:#2f7053}.nok{color:var(--text-secondary)}
 .shr{display:flex;align-items:center;gap:8px;font:400 13px/19px var(--font)}
+
+@media (max-width:600px){.m4{grid-template-columns:repeat(2,minmax(0,1fr))}.kr{grid-template-columns:96px minmax(0,1fr) 34px}}
+/* The card adds its own gap between two rows: without this, there is twice as much space under a row as above it. */
+.ss+.ss{margin-top:-12px}

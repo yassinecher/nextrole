@@ -24,7 +24,7 @@ import tools.jackson.databind.node.StringNode;
  */
 public final class CvTree {
 
-    public static final List<String> TEMPLATES = List.of("original", "classique", "compact");
+    public static final List<String> TEMPLATES = CvDesign.TEMPLATES.stream().map(CvDesign.Template::id).toList();
     public static final List<String> TYPES = List.of("jobs", "projects", "skills", "education", "bullets", "lines", "paragraph");
     static final List<String> ITEM_TEXTS = List.of("title", "date", "where", "text", "name", "label", "school", "degree", "place", "url");
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,80}");
@@ -66,11 +66,7 @@ public final class CvTree {
         JsonNode src = in != null && in.isObject() ? in : JSON.createObjectNode();
         Set<String> ids = new HashSet<>();
         ObjectNode out = JSON.createObjectNode();
-        JsonNode d = src.path("design");
-        ObjectNode design = out.putObject("design");
-        String template = d.path("template").asString("original");
-        design.put("template", TEMPLATES.contains(template) ? template : "original");
-        design.put("pages", d.path("pages").asInt(1) == 2 ? 2 : 1);
+        out.set("design", CvDesign.clean(src.path("design")));
         JsonNode h = src.path("header");
         ObjectNode header = out.putObject("header");
         header.set("name", text(h.get("name"), 80));

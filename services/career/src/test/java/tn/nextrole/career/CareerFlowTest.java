@@ -54,6 +54,8 @@ class CareerFlowTest extends ServiceIntegrationTest {
         registry.add("nextrole.career.account-url", () -> base);
         // Tests never start a real deep search
         registry.add("career.search.auto-when-empty", () -> "false");
+        // never a paid call from the tests
+        registry.add("career.apify.token", () -> "");
     }
 
     @AfterAll
@@ -425,24 +427,34 @@ class CareerFlowTest extends ServiceIntegrationTest {
         doc.put("target", "Développeur Java");
         assertThat(put("/api/career/profile", doc, token).statusCode()).isEqualTo(200);
         JsonNode found = read(get("/api/career/search", token));
-        assertThat(found.get("total").asInt()).as("titles far from the target are left out").isEqualTo(2);
+        assertThat(found.get("total").asInt()).as("every offer stays visible").isEqualTo(3);
+        assertThat(found.get("items").get(2).get("title").asString()).as("far from the target: last").isEqualTo("Comptable");
+        assertThat(found.get("items").get(2).get("fits").asBoolean()).isFalse();
+        assertThat(found.get("items").get(0).get("fits").asBoolean()).isTrue();
         assertThat(found.get("items").get(0).get("title").asString()).isEqualTo("Java Developer");
         assertThat(found.get("items").get(0).get("score").asInt()).isEqualTo(90);
         JsonNode keejob = found.get("items").get(1);
         assertThat(keejob.get("score").asInt()).isEqualTo(60);
         assertThat(keejob.get("missing").toString()).isEqualTo("[\"Kubernetes\",\"Docker\"]");
         assertThat(keejob.get("applicationId").isNull()).isTrue();
-        assertThat(read(get("/api/career/search?zone=tunisia", token)).get("items")).hasSize(1);
+        assertThat(read(get("/api/career/search?zone=tunisia", token)).get("items")).hasSize(2);
+        // A word typed in the search box: title, company, city or text; accents and case do not matter
+        JsonNode byWord = read(get("/api/career/search?q=fiscalite", token));
+        assertThat(byWord.get("total").asInt()).isEqualTo(1);
+        assertThat(byWord.get("items").get(0).get("title").asString()).isEqualTo("Comptable");
+        assertThat(read(get("/api/career/search?q=SFAX%20comptable", token)).get("total").asInt()).isEqualTo(1);
+        assertThat(read(get("/api/career/search?q=boulanger", token)).get("total").asInt()).isZero();
         assertThat(read(get("/api/career/search?zone=world", token)).get("items").get(0).get("source").asString()).isEqualTo("Remotive");
 
-        // The radar: employers learned from the offers that fit, one entry for « Vermeg SA » and « VERMEG »
+        // The radar: employers learned from the offers, best fit first, one entry for « Vermeg SA » and « VERMEG »
         rls.asSystem(() -> {
             jdbc.sql("update career.jobs set company = 'Vermeg SA' where key = 'keejob:1'").update();
             jdbc.sql("update career.jobs set company = 'VERMEG' where key = 'remotive:3'").update();
             jdbc.sql("update career.jobs set company = 'Fiduciaire' where key = 'tanitjobs:2'").update();
         });
         JsonNode radar = read(get("/api/career/search/companies", token));
-        assertThat(radar.get("total").asInt()).as("the accountant's firm does not fit").isEqualTo(1);
+        assertThat(radar.get("total").asInt()).as("every employer stays visible").isEqualTo(2);
+        assertThat(radar.get("items").get(1).get("name").asString()).as("the accountant's firm comes last").isEqualTo("Fiduciaire");
         assertThat(radar.get("items").get(0).get("offers").asInt()).isEqualTo(2);
         assertThat(radar.get("items").get(0).get("bestScore").asInt()).isEqualTo(90);
 
@@ -466,7 +478,7 @@ class CareerFlowTest extends ServiceIntegrationTest {
         assertThat(admin.get("counts").get("jobs").asInt()).isEqualTo(3);
         assertThat(admin.get("counts").get("tunisia").asInt()).isEqualTo(2);
         assertThat(admin.get("cron").asString()).isEqualTo("-");
-        assertThat(admin.get("sources")).hasSize(8);
+        assertThat(admin.get("sources")).hasSize(10);
         assertThat(admin.get("keywords").toString()).contains("Développeur Java");
         assertThat(admin.get("runs")).isEmpty();
 

@@ -2,6 +2,7 @@ package tn.nextrole.ai.model;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /** The tasks coach and career ask for, with what the admin reads about each one (S18). */
 public final class Tasks {
@@ -12,8 +13,11 @@ public final class Tasks {
     /** The chain of every task that has none of its own. */
     public static final String DEFAULT = "*";
 
+    /** A few words at each pause of a voice call: not counted in the daily allowance, and useless after a few seconds. */
+    public static final String LISTEN = "practice.listen";
+
     public static final List<Task> ALL = List.of(
-            new Task("onboarding.interview", "Entretien de départ : questions de relance", "Court, fréquent : un modèle rapide suffit."),
+            new Task("onboarding.interview", "Entretien de départ : questions de relance", "Court, fréquent. Sans chaîne propre, le modèle le plus rapide passe en premier."),
             new Task("cv.write", "Rédaction du CV", "Une longue réponse JSON en français : un modèle solide."),
             new Task("cv.import", "Import d’un CV (PDF ou Word)", "Un JSON du parcours, fidèle au texte du CV."),
             new Task("offer.read", "Lecture d’une offre collée", "Un petit JSON : poste, entreprise, ville, compétences."),
@@ -22,12 +26,30 @@ public final class Tasks {
             new Task("offer.match", "Offres : correspondance avec le CV", "Un score et trois raisons, en JSON."),
             new Task("followup.write", "Relance d’une candidature", "Un message court et poli."),
             new Task("interview.prep", "Préparer l’entretien", "Questions probables et points à préparer, en JSON."),
-            new Task("practice.questions", "Salle d’entraînement : questions", "Des questions d’entretien réelles pour une offre."),
-            new Task("practice.feedback", "Salle d’entraînement : avis sur une réponse", "Un avis court sur le fond de la réponse."),
+            new Task("practice.questions", "Salle d’entraînement : questions", "Des questions d’entretien réelles pour une offre. Sans chaîne propre, le modèle le plus rapide passe en premier."),
+            new Task("practice.feedback", "Salle d’entraînement : avis sur une réponse", "Un avis court sur le fond de la réponse. Sans chaîne propre, le modèle le plus rapide passe en premier."),
+            new Task(LISTEN, "Salle d’entraînement : écoute en direct", "Très court, à chaque pause du candidat. Sans chaîne propre, le modèle le plus rapide passe en premier."),
             new Task("exercise.questions", "Exercice d’un coach : questions", "Questions à partir de l’offre et des notes du coach."),
-            new Task("report.write", "Compte rendu d’une séance de coaching", "Un résumé JSON court, à partir de la grille du coach."));
+            new Task("report.write", "Compte rendu d’une séance de coaching", "Un résumé JSON court, à partir de la grille du coach."),
+            new Task("career.growth", "Progresser : certifications, projets et feuille de route",
+                    "Un JSON moyen : choisit seulement dans le catalogue, vérifié par le code."),
+            new Task("github.review", "Revue d’un projet GitHub du candidat",
+                    "Un JSON court : avis d’une recruteuse sur le README et les fichiers, vérifié par le code."),
+            new Task("cv.review", "Revue d’un CV et corrections",
+                    "Un JSON moyen : avis et corrections du texte, sans fait nouveau, vérifiés par le code."),
+            new Task("cv.chat", "Chat RH : corriger le CV en discutant",
+                    "Un JSON moyen, vérifié par le code. Sans chaîne propre, le modèle le plus rapide passe en premier."),
+            new Task("cv.target", "CV par objectif : choix, ordre, questions",
+                    "Un JSON moyen : choisit et reformule seulement les faits du CV, vérifié par le code."));
+
+    /** Somebody waits for the answer in front of the screen, as in a conversation. */
+    private static final Set<String> LIVE = Set.of("onboarding.interview", "practice.questions", "practice.feedback", LISTEN, "cv.chat");
 
     private Tasks() {
+    }
+
+    public static boolean live(String id) {
+        return LIVE.contains(id);
     }
 
     public static Optional<Task> find(String id) {

@@ -2,15 +2,15 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Api, ApiError, toApiError } from '../../core/api';
-import { Auth, Me } from '../../core/auth';
+import { Auth, Me, Role } from '../../core/auth';
 import { initials } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Toaster } from '../../core/toast';
 
 /**
- * S16: the signed-in user's name, language and password, and what nextrole keeps. Changing the
- * password closes every other session; this browser gets a new one. No export or deletion yet:
- * the board leaves both to be decided.
+ * S16: the signed-in user's name and password, and what nextrole keeps. Changing the
+ * password closes every other session; this browser gets a new one. « Fermer mon compte » (lot B)
+ * deletes the account for good; a copy of the data is asked of the admin.
  */
 @Component({
   selector: 'nr-settings',
@@ -33,15 +33,8 @@ import { Toaster } from '../../core/toast';
             <form (ngSubmit)="saveProfile()" style="display: flex; flex-direction: column; gap: 14px">
               <label class="field"><span class="lbl">Nom affiché</span>
                 <span class="input" [class.is-invalid]="profileError()?.fields?.['displayName']"><input type="text" name="displayName" [(ngModel)]="displayName" autocomplete="name" maxlength="80" required /></span>
-                <span class="hint" [class.err]="profileError()?.fields?.['displayName']">{{ profileError()?.fields?.['displayName'] ?? 'Il apparaît en haut de votre CV.' }}</span>
+                <span class="hint" [class.err]="profileError()?.fields?.['displayName']">{{ profileError()?.fields?.['displayName'] ?? nameHint[auth.user()?.role ?? 'candidate'] }}</span>
               </label>
-              <div class="field"><span class="lbl" id="l-lang">Langue</span>
-                <div class="seg" role="radiogroup" aria-labelledby="l-lang">
-                  <button type="button" role="radio" [attr.aria-checked]="locale === 'fr'" [class.is-active]="locale === 'fr'" (click)="locale = 'fr'">Français</button>
-                  <button type="button" role="radio" [attr.aria-checked]="locale === 'en'" [class.is-active]="locale === 'en'" (click)="locale = 'en'">English</button>
-                </div>
-                <span class="hint">Celle de l’app. Vos CV peuvent être en anglais.</span>
-              </div>
               @if (profileError() && !profileError()!.fields['displayName']) { <p class="hint err">{{ profileError()!.message }}</p> }
               <div><button class="btn btn-primary" type="submit" [disabled]="busy() === 'profile'">Enregistrer</button></div>
             </form>
@@ -50,7 +43,7 @@ import { Toaster } from '../../core/toast';
           <section class="card" aria-labelledby="h-pw">
             <h2 class="h16" id="h-pw">Mot de passe</h2>
             @if (auth.user()?.hasPassword === false) {
-              <p class="b13" style="margin: 0">Vous vous connectez avec Google, Microsoft ou GitHub : ce compte n’a pas de mot de passe nextrole.</p>
+              <p class="b13" style="margin: 0">Vous vous connectez avec Google, Microsoft ou GitHub : ce compte n’a pas de mot de passe nextrole.</p>
             } @else {
             <form (ngSubmit)="changePassword()" style="display: flex; flex-direction: column; gap: 14px">
               <label class="field"><span class="lbl">Mot de passe actuel</span>
@@ -72,6 +65,50 @@ import { Toaster } from '../../core/toast';
             </form>
             }
           </section>
+
+          @if (auth.user()?.role !== 'admin') {
+          <section class="card" aria-labelledby="h-close">
+            <h2 class="h16" id="h-close">Fermer mon compte</h2>
+            <p class="b13" style="margin: 0">Votre compte est supprimé pour toujours. Vous ne pourrez plus vous connecter, et on ne peut pas le récupérer.</p>
+            <div class="b13"><b>Ce qui est effacé</b>
+              @if (auth.user()?.role === 'coach') {
+                <span class="li b13"><svg nrIcon="x"></svg>Votre profil public, vos programmes et vos créneaux</span>
+                <span class="li b13"><svg nrIcon="x"></svg>Vos messages, notes et exercices</span>
+                <span class="li b13"><svg nrIcon="x"></svg>Vos séances à venir : annulées, et le candidat est remboursé</span>
+              } @else {
+                <span class="li b13"><svg nrIcon="x"></svg>Votre profil, votre CV et les CV adaptés</span>
+                <span class="li b13"><svg nrIcon="x"></svg>Vos candidatures, lettres et étapes</span>
+                <span class="li b13"><svg nrIcon="x"></svg>Vos entraînements, rapports et messages</span>
+                <span class="li b13"><svg nrIcon="x"></svg>Vos séances à venir : annulées et remboursées</span>
+              }
+              <span class="li b13"><svg nrIcon="x"></svg>Vos connexions Google, GitHub ou Microsoft</span>
+            </div>
+            <div class="b13"><b>Ce qui reste</b>
+              <span class="li b13"><svg nrIcon="check"></svg>Vos paiements, pour la comptabilité, sans votre nom ni votre e-mail</span>
+            </div>
+            @if (!closing()) {
+              <div><button class="btn btn-secondary" type="button" (click)="closing.set(true)">Fermer mon compte</button></div>
+            } @else {
+              <form (ngSubmit)="closeAccount()" style="display: flex; flex-direction: column; gap: 14px">
+                <label class="field"><span class="lbl">Tapez FERMER pour confirmer</span>
+                  <span class="input" [class.is-invalid]="closeError()?.code === 'wrong_word'"><input type="text" name="confirm" [(ngModel)]="confirmWord" autocomplete="off" maxlength="20" required /></span>
+                  @if (closeError()?.code === 'wrong_word') { <span class="hint err">{{ closeError()!.message }}</span> }
+                </label>
+                @if (auth.user()?.hasPassword !== false) {
+                  <label class="field"><span class="lbl">Votre mot de passe</span>
+                    <span class="input" [class.is-invalid]="closeError()?.code === 'wrong_password'"><svg nrIcon="lock"></svg><input type="password" name="closePassword" [(ngModel)]="closePassword" autocomplete="current-password" required /></span>
+                    @if (closeError()?.code === 'wrong_password') { <span class="hint err">{{ closeError()!.message }}</span> }
+                  </label>
+                }
+                @if (closeError() && closeError()!.code !== 'wrong_word' && closeError()!.code !== 'wrong_password') { <p class="hint err">{{ closeError()!.message }}</p> }
+                <div class="row" style="gap: 10px">
+                  <button class="btn btn-danger" type="submit" [disabled]="busy() === 'close' || confirmWord.trim().toUpperCase() !== 'FERMER'">Fermer mon compte pour toujours</button>
+                  <button class="btn btn-ghost" type="button" (click)="cancelClose()">Annuler</button>
+                </div>
+              </form>
+            }
+          </section>
+          }
         </div>
 
         <aside class="sc" style="display: flex; flex-direction: column; gap: 20px; min-width: 0">
@@ -96,16 +133,23 @@ import { Toaster } from '../../core/toast';
               }
             }
           </section>
+          @if (auth.user()?.role !== 'admin') {
           <section class="card" aria-labelledby="h-ai">
             <h2 class="h16" id="h-ai">Ce que l’IA reçoit</h2>
-            <p class="b13" style="margin: 0">Le texte de vos réponses, de votre CV et des offres. Jamais votre nom, votre e-mail, votre téléphone ni votre adresse.</p>
-            <p class="c11 c-sec" style="margin: 0">Votre nom est ajouté à la lettre après l’étape IA.</p>
+            @if (auth.user()?.role === 'coach') {
+              <p class="b13" style="margin: 0">Vos notes et votre grille de séance, seulement quand vous lui demandez une proposition.</p>
+              <p class="c11 c-sec" style="margin: 0">N’y écrivez ni nom ni coordonnées.</p>
+            } @else {
+              <p class="b13" style="margin: 0">Le texte de vos réponses, de votre CV et des offres. Jamais votre nom, votre e-mail, votre téléphone ni votre adresse.</p>
+              <p class="c11 c-sec" style="margin: 0">Votre nom est ajouté à la lettre après l’étape IA.</p>
+            }
             <a class="c11" routerLink="/confidentialite">Lire la page Confidentialité</a>
           </section>
           <section class="card" aria-labelledby="h-rights">
             <h2 class="h16" id="h-rights">Vos données</h2>
-            <p class="b13" style="margin: 0">Une copie de vos données ou la suppression de votre compte : écrivez à l’administrateur de la plateforme.</p>
+            <p class="b13" style="margin: 0">Une copie de vos données : écrivez à l’administrateur de la plateforme. Pour partir, utilisez « Fermer mon compte ».</p>
           </section>
+          }
         </aside>
       </div>
     </main>
@@ -119,11 +163,19 @@ export class SettingsPage {
   protected readonly initials = initials;
 
   protected displayName = this.auth.user()?.displayName ?? '';
-  protected locale = this.auth.user()?.locale === 'en' ? 'en' : 'fr';
+  protected readonly nameHint: Record<Role, string> = {
+    candidate: 'Il apparaît en haut de votre CV.',
+    coach: 'Les candidats le voient sur votre profil.',
+    admin: 'Il apparaît dans l’administration.',
+  };
   protected current = '';
   protected next = '';
   protected again = '';
-  protected readonly busy = signal<'profile' | 'password' | null>(null);
+  protected confirmWord = '';
+  protected closePassword = '';
+  protected readonly closing = signal(false);
+  protected readonly closeError = signal<ApiError | null>(null);
+  protected readonly busy = signal<'profile' | 'password' | 'close' | null>(null);
   protected readonly profileError = signal<ApiError | null>(null);
   protected readonly pwError = signal<ApiError | null>(null);
   protected readonly mismatch = signal(false);
@@ -132,7 +184,7 @@ export class SettingsPage {
     this.busy.set('profile');
     this.profileError.set(null);
     try {
-      const me = await this.api.put<Me>('/api/account/me', { displayName: this.displayName, locale: this.locale });
+      const me = await this.api.put<Me>('/api/account/me', { displayName: this.displayName, locale: this.auth.user()?.locale ?? 'fr' });
       this.auth.user.set(me);
       this.displayName = me.displayName;
       this.toast.ok('Profil enregistré.');
@@ -155,6 +207,29 @@ export class SettingsPage {
       this.toast.ok('Mot de passe changé. Vos autres sessions sont fermées.');
     } catch (e) {
       this.pwError.set(toApiError(e));
+    } finally {
+      this.busy.set(null);
+    }
+  }
+
+  protected cancelClose(): void {
+    this.closing.set(false);
+    this.closeError.set(null);
+    this.confirmWord = this.closePassword = '';
+  }
+
+  /** The server clears the session cookie; this page forgets the user and says goodbye. */
+  protected async closeAccount(): Promise<void> {
+    this.closeError.set(null);
+    this.busy.set('close');
+    try {
+      const body: { confirm: string; password?: string } = { confirm: this.confirmWord.trim() };
+      if (this.auth.user()?.hasPassword !== false) body.password = this.closePassword;
+      await this.api.post('/api/account/me/close', body);
+      this.auth.user.set(null);
+      await this.router.navigateByUrl('/compte-ferme');
+    } catch (e) {
+      this.closeError.set(toApiError(e));
     } finally {
       this.busy.set(null);
     }

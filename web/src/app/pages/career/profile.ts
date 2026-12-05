@@ -1,6 +1,6 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { Api, messageOf } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { initials, plural } from '../../core/format';
@@ -8,6 +8,7 @@ import { Icon } from '../../core/icons';
 import { Ask, Confirm, Modal } from '../../core/modal';
 import { Toaster } from '../../core/toast';
 import { CvImport } from './cv-import';
+import { ReviewOffer } from './review-offer';
 import {
   CONTRACTS, Contract, Entry, EntryKind, InterviewView, KINDS, LEVELS, Link, ProfileDoc, ProfileView, Skill, WORK_MODES, WorkMode,
   clone, label,
@@ -20,14 +21,17 @@ import {
   template: `
     <nav class="tabs" aria-label="Profil et CV">
       <a class="tab" routerLink="/app/profil" routerLinkActive="is-active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page">Profil</a>
-      <a class="tab" routerLink="/app/profil/cv" routerLinkActive="is-active" ariaCurrentWhenActive="page">Mon CV</a>
+      <a class="tab" routerLink="/app/mes-cv" [class.is-active]="onCv" [attr.aria-current]="onCv ? 'page' : null">Mes CV</a>
       <a class="tab" routerLink="/app/candidatures" title="Un CV adapté à chaque offre, depuis vos candidatures">CV par offre</a>
       <a class="tab" routerLink="/app/profil/competences" routerLinkActive="is-active" ariaCurrentWhenActive="page">Compétences</a>
       <a class="tab" routerLink="/app/profil/liens" routerLinkActive="is-active" ariaCurrentWhenActive="page">Liens et portfolio</a>
     </nav>
   `,
 })
-export class ProfileTabs {}
+export class ProfileTabs {
+  /** The list of CVs and the editor of each one are the same tab. */
+  protected readonly onCv = /^\/app\/(mes-cv|cv|profil\/cv)(\/|\?|$)/.test(inject(Router).url);
+}
 
 /** Loads and saves the whole profile document; the pages below edit a copy. */
 abstract class ProfileBase {
@@ -80,7 +84,7 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
 /** S26: the profile: what the candidate looks for, the path, their own words, what is left to fill. */
 @Component({
   selector: 'nr-profile-page',
-  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, ProfileTabs, CvImport],
+  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, ProfileTabs, CvImport, ReviewOffer],
   styleUrl: '../../../design/boards/S26-profile.css',
   template: `
     <main class="main">
@@ -113,6 +117,7 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
             </div>
           </div>
         </section>
+        @if (reviewOffer()) { <nr-review-offer (closed)="reviewOffer.set(false)" /> }
         @if (importing()) {
           <section class="card" aria-labelledby="h-import">
             <div class="card-h"><h2 class="h16" id="h-import">Importer mon CV</h2>
@@ -185,7 +190,7 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
                 <div class="card-h"><h2 class="h16" id="h-words">Ce que vous dites de vous</h2><span class="c11 c-sec">Repris tels quels, pour vos lettres et vos entretiens</span></div>
                 <div class="grid2">
                   @for (q of d.quotes; track $index) {
-                    <div class="qt"><p class="p13">« {{ q.text }} »</p>
+                    <div class="qt"><p class="p13">« {{ q.text }} »</p>
                       <span class="row between"><span class="c11 c-sec">{{ q.source === 'interview' ? 'Entretien de départ' : q.source }}</span>
                         <button class="ib ib-ghost ib-sm" type="button" aria-label="Retirer cette phrase" (click)="removeQuote($index)"><svg nrIcon="x"></svg></button></span></div>
                   }
@@ -211,7 +216,7 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
               @for (l of d.links; track l.id) {
                 <div class="lrow tight"><svg nrIcon="link"></svg><span class="b13 grow" style="overflow-wrap: anywhere">{{ l.label || l.url }}</span>
                   @if (l.onCv) { <span class="badge bd-s">Sur le CV</span> } @else { <span class="c11 c-sec">Pas sur le CV</span> }</div>
-              } @empty { <p class="b13 c-sec">GitHub, LinkedIn, un site : ajoutez-les.</p> }
+              } @empty { <p class="b13 c-sec">GitHub, LinkedIn, un site : ajoutez-les.</p> }
               <a class="btn btn-secondary btn-sm" routerLink="/app/profil/liens">Gérer vos liens</a>
             </section>
             <section class="card" aria-labelledby="h-use">
@@ -266,6 +271,7 @@ export class ProfilePage extends ProfileBase {
   protected readonly ask = signal<Ask | null>(null);
   protected readonly interviewActive = signal(false);
   protected readonly importing = signal(false);
+  protected readonly reviewOffer = signal(false);
   protected readonly initials = initials;
   protected readonly workModes = WORK_MODES;
   protected readonly contractList = CONTRACTS;
@@ -298,6 +304,7 @@ export class ProfilePage extends ProfileBase {
   protected imported(p: ProfileView): void {
     this.profile.set(p);
     this.importing.set(false);
+    this.reviewOffer.set(true);
   }
 
   protected editWants(): void {
@@ -345,7 +352,7 @@ export class ProfilePage extends ProfileBase {
 
   protected removeEntry(e: Entry): void {
     this.ask.set({
-      title: 'Supprimer du parcours ?', text: `« ${e.title} » sera retiré de votre profil. Votre CV ne change pas.`, confirm: 'Supprimer', danger: true,
+      title: 'Supprimer du parcours ?', text: `« ${e.title} » sera retiré de votre profil. Votre CV ne change pas.`, confirm: 'Supprimer', danger: true,
       run: async () => {
         const doc = this.doc();
         doc.entries = doc.entries.filter((x) => x.id !== e.id);
@@ -401,7 +408,7 @@ export class ProfilePage extends ProfileBase {
         <div class="loading"><span class="spin"></span>Chargement…</div>
       } @else {
         <div class="ph"><div class="hd"><h1 class="d28">Compétences</h1>
-          <p class="b13 c-sec">Chaque compétence avec un exemple : là où vous l’avez utilisée. Les recruteurs croient les exemples, pas les listes.</p></div></div>
+          <p class="b13 c-sec">Chaque compétence avec un exemple : là où vous l’avez utilisée. Les recruteurs croient les exemples, pas les listes.</p></div></div>
         <div class="cols">
           <div class="mc">
             <section class="card" aria-labelledby="h-skills">
@@ -450,9 +457,9 @@ export class ProfilePage extends ProfileBase {
             </section>
             <section class="card" aria-labelledby="h-tip">
               <h2 class="h16" id="h-tip">Un bon exemple</h2>
-              <div class="stp"><span class="n">1</span><p class="p12">Où : « Stage chez Vermeg, 2025 ».</p></div>
-              <div class="stp"><span class="n">2</span><p class="p12">Quoi : « API de paiement en Spring Boot ».</p></div>
-              <div class="stp"><span class="n">3</span><p class="p12">Pas d’exemple ? Gardez-la hors du CV : on vous la demandera en entretien.</p></div>
+              <div class="stp"><span class="n">1</span><p class="p12">Où : « Stage chez Vermeg, 2025 ».</p></div>
+              <div class="stp"><span class="n">2</span><p class="p12">Quoi : « API de paiement en Spring Boot ».</p></div>
+              <div class="stp"><span class="n">3</span><p class="p12">Pas d’exemple ? Gardez-la hors du CV : on vous la demandera en entretien.</p></div>
             </section>
           </aside>
         </div>
@@ -513,7 +520,7 @@ export class SkillsPage extends ProfileBase {
 /** S50: links (GitHub, LinkedIn, a site), which ones print on the CV, and the projects of the path. */
 @Component({
   selector: 'nr-links-page',
-  imports: [FormsModule, RouterLink, Icon, ProfileTabs],
+  imports: [FormsModule, RouterLink, Icon, ProfileTabs, Confirm],
   styleUrl: '../../../design/boards/S50-portfolio.css',
   template: `
     <main class="main">
@@ -564,12 +571,13 @@ export class SkillsPage extends ProfileBase {
           </div>
           <aside class="sc">
             <section class="card"><h2 class="h16">Documents</h2>
-              <p class="p12 c-sec">Bientôt : déposer un diplôme, une attestation de stage ou un certificat, pour les retrouver au moment de postuler.</p></section>
+              <p class="p12 c-sec">Bientôt : déposer un diplôme, une attestation de stage ou un certificat, pour les retrouver au moment de postuler.</p></section>
             <div class="callout brand"><svg nrIcon="lock"></svg><span>Les liens ne sont jamais envoyés à l’IA.</span></div>
           </aside>
         </div>
       }
     </main>
+    <nr-confirm [(ask)]="ask" />
   `,
 })
 export class LinksPage extends ProfileBase {
@@ -605,10 +613,17 @@ export class LinksPage extends ProfileBase {
     await this.save(doc, '');
   }
 
-  protected async remove(l: Link): Promise<void> {
-    const doc = this.doc();
-    doc.links = doc.links.filter((x) => x.id !== l.id);
-    await this.save(doc, 'Lien retiré');
+  protected readonly ask = signal<Ask | null>(null);
+
+  protected remove(l: Link): void {
+    this.ask.set({
+      title: 'Retirer ce lien ?', text: `« ${l.label || l.url} » sera retiré de votre profil et de vos CV.`, confirm: 'Retirer', danger: true,
+      run: async () => {
+        const doc = this.doc();
+        doc.links = doc.links.filter((x) => x.id !== l.id);
+        await this.save(doc, 'Lien retiré');
+      },
+    });
   }
 }
 

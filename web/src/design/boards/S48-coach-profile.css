@@ -18,3 +18,5 @@
 .slots button.on{background:#2f7053;border-color:#2f7053;color:#fff}
 .slots button.off{color:var(--border-strong);text-decoration:line-through}
 .tot{display:flex;justify-content:space-between;align-items:baseline;padding-top:12px;border-top:1px solid var(--border-default)}
+/* The card adds its own gap between two rows: without this, there is twice as much space under a row as above it. */
+.of+.of,.rv+.rv{margin-top:-12px}

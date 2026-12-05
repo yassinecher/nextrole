@@ -19,9 +19,11 @@ class AiSecurityConfig {
                 .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/error").permitAll()
                 // A user's internal token (aud ai) or the internal key: checked in InternalChatController
                 .requestMatchers(HttpMethod.POST, "/internal/chat").permitAll()
+                // Only with the user's internal token: coach passes it on
+                .requestMatchers(HttpMethod.POST, "/internal/live").authenticated()
                 .requestMatchers("/api/ai/admin/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/ai/voice").authenticated()
-                .requestMatchers("/api/ai/speak").authenticated()
+                .requestMatchers("/api/ai/speak", "/api/ai/live").authenticated()
                 .anyRequest().denyAll());
         return http.build();
     }

@@ -1,16 +1,19 @@
 import { Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { Api, messageOf } from '../../core/api';
 import { Icon, IconName } from '../../core/icons';
-import { hush, onSilence, speak, SpeechLang, whisperLang } from '../../core/speech';
+import { Router } from '@angular/router';
+import { guardAudio, holdRecorder, holdStream } from '../../core/audio';
+import { micSettings } from '../../core/mic';
+import { hush, onSilence, pauseSpeech, resumeSpeech, speak, SpeechLang, whisperLang } from '../../core/speech';
 
 type Phase = 'speaking' | 'listening' | 'transcribing' | 'thinking' | 'paused' | 'done';
 
 const MAX_SECONDS = 180;
 
 const WORDS: Record<SpeechLang, { ok: string; again: string; end: string }> = {
-  fr: { ok: 'D’accord.', again: 'Je n’ai pas bien entendu. Vous pouvez répéter ?', end: 'Merci, l’entretien est terminé. Regardez ce que j’ai retenu, puis créez votre CV.' },
+  fr: { ok: 'D’accord.', again: 'Je n’ai pas bien entendu. Vous pouvez répéter ?', end: 'Merci, l’entretien est terminé. Regardez ce que j’ai retenu, puis créez votre CV.' },
   en: { ok: 'Okay.', again: 'Sorry, I did not catch that. Could you say it again?', end: 'Thank you, the interview is over. Check what I kept, then create your CV.' },
-  tn: { ok: 'باهي.', again: 'ما سمعتكش مليح. تنجم تعاود؟', end: 'يعطيك الصحة، كملنا. شوف شنوّة خذيت، ومن بعد اعمل السيفي متاعك.' },
+  ar: { ok: 'حسنًا.', again: 'لم أسمعك جيدًا. هل يمكنك أن تعيد؟', end: 'شكرًا لك، انتهت المقابلة. راجع ما احتفظت به، ثم أنشئ سيرتك الذاتية.' },
 };
 
 /**
@@ -34,8 +37,8 @@ const WORDS: Record<SpeechLang, { ok: string; again: string; end: string }> = {
           <span class="ring r1"></span><span class="ring r2"></span><span class="core"><svg [nrIcon]="icon()"></svg></span>
         </button>
         <p class="va-state" aria-live="polite">{{ stateText() }}</p>
-        <p class="va-q" [attr.lang]="lang() === 'tn' ? 'ar' : null" [attr.dir]="lang() === 'tn' ? 'rtl' : null">{{ done() ? words().end : question() }}</p>
-        @if (heard() && !done()) { <p class="va-heard">« {{ heard() }} »</p> }
+        <p class="va-q" [attr.lang]="lang() === 'ar' ? 'ar' : null" [attr.dir]="lang() === 'ar' ? 'rtl' : null">{{ done() ? words().end : question() }}</p>
+        @if (heard() && !done()) { <p class="va-heard">« {{ heard() }} »</p> }
         @if (error()) { <p class="va-err" role="alert">{{ error() }}</p> }
       </div>
 
@@ -84,7 +87,7 @@ const WORDS: Record<SpeechLang, { ok: string; again: string; end: string }> = {
     @keyframes breathe { 50% { transform: scale(.92); opacity: .8; } }
     .va-state { margin: 0; font-size: 13px; color: #b9cdbf; min-height: 18px; }
     .va-q { margin: 0; font-size: clamp(20px, 5.2vw, 26px); line-height: 1.35; font-weight: 600; }
-    .va-heard { margin: 0; font-size: 14px; color: #b9cdbf; font-style: italic; max-height: 6.5em; overflow: hidden; }
+    .va-heard { margin: 0; font-size: 14px; color: #b9cdbf; font-style: italic; max-height: 6.5em; overflow-y: auto; }
     .va-err { margin: 0; font-size: 13px; color: #ffb4a8; }
     .va-bar { display: flex; align-items: flex-end; justify-content: center; gap: 28px; padding-top: 8px; }
     .va-btn { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; color: #dfe9e2; font: inherit;
@@ -124,7 +127,10 @@ export class VoiceAgent {
   private stream: MediaStream | null = null;
   private recorder: MediaRecorder | null = null;
   private chunks: Blob[] = [];
-  private unlisten: (() => void) | null = null;
+  private unlisten: ReturnType<typeof onSilence> | null = null;
+  /** What the pause interrupted: « Reprendre » goes on from there. */
+  private pausedFrom: Phase | null = null;
+  private forget: (() => void)[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
   private started = 0;
   private run = 0;
@@ -132,6 +138,7 @@ export class VoiceAgent {
   private misses = 0;
 
   constructor() {
+    guardAudio(inject(Router));
     inject(DestroyRef).onDestroy(() => this.shutdown());
     // A new question (or the end): say it, then listen.
     effect(() => {
@@ -177,14 +184,41 @@ export class VoiceAgent {
     else if (p === 'paused') this.resume();
   }
 
+  /** Pauses where it is: the AI's voice stops mid-sentence, the microphone is cut (what was said is kept). */
   protected pause(): void {
-    this.run++;
-    hush();
-    this.stopRecording(false);
+    const p = this.phase();
+    if (p === 'speaking') {
+      pauseSpeech();
+      this.pausedFrom = 'speaking';
+    } else if (p === 'listening' && this.recorder?.state === 'recording') {
+      this.recorder.pause();
+      this.unlisten?.hold(true);
+      this.stream?.getAudioTracks().forEach((t) => (t.enabled = false));
+      this.pausedFrom = 'listening';
+    } else {
+      this.run++;
+      hush();
+      this.stopRecording(false);
+      this.pausedFrom = null;
+    }
     this.phase.set('paused');
   }
 
   protected resume(): void {
+    const from = this.pausedFrom;
+    this.pausedFrom = null;
+    if (from === 'speaking') {
+      this.phase.set('speaking');
+      resumeSpeech();
+      return;
+    }
+    if (from === 'listening' && this.recorder?.state === 'paused') {
+      this.stream?.getAudioTracks().forEach((t) => (t.enabled = true));
+      this.recorder.resume();
+      this.unlisten?.hold(false);
+      this.phase.set('listening');
+      return;
+    }
     const q = this.question();
     if (q) void this.ask(q, true);
     else void this.finish();
@@ -230,7 +264,10 @@ export class VoiceAgent {
       return;
     }
     try {
-      this.stream ??= await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      if (!this.stream) {
+        this.stream = await navigator.mediaDevices.getUserMedia({ audio: micSettings() });
+        this.forget.push(holdStream(this.stream));
+      }
     } catch {
       this.error.set('Le micro est refusé ou absent. Autorisez-le dans le navigateur, ou passez à l’écrit.');
       this.phase.set('paused');
@@ -243,6 +280,7 @@ export class VoiceAgent {
     this.recorder.ondataavailable = (e) => { if (e.data.size) this.chunks.push(e.data); };
     this.recorder.onstop = () => void this.transcribe(run);
     this.recorder.start(1000);
+    this.forget.push(holdRecorder(this.recorder));
     this.started = Date.now();
     this.unlisten = onSilence(this.stream, () => this.stopRecording(true), 3500, 1500, (l) => this.level.set(Math.min(0.12, l)));
     this.timer = setTimeout(() => this.stopRecording(true), MAX_SECONDS * 1000);
@@ -256,7 +294,7 @@ export class VoiceAgent {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.level.set(0);
-    if (this.recorder?.state === 'recording') {
+    if (this.recorder && this.recorder.state !== 'inactive') {
       if (!keep) this.recorder.onstop = null;
       this.recorder.stop();
     }
@@ -293,7 +331,7 @@ export class VoiceAgent {
   private async missed(run: number): Promise<void> {
     if (++this.misses > 2) {
       this.misses = 0;
-      this.error.set('Je n’entends rien. Vérifiez le micro, puis touchez « Reprendre ».');
+      this.error.set('Je n’entends rien. Vérifiez le micro, puis touchez « Reprendre ».');
       this.phase.set('paused');
       return;
     }
@@ -306,6 +344,8 @@ export class VoiceAgent {
   private release(): void {
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
+    this.forget.forEach((f) => f());
+    this.forget = [];
   }
 
   private shutdown(): void {

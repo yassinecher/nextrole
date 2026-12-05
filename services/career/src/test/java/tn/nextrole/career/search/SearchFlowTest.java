@@ -1,0 +1,309 @@
+package tn.nextrole.career.search;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import tn.nextrole.career.cv.CvService;
+import tn.nextrole.career.profile.ProfileService;
+import tn.nextrole.platform.db.Rls;
+import tn.nextrole.platform.events.Event;
+import tn.nextrole.platform.events.EventHandler;
+import tn.nextrole.platform.test.ServiceIntegrationTest;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Lot F against a stub of ai and account and a fake network: one card for the same offer on two
+ * sites, with every link; closed and expired offers out; the filters and sorts; the AI's summary and
+ * « pourquoi elle vous va » asked once and kept. No test reads a real site or calls a real AI.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(ServiceIntegrationTest.Support.class)
+class SearchFlowTest extends ServiceIntegrationTest {
+
+    private static final List<JsonNode> CALLS = new CopyOnWriteArrayList<>();
+    private static final Map<String, String> REPLIES = new ConcurrentHashMap<>();
+    private static final HttpServer STUB = stub();
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        database(registry, "career");
+        String base = "http://localhost:" + STUB.getAddress().getPort();
+        registry.add("nextrole.career.ai-url", () -> base);
+        registry.add("nextrole.career.account-url", () -> base);
+        registry.add("career.search.auto-when-empty", () -> "false");
+        registry.add("career.apify.token", () -> "");
+    }
+
+    @AfterAll
+    static void stop() {
+        STUB.stop(0);
+    }
+
+    @Autowired
+    Rls rls;
+    @Autowired
+    JdbcClient jdbc;
+    @Autowired
+    JobRepository jobs;
+    @Autowired
+    ProfileService profiles;
+    @Autowired
+    CvService cvs;
+    @Autowired
+    JsonMapper json;
+    @Autowired
+    List<EventHandler> handlers;
+
+    private String tag;
+
+    @Test
+    void duplicatesExpiredFiltersAndInsights() {
+        tag = UUID.randomUUID().toString().substring(0, 8);
+        UUID sarra = UUID.randomUUID();
+        String token = bearer(sarra, "candidate", "career", "ai");
+        var saved = put("/api/career/profile", JSON.readTree("""
+                {"target":"Développeuse Full Stack","contracts":["cdi"],
+                 "entries":[{"kind":"job","title":"Stagiaire développeuse","org":"Vermeg","place":"Tunis","dates":"2025",
+                             "bullets":["Développé une API de paiement"],"tools":["Java","Angular"]}],
+                 "skills":[{"name":"Java"},{"name":"Angular"}]}"""), token);
+        assertThat(saved.statusCode()).as(saved.body()).isEqualTo(200);
+
+        rls.asSystem(() -> {
+            job("keejob", "Keejob", "Développeur Full Stack (H/F)", "Vermeg SA", "Tunis, Tunisie",
+                    "Vermeg cherche un développeur Full Stack Java et Angular pour ses produits bancaires. CDI.", false, 2, null);
+            job("linkedin", "LinkedIn", "Développeuse Full Stack", "VERMEG", "Tunis", "Java, Angular.", true, 1, null);
+            job("sfax", "TunisieTravail", "Développeur Full Stack", "Vermeg", "Sfax", "Java et Angular à Sfax.", false, 20, null);
+            job("expired", "Keejob", "Développeur Java", "Sofrecom", "Tunis", "Java.", false, 3, "yesterday");
+            job("closed", "Keejob", "Développeur Angular", "Telnet", "Tunis", "Angular.", false, 3, null);
+            jdbc.sql("update career.jobs set closed_at = now() where key = ?").param(key("closed")).update();
+        });
+
+        // One card for the offer on Keejob and LinkedIn, led by the copy that says the most, with both links
+        JsonNode found = mine(read(get("/api/career/search?limit=100", token)));
+        assertThat(found).hasSize(2);
+        JsonNode merged = byKey(found, "keejob");
+        assertThat(merged.get("source").asString()).isEqualTo("Keejob");
+        assertThat(merged.get("remote").asBoolean()).as("one copy says remote").isTrue();
+        assertThat(merged.get("links").toString()).contains("\"source\":\"Keejob\"", "\"source\":\"LinkedIn\"");
+        assertThat(byKey(found, "sfax").get("links")).hasSize(1);
+
+        // Filters: a site, remote only, published in the last 7 days, already added; sorts
+        assertThat(mine(read(get("/api/career/search?limit=100&source=LinkedIn", token)))).hasSize(1);
+        assertThat(mine(read(get("/api/career/search?limit=100&remote=true", token)))).hasSize(1);
+        assertThat(mine(read(get("/api/career/search?limit=100&days=7", token)))).hasSize(1);
+        JsonNode recent = mine(read(get("/api/career/search?limit=100&sort=recent", token)));
+        assertThat(recent.get(0).get("url").asString()).contains(key("keejob").replace(':', '-'));
+        JsonNode sources = read(get("/api/career/search?limit=1", token)).get("sources");
+        assertThat(sources.toString()).contains("\"name\":\"LinkedIn\"", "\"name\":\"TunisieTravail\"");
+        // City, « Ville ou télétravail », and the menus' counts (each keeps the other filters, not its own)
+        assertThat(mine(read(get("/api/career/search?limit=100&city=Sfax", token)))).hasSize(1);
+        assertThat(mine(read(get("/api/career/search?limit=100&where=sfax", token)))).hasSize(1);
+        assertThat(mine(read(get("/api/career/search?limit=100&where=t%C3%A9l%C3%A9travail", token)))).hasSize(1);
+        assertThat(mine(read(get("/api/career/search?limit=100&days=3", token)))).hasSize(1);
+        JsonNode facets = read(get("/api/career/search?limit=1&city=Sfax", token)).get("facets");
+        assertThat(facets.get("cities").toString()).contains("{\"value\":\"Sfax\"", "{\"value\":\"Tunis\"");
+        assertThat(facets.get("sources").toString()).contains("\"value\":\"TunisieTravail\"").doesNotContain("\"value\":\"LinkedIn\"");
+        assertThat(facets.get("remote").asInt()).isZero();
+        JsonNode inTunis = read(get("/api/career/search?limit=1&city=Tunis", token)).get("facets");
+        assertThat(inTunis.get("days").toString()).contains("{\"value\":\"3\"", "{\"value\":\"30\"");
+        assertThat(inTunis.get("remote").asInt()).isPositive();
+        String mergedId = merged.get("id").asString();
+        assertThat(post("/api/career/applications", Map.of("jobId", mergedId), token).statusCode()).isEqualTo(201);
+        assertThat(mine(read(get("/api/career/search?limit=100&hideApplied=true", token)))).hasSize(1);
+
+        // The AI reads the offer and the shared context, without the identity; once
+        REPLIES.put("offer.match", """
+                {"summary":"Un poste de développeur Full Stack chez Vermeg, en CDI à Tunis.","why":"Vous avez fait du Java et de l’Angular chez Vermeg."}""");
+        int before = CALLS.size();
+        var insight = post("/api/career/search/" + mergedId + "/insight", Map.of(), token);
+        assertThat(insight.statusCode()).as(insight.body()).isEqualTo(200);
+        assertThat(read(insight).get("why").asString()).startsWith("Vous avez fait");
+        assertThat(CALLS).hasSize(before + 1);
+        JsonNode call = CALLS.getLast();
+        String prompt = call.get("messages").get(1).get("content").asString();
+        assertThat(prompt).contains("Poste : Développeur Full Stack (H/F)", "Entreprise : Vermeg SA", "Profil du candidat :",
+                "Développé une API de paiement").doesNotContain("Sarra", "Mansour", "@");
+        assertThat(call.get("redact").toString()).contains("Sarra");
+        assertThat(post("/api/career/search/" + mergedId + "/insight", Map.of(), token).statusCode()).isEqualTo(200);
+        assertThat(CALLS).as("kept: never asked again").hasSize(before + 1);
+        JsonNode shown = byKey(mine(read(get("/api/career/search?limit=100", token))), "keejob");
+        assertThat(shown.get("summary").asString()).contains("Vermeg");
+        assertThat(shown.get("why").asString()).startsWith("Vous avez fait");
+
+        // Another member sees the summary without asking; their own « pourquoi » is theirs
+        String nour = bearer(UUID.randomUUID(), "candidate", "career", "ai");
+        JsonNode theirs = byKey(mine(read(get("/api/career/search?limit=100", nour))), "keejob");
+        assertThat(theirs.get("summary").asString()).contains("Vermeg");
+        assertThat(theirs.get("why").isNull()).isTrue();
+        JsonNode noProfile = read(post("/api/career/search/" + mergedId + "/insight", Map.of(), nour));
+        assertThat(noProfile.get("needsProfile").asBoolean()).isTrue();
+        assertThat(CALLS).as("no profile and a kept summary: nothing to ask").hasSize(before + 1);
+
+        // A new profile: a new « pourquoi elle vous va »
+        JsonNode doc = read(get("/api/career/profile", token)).get("doc");
+        assertThat(put("/api/career/profile", JSON.readTree(doc.toString().replace("Développeuse Full Stack", "Développeuse Java")), token)
+                .statusCode()).isEqualTo(200);
+        assertThat(byKey(mine(read(get("/api/career/search?limit=100", token))), "keejob").get("why").isNull()).isTrue();
+        assertThat(post("/api/career/search/" + UUID.randomUUID() + "/insight", Map.of(), token).statusCode()).isEqualTo(404);
+
+        // A deleted account loses its « pourquoi »; the summaries stay
+        EventHandler deleted = handlers.stream().filter(h -> h.type().equals(Event.Types.USER_DELETED)).findFirst().orElseThrow();
+        rls.asSystem(() -> deleted.handle(new Event(UUID.randomUUID(), Event.Types.USER_DELETED, OffsetDateTime.now(),
+                JSON.readTree("{\"userId\":\"" + sarra + "\"}"))));
+        assertThat(rls.asSystem(() -> jdbc.sql("select count(*) from career.job_fits where user_id = ?").param(sarra)
+                .query(Integer.class).single())).isZero();
+        assertThat(rls.asSystem(() -> jdbc.sql("select count(*) from career.job_summaries where job_id = ?")
+                .param(UUID.fromString(mergedId)).query(Integer.class).single())).isEqualTo(1);
+    }
+
+    @Test
+    void oldOffersAreCheckedAtTheirSource() {
+        tag = UUID.randomUUID().toString().substring(0, 8);
+        rls.asSystem(() -> {
+            job("gone", "Keejob", "Comptable", "Fiduciaire A", "Tunis", "x", false, 12, null);
+            job("expired", "Keejob", "Assistante", "Fiduciaire B", "Tunis", "x", false, 12, null);
+            job("open", "TunisieTravail", "Technicien", "Fiduciaire C", "Sfax", "x", false, 12, null);
+            job("young", "Keejob", "Commercial", "Fiduciaire D", "Tunis", "x", false, 2, null);
+            job("linkedin", "LinkedIn", "Juriste", "Fiduciaire E", "Tunis", "x", false, 12, null);
+        });
+        List<String> asked = new CopyOnWriteArrayList<>();
+        Fetcher.Transport net = new Fetcher.Transport() {
+            @Override
+            public Fetcher.Response get(URI uri, String accept) {
+                String u = uri.toString();
+                asked.add(u);
+                if (u.endsWith("/robots.txt")) {
+                    return new Fetcher.Response(404, null, "text/plain", new byte[0]);
+                }
+                if (u.contains(key("gone").replace(':', '-'))) {
+                    return new Fetcher.Response(404, null, "text/html", new byte[0]);
+                }
+                if (u.contains(key("expired").replace(':', '-'))) {
+                    return new Fetcher.Response(200, null, "text/markdown", "# Assistante\n\n- **Statut** : Expirée\n"
+                            .getBytes(StandardCharsets.UTF_8));
+                }
+                return new Fetcher.Response(200, null, "text/html", "<html><h1>Technicien</h1></html>".getBytes(StandardCharsets.UTF_8));
+            }
+
+            @Override
+            public InetAddress[] resolve(String host) throws java.net.UnknownHostException {
+                return new InetAddress[] {InetAddress.getByAddress(host, new byte[] {93, (byte) 184, (byte) 216, 34})};
+            }
+        };
+        SearchService search = new SearchService(jobs, profiles, cvs, rls, json, new Fetcher(net, 0), null, "-", 80, 30, false);
+        List<String> notes = new ArrayList<>();
+        Sources.Budget budget = new Sources.Budget(80, notes::add);
+        rls.asSystem(() -> search.checkOpen(budget, notes::add));
+
+        assertThat(closed("gone")).as("404").isTrue();
+        assertThat(closed("expired")).as("marked expired").isTrue();
+        assertThat(closed("open")).isFalse();
+        assertThat(closed("young")).as("too recent to check").isFalse();
+        assertThat(closed("linkedin")).as("never read directly").isFalse();
+        assertThat(asked).noneMatch(u -> u.contains("linkedin") || u.contains(key("young").replace(':', '-')));
+        assertThat(asked.stream().filter(u -> u.contains("/offres-")).toList()).allMatch(u -> u.endsWith(".md"));
+        assertThat(budget.used()).as("within the page budget").isLessThanOrEqualTo(20);
+        assertThat(rls.asSystem(() -> jdbc.sql("select checked_at is not null from career.jobs where key = ?").param(key("open"))
+                .query(Boolean.class).single())).isTrue();
+        // Checked: not again before 3 days
+        asked.clear();
+        rls.asSystem(() -> search.checkOpen(new Sources.Budget(80, notes::add), notes::add));
+        assertThat(asked).noneMatch(u -> u.contains(tag));
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private String key(String name) {
+        return "f" + tag + ":" + name;
+    }
+
+    private boolean closed(String name) {
+        return rls.asSystem(() -> jdbc.sql("select closed_at is not null from career.jobs where key = ?").param(key(name))
+                .query(Boolean.class).single());
+    }
+
+    /** This test's offers only (the database is shared with the other tests). */
+    private JsonNode mine(JsonNode view) {
+        var out = JSON.createArrayNode();
+        view.get("items").forEach(i -> {
+            if (i.get("url").asString().contains("/f" + tag)) {
+                out.add(i);
+            }
+        });
+        return out;
+    }
+
+    private JsonNode byKey(JsonNode items, String name) {
+        for (JsonNode i : items) {
+            if (i.get("url").asString().contains(key(name).replace(':', '-'))) {
+                return i;
+            }
+        }
+        throw new AssertionError("no offer " + name + " in " + items);
+    }
+
+    private void job(String name, String source, String title, String company, String location, String description,
+                     boolean remote, int daysAgo, String validThrough) {
+        String path = "Keejob".equals(source) ? "https://www.keejob.com/offres-emploi/" + key(name).replace(':', '-') + "/x/"
+                : "https://jobs.example.com/" + key(name).replace(':', '-');
+        jdbc.sql("""
+                        insert into career.jobs (key, source, zone, title, company, location, url, description, remote, posted_at,
+                                                 valid_through, found_at)
+                        values (?, ?, 'tunisia', ?, ?, ?, ?, ?, ?, current_date - ?, case when ? then current_date - 1 end,
+                                now() - make_interval(days => ?))""")
+                .params(key(name), source, title, company, location, path, description, remote, daysAgo, validThrough != null,
+                        daysAgo)
+                .update();
+    }
+
+    private static HttpServer stub() {
+        try {
+            HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            server.createContext("/internal/chat", exchange -> {
+                JsonNode body = JSON.readTree(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                CALLS.add(body);
+                String task = body.path("task").asString("");
+                reply(exchange, 200, "{\"text\":\"ok\",\"data\":" + REPLIES.getOrDefault(task, "{}")
+                        + ",\"provider\":\"Stub\",\"model\":\"stub\",\"ms\":5}");
+            });
+            server.createContext("/internal/users/names", exchange -> {
+                String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                String id = body.replaceAll(".*\\[\"([^\"]+)\".*", "$1");
+                reply(exchange, 200, "{\"" + id + "\":\"Sarra Mansour\"}");
+            });
+            server.start();
+            return server;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void reply(com.sun.net.httpserver.HttpExchange exchange, int status, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().add("Content-Type", "application/json");
+        exchange.sendResponseHeaders(status, bytes.length);
+        exchange.getResponseBody().write(bytes);
+        exchange.close();
+    }
+}

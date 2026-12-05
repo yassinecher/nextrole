@@ -53,11 +53,27 @@ export interface Detail {
 export interface Ranked {
   id: string; title: string; company: string; location: string; zone: 'tunisia' | 'world'; source: string; url: string;
   remote: boolean; employmentType: string; postedAt: string | null; foundAt: string; score: number; matched: string[];
-  missing: string[]; applicationId: string | null;
+  missing: string[]; applicationId: string | null; fits?: boolean; contracts?: Contract[]; contractFits?: boolean | null;
+  /** Every site that publishes this offer (duplicates merged), the main one first. */
+  links?: { source: string; url: string }[];
+  validThrough?: string | null; summary?: string | null; why?: string | null; needsProfile?: boolean;
 }
+/** A percentage says something only when the offer names skills and the CV has a part of what it asks. */
+export const scored = (m: { score: number; matched: string[]; missing: string[] }): boolean =>
+  m.score > 0 && m.matched.length + m.missing.length > 0;
+export interface Insight { summary: string | null; why: string | null; needsProfile: boolean }
+export type Sort = 'best' | 'recent' | 'score' | 'closing';
+export type Contract = 'cdi' | 'cdd' | 'sivp' | 'stage' | 'freelance';
+export const CONTRACT_LABEL: Record<Contract, string> = { cdi: 'CDI', cdd: 'CDD', sivp: 'SIVP', stage: 'Stage / PFE', freelance: 'Freelance' };
 export interface Company { name: string; location: string | null; zone: string; offers: number; bestScore: number; top: Ranked[] }
 export interface CompaniesView { items: Company[]; total: number; lastRun: string | null }
-export interface SearchView { items: Ranked[]; total: number; keywords: string[]; lastRun: string | null }
+export interface Facet { value: string; offers: number }
+/** The filters' menus: each value with offers, counted with the other filters kept. */
+export interface Facets { days: Facet[]; contracts: Facet[]; remote: number; cities: Facet[]; sources: Facet[] }
+export interface SearchView {
+  items: Ranked[]; total: number; keywords: string[]; lastRun: string | null; sources?: { name: string; offers: number }[];
+  facets?: Facets;
+}
 
 export const NEED_LABEL: Record<Need['state'], string> = {
   ready: 'Prêt', prepare: 'À préparer', explain: 'À expliquer', defend: 'À défendre',

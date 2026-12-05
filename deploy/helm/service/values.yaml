@@ -33,7 +33,7 @@ probes:
   liveness: /actuator/health/liveness
   readiness: /actuator/health/readiness
 
-# Voice to text: the whisper sidecar (deploy/whisper), ai only.
+# Voice to text: the whisper sidecar (image: deploy/whisper, code: files/whisper), ai only.
 whisper:
   enabled: false
   image: ""

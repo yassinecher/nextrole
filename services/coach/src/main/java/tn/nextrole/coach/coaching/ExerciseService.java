@@ -139,7 +139,7 @@ public class ExerciseService {
                         new AiClient.Message("system", CoachPrompts.exerciseSystem(n, language, types)),
                         new AiClient.Message("user", CoachPrompts.exerciseUser(
                                 companyNotes != null ? companyNotes : e.companyNotes(),
-                                instructions != null ? instructions : e.instructions(), weak))),
+                                instructions != null ? instructions : e.instructions(), weak, language))),
                 1800, 0.6, true, redact);
         JsonNode list = result.data() == null ? null : (result.data().isArray() ? result.data() : result.data().path("questions"));
         List<JsonNode> out = new ArrayList<>();

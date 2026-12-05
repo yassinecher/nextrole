@@ -296,27 +296,6 @@ public final class ProfileDoc {
         return out.isEmpty() ? null : out;
     }
 
-    /** What the AI may read about the candidate: facts only, no contact, no link, no name. */
-    public static String forAi(JsonNode profile) {
-        JsonNode d = clean(profile);
-        List<String> lines = new ArrayList<>();
-        add(lines, "Poste visé", d.path("target").asString(""));
-        add(lines, "Aussi ouvert à", d.path("alsoOpen").asString(""));
-        add(lines, "Ville", d.path("city").asString(""));
-        add(lines, "Disponible", d.path("available").asString(""));
-        for (JsonNode e : d.get("entries")) {
-            add(lines, e.get("kind").asString(), String.join(" · ", nonEmpty(e.get("title").asString(), e.get("org").asString(),
-                    e.get("dates").asString())));
-        }
-        List<String> skills = new ArrayList<>();
-        d.get("skills").forEach(s -> skills.add(s.get("name").asString()));
-        add(lines, "Compétences", String.join(", ", skills));
-        List<String> langs = new ArrayList<>();
-        d.get("languages").forEach(l -> langs.add(l.get("name").asString() + (l.get("level").asString().isEmpty() ? "" : " (" + l.get("level").asString() + ")")));
-        add(lines, "Langues", String.join(", ", langs));
-        return String.join("\n", lines);
-    }
-
     /** From 0 to 100: the parts S26 counts. */
     public static int completion(JsonNode profile) {
         JsonNode d = clean(profile);
@@ -345,22 +324,6 @@ public final class ProfileDoc {
             n += kind.equals(e.get("kind").asString()) ? 1 : 0;
         }
         return n;
-    }
-
-    private static void add(List<String> lines, String label, String value) {
-        if (value != null && !value.isBlank()) {
-            lines.add(label + " : " + value);
-        }
-    }
-
-    private static List<String> nonEmpty(String... values) {
-        List<String> out = new ArrayList<>();
-        for (String v : values) {
-            if (v != null && !v.isBlank()) {
-                out.add(v);
-            }
-        }
-        return out;
     }
 
     private static boolean contains(ArrayNode array, String value) {

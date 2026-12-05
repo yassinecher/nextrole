@@ -30,7 +30,7 @@ interface ImportRead { proposal: ImportProposal; chars: number; entries: number;
           <span class="spin"></span><b class="t14">L’IA lit votre CV…</b><span class="c11 c-sec">Environ 20 secondes.</span>
         } @else {
           <svg nrIcon="upload" class="ic-20"></svg><b class="t14">Choisir mon CV</b>
-          <span class="c11 c-sec">PDF ou Word (.docx), 5 Mo au plus. Ou déposez-le ici.</span>
+          <span class="c11 c-sec">PDF ou Word (.docx), 5 Mo au plus. Ou déposez-le ici.</span>
         }
       </label>
       @if (error()) { <div class="callout danger" role="alert">{{ error() }}</div> }
@@ -41,8 +41,8 @@ interface ImportRead { proposal: ImportProposal; chars: number; entries: number;
         <div class="callout brand"><svg nrIcon="check"></svg><span>Voici ce que l’IA a trouvé. Décochez ce qui est faux, puis ajoutez le reste à votre profil.</span></div>
         @if (r.proposal.profile?.target || r.proposal.profile?.city) {
           <div class="row wrap" style="gap: 8px">
-            @if (r.proposal.profile?.target) { <label class="pill"><input type="checkbox" [checked]="keepTarget()" (change)="keepTarget.set(!keepTarget())">Poste visé : {{ r.proposal.profile?.target }}</label> }
-            @if (r.proposal.profile?.city) { <label class="pill"><input type="checkbox" [checked]="keepCity()" (change)="keepCity.set(!keepCity())">Ville : {{ r.proposal.profile?.city }}</label> }
+            @if (r.proposal.profile?.target) { <label class="pill"><input type="checkbox" [checked]="keepTarget()" (change)="keepTarget.set(!keepTarget())">Poste visé : {{ r.proposal.profile?.target }}</label> }
+            @if (r.proposal.profile?.city) { <label class="pill"><input type="checkbox" [checked]="keepCity()" (change)="keepCity.set(!keepCity())">Ville : {{ r.proposal.profile?.city }}</label> }
           </div>
         }
         @if (r.proposal.entries?.length) {
@@ -141,7 +141,7 @@ export class CvImport {
   private async upload(file: File): Promise<void> {
     this.error.set('');
     if (file.size > 5 * 1024 * 1024) {
-      this.error.set('Le fichier dépasse 5 Mo.');
+      this.error.set('Le fichier dépasse 5 Mo.');
       return;
     }
     const form = new FormData();

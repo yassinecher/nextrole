@@ -17,7 +17,7 @@ class PracticeRepository {
 
     record SessionRow(UUID id, UUID userId, String source, String title, UUID offerId, UUID exerciseId, String language,
                       int thinkSeconds, String mode, String status, JsonNode summary, OffsetDateTime createdAt,
-                      OffsetDateTime finishedAt) {
+                      OffsetDateTime finishedAt, int planned, List<String> plan) {
     }
 
     record QuestionRow(UUID id, UUID sessionId, int position, String kind, String text, String expects, String answer,
@@ -39,7 +39,7 @@ class PracticeRepository {
     }
 
     private static final String SESSION = "id, user_id, source, title, offer_id, exercise_id, language, think_seconds, mode,"
-            + " status, summary::text as summary, created_at, finished_at";
+            + " status, summary::text as summary, created_at, finished_at, planned, plan";
     private static final String QUESTION = "id, session_id, position, kind, text, expects, answer, answered_at,"
             + " feedback::text as feedback, feedback_at, metrics::text as metrics, takes";
     /** Mean of the three criteria of one feedback. */
@@ -56,20 +56,45 @@ class PracticeRepository {
 
     UUID createSession(UUID userId, String source, String title, UUID offerId, UUID exerciseId, String language,
                        int thinkSeconds, String mode, List<NewQuestion> questions) {
+        return createSession(userId, source, title, offerId, exerciseId, language, thinkSeconds, mode, questions, questions.size());
+    }
+
+    /** A session of {@code planned} questions; the ones not given yet are written while the candidate answers. */
+    UUID createSession(UUID userId, String source, String title, UUID offerId, UUID exerciseId, String language,
+                       int thinkSeconds, String mode, List<NewQuestion> questions, int planned) {
         UUID id = jdbc.sql("""
-                        insert into coach.sessions (user_id, source, title, offer_id, exercise_id, language, think_seconds, mode)
-                        values (?, ?, ?, ?, ?, ?, ?, ?) returning id""")
-                .params(userId, source, title, offerId, exerciseId, language, thinkSeconds, mode)
+                        insert into coach.sessions (user_id, source, title, offer_id, exercise_id, language, think_seconds, mode, planned)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?) returning id""")
+                .params(userId, source, title, offerId, exerciseId, language, thinkSeconds, mode,
+                        Math.min(12, Math.max(1, Math.max(planned, questions.size()))))
                 .query(UUID.class).single();
         int position = 1;
         for (NewQuestion q : questions) {
-            jdbc.sql("""
-                            insert into coach.questions (session_id, user_id, position, kind, text, expects)
-                            values (?, ?, ?, ?, ?, ?)""")
-                    .params(id, userId, position++, q.kind(), q.text(), q.expects())
-                    .update();
+            if (addQuestion(id, userId, position, q)) {
+                position++;
+            }
         }
         return id;
+    }
+
+    /**
+     * Adds a question at {@code position}; false when the place is taken or the session already has this
+     * question (the database refuses both: never a duplicate, even when two calls arrive at once).
+     */
+    boolean addQuestion(UUID sessionId, UUID userId, int position, NewQuestion q) {
+        return jdbc.sql("""
+                        insert into coach.questions (session_id, user_id, position, kind, text, expects)
+                        values (?, ?, ?, ?, ?, ?) on conflict do nothing""")
+                .params(sessionId, userId, position, q.kind(), q.text(), q.expects())
+                .update() > 0;
+    }
+
+    /** The texts of the questions the candidate was already asked, newest first. */
+    List<String> askedTexts(UUID userId, int limit) {
+        return jdbc.sql("""
+                        select q.text from coach.questions q join coach.sessions s on s.id = q.session_id
+                        where q.user_id = ? order by s.created_at desc, q.position limit ?""")
+                .params(userId, limit).query(String.class).list();
     }
 
     Optional<SessionRow> session(UUID id) {
@@ -90,7 +115,7 @@ class PracticeRepository {
     List<SessionItem> sessions(UUID userId) {
         return jdbc.sql("""
                         select s.id, s.source, s.title, s.mode, s.status, s.created_at,
-                               count(q.id) as total, count(q.answered_at) as answered,
+                               greatest(s.planned, count(q.id)) as total, count(q.answered_at) as answered,
                                avg(%s) as score
                         from coach.sessions s
                         left join coach.questions q on q.session_id = s.id
@@ -106,20 +131,22 @@ class PracticeRepository {
                 .list();
     }
 
-    void saveAnswer(UUID questionId, String answer, JsonNode metrics) {
+    /** more: the same answer, longer (the candidate had something to add): not a new take. */
+    void saveAnswer(UUID questionId, String answer, JsonNode metrics, boolean more) {
         jdbc.sql("""
                         update coach.questions set answer = ?, answered_at = now(), feedback = null, feedback_at = null,
-                               metrics = cast(? as jsonb), takes = least(takes + 1, 1000) where id = ?""")
-                .params(answer, metrics == null ? null : json.writeValueAsString(metrics), questionId).update();
+                               metrics = cast(? as jsonb), takes = least(takes + ?, 1000) where id = ?""")
+                .params(answer, metrics == null ? null : json.writeValueAsString(metrics), more ? 0 : 1, questionId).update();
     }
 
     void setMode(UUID sessionId, String mode) {
         jdbc.sql("update coach.sessions set mode = ? where id = ?").params(mode, sessionId).update();
     }
 
-    void saveFeedback(UUID questionId, JsonNode feedback) {
-        jdbc.sql("update coach.questions set feedback = cast(? as jsonb), feedback_at = now() where id = ?")
-                .params(json.writeValueAsString(feedback), questionId).update();
+    /** Keeps the feedback only while the answer it was written for is the current one. */
+    boolean saveFeedback(UUID questionId, OffsetDateTime answeredAt, JsonNode feedback) {
+        return jdbc.sql("update coach.questions set feedback = cast(? as jsonb), feedback_at = now() where id = ? and answered_at = ?")
+                .params(json.writeValueAsString(feedback), questionId, answeredAt).update() > 0;
     }
 
     void clearAnswer(UUID questionId) {
@@ -266,7 +293,12 @@ class PracticeRepository {
                 rs.getString("title"), rs.getObject("offer_id", UUID.class), rs.getObject("exercise_id", UUID.class),
                 rs.getString("language"), rs.getInt("think_seconds"), rs.getString("mode"), rs.getString("status"),
                 summary == null ? null : json.readTree(summary), rs.getObject("created_at", OffsetDateTime.class),
-                rs.getObject("finished_at", OffsetDateTime.class));
+                rs.getObject("finished_at", OffsetDateTime.class), rs.getInt("planned"),
+                rs.getString("plan") == null || rs.getString("plan").isBlank() ? List.of() : List.of(rs.getString("plan").split(",")));
+    }
+
+    void setPlan(UUID sessionId, List<String> plan) {
+        jdbc.sql("update coach.sessions set plan = ? where id = ?").params(String.join(",", plan), sessionId).update();
     }
 
     private QuestionRow questionRow(ResultSet rs, int n) throws SQLException {

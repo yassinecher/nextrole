@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Api, messageOf } from '../../core/api';
 import { Auth } from '../../core/auth';
-import { fmtDt } from '../../core/format';
+import { fmtDt, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Earnings } from './earnings';
 
@@ -20,7 +20,7 @@ const dayUtc = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short'
   template: `
     <div class="bar">
       <a class="btn btn-ghost btn-sm" routerLink="/pro/revenus"><svg nrIcon="arrow-left"></svg>Retour aux revenus</a>
-      <span class="b13 c-sec">Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF ».</span>
+      <span class="b13 c-sec">Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF ».</span>
       <button class="btn btn-primary btn-sm" type="button" [disabled]="!data()" (click)="print()"><svg nrIcon="download"></svg>Imprimer ou enregistrer en PDF</button>
     </div>
     @if (error()) {
@@ -31,9 +31,9 @@ const dayUtc = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short'
           <div><b class="brand">nextrole</b><p class="muted">Relevé des revenus</p></div>
           <div class="right"><b>{{ month(d.month) }}</b><p class="muted">{{ auth.user()?.displayName }}</p></div>
         </header>
-        <p class="demo">Mode démo : aucun vrai argent. Montants en dinars tunisiens.</p>
+        <p class="demo">Mode démo : aucun vrai argent. Montants en dinars tunisiens.</p>
         <section class="totals">
-          <div><span class="muted">Payé par vos clients</span><b>{{ dt(d.paidMillimes) }}</b><span class="muted">{{ d.count }} paiement(s)</span></div>
+          <div><span class="muted">Payé par vos clients</span><b>{{ dt(d.paidMillimes) }}</b><span class="muted">{{ plural(d.count, 'paiement', 'paiements') }}</span></div>
           <div><span class="muted">Commission ({{ d.commissionPercent }} %)</span><b>{{ dt(d.commissionMillimes) }}</b></div>
           <div><span class="muted">Pour vous</span><b>{{ dt(d.netMillimes) }}</b></div>
           <div><span class="muted">Déjà versé</span><b>{{ dt(d.paidOutMillimes) }}</b></div>
@@ -44,7 +44,7 @@ const dayUtc = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short'
           <tbody>
             @for (l of d.lines; track l.id) {
               <tr [class.refund]="l.status === 'refunded'">
-                <td>{{ paid(l.paidAt) }}</td><td>{{ l.client }}</td><td>{{ l.title }}</td>
+                <td class="d">{{ paid(l.paidAt) }}</td><td>{{ l.client }}</td><td>{{ l.title }}</td>
                 <td class="n">{{ dt(l.paidMillimes) }}</td><td class="n">{{ dt(l.commissionMillimes) }}</td><td class="n">{{ dt(l.netMillimes) }}</td>
                 <td>{{ payout(l) }}</td>
               </tr>
@@ -65,7 +65,7 @@ const dayUtc = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short'
             </tbody>
           </table>
         }
-        <footer class="muted">Édité le {{ today }} depuis nextrole. Commission, délais et prestataire de paiement : à valider.</footer>
+        <footer class="muted">Édité le {{ today }} depuis nextrole.</footer>
       </article>
     } @else {
       <div class="loading"><span class="spin"></span>Chargement…</div>
@@ -88,6 +88,7 @@ const dayUtc = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short'
     .totals b { font: 700 16px/22px var(--font); }
     h2 { font: 600 14px/20px var(--font); margin: 22px 0 8px; }
     table { width: 100%; border-collapse: collapse; }
+    td.d { white-space: nowrap; }
     th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid #e9eeea; vertical-align: top; }
     th { font-weight: 600; color: #5f6b65; font-size: 11px; }
     .n { text-align: right; white-space: nowrap; }
@@ -97,11 +98,12 @@ const dayUtc = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short'
     @media print {
       :host { background: #fff; }
       .bar { display: none; }
-      .page { margin: 0; box-shadow: none; width: auto; min-height: 0; padding: 0; }
+      .page { margin: 0; box-shadow: none; width: auto; min-height: 0; padding: 12mm 16mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
     }
   `,
 })
 export class EarningsStatement {
+  protected readonly plural = plural;
   private readonly api = inject(Api);
   protected readonly auth = inject(Auth);
   private readonly wanted = inject(ActivatedRoute).snapshot.queryParamMap.get('mois');

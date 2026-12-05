@@ -38,6 +38,7 @@ class PracticeFlowTest extends ServiceIntegrationTest {
     private static final List<String> CAREER_CALLS = new CopyOnWriteArrayList<>();
     private static final UUID OFFER_ID = UUID.randomUUID();
     private static final AtomicReference<String> FEEDBACK = new AtomicReference<>();
+    private static final java.util.concurrent.atomic.AtomicInteger WRITTEN = new java.util.concurrent.atomic.AtomicInteger();
     private static final HttpServer STUB = stub();
 
     @DynamicPropertySource
@@ -66,31 +67,73 @@ class PracticeFlowTest extends ServiceIntegrationTest {
         String token = bearer(sarra, "candidate", "coach", "ai", "career");
 
         // Questions from the AI; the candidate's token goes on to ai, her name goes in « redact ».
+        // The session starts with two questions written from her context (career, her own token); the third waits.
         var created = post("/api/coach/practice/sessions", Map.of("source", "general", "count", 3, "language", "fr"), token);
         assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
         JsonNode session = read(created);
-        assertThat(session.get("questions")).hasSize(3);
-        assertThat(session.get("questions").get(1).get("kind").asString()).isEqualTo("behavioral");
-        assertThat(session.get("questions").get(2).get("kind").asString()).as("unknown kind").isEqualTo("behavioral");
-        assertThat(AI_CALLS.getLast()).contains("practice.questions", "\"Sarra\"", "\"Mansour\"", "Bearer ");
+        assertThat(session.get("planned").asInt()).isEqualTo(3);
+        assertThat(session.get("questions")).hasSize(2);
+        assertThat(session.get("questions").get(0).get("kind").asString()).isEqualTo("intro");
+        assertThat(session.get("questions").get(1).get("kind").asString()).as("unknown kind: the plan's").isEqualTo("technical");
+        assertThat(AI_CALLS.getLast()).contains("practice.questions", "\"Sarra\"", "\"Mansour\"", "Bearer ",
+                "API de paiement chez Vermeg", "behavioral, technical");
+        assertThat(CAREER_CALLS).anyMatch(c -> c.startsWith("context Bearer "));
         String sessionId = session.get("id").asString();
         String q1 = session.get("questions").get(0).get("id").asString();
 
-        // An answer and its feedback
+        // The next question: from the answers so far, never one already asked; then nothing more to write
+        int calls = AI_CALLS.size();
+        JsonNode third = read(post("/api/coach/practice/sessions/" + sessionId + "/next", Map.of(), token));
+        assertThat(third.get("questions")).hasSize(3);
+        assertThat(AI_CALLS.getLast()).contains("Questions déjà posées", "Présentez votre parcours", "situational, situational");
+        List<String> texts = new java.util.ArrayList<>();
+        third.get("questions").forEach(q -> texts.add(q.get("text").asString()));
+        assertThat(texts).as("the stub repeats the first question first: it is dropped").doesNotHaveDuplicates();
+        assertThat(texts.getLast()).startsWith("Qu’avez-vous testé");
+        assertThat(third.get("questions").get(2).get("position").asInt()).isEqualTo(3);
+        assertThat(read(post("/api/coach/practice/sessions/" + sessionId + "/next", Map.of(), token)).get("questions")).hasSize(3);
+        assertThat(AI_CALLS).hasSize(calls + 1);
+
+        // The voice of the call: its instructions come from the server, and the question it asked joins the session
+        JsonNode door = read(post("/api/coach/practice/sessions/" + sessionId + "/call", Map.of(), token));
+        assertThat(door.get("url").asString()).isEqualTo("wss://google.test/t1");
+        assertThat(AI_CALLS.getLast()).startsWith("live ").contains("API de paiement chez Vermeg", "question 1, behavioral", "\"Sarra\"");
+        assertThat(post("/api/coach/practice/sessions/" + sessionId + "/call", Map.of(), bearer(UUID.randomUUID(), "candidate", "coach", "ai", "career"))
+                .statusCode()).isEqualTo(404);
+        assertThat(read(post("/api/coach/practice/sessions/" + sessionId + "/next", Map.of("text", "Et le résultat, quel était-il ?"), token))
+                .get("questions")).as("the session has all its questions").hasSize(3);
+        AI_CALLS.removeLast();
+
+        // An answer saved at once (the feedback comes after), then its feedback
         FEEDBACK.set("""
                 {"answers":{"score":4,"comment":"Clair."},"structure":{"score":9,"comment":"x"},"examples":{"score":3,"comment":"Un chiffre manque."},"strengths":["a","b","c"],"improve":["Dites « je »."]}""");
-        JsonNode bad = read(put("/api/coach/practice/sessions/" + sessionId + "/questions/" + q1 + "/answer",
-                Map.of("answer", "Je m'appelle Sarra Mansour, j'ai construit une API."), token));
-        assertThat(bad.get("answer").asString()).startsWith("Je m'appelle");
+        JsonNode saved = read(put("/api/coach/practice/sessions/" + sessionId + "/questions/" + q1 + "/answer",
+                Map.of("answer", "Je m'appelle Sarra Mansour, j'ai construit une API.", "withFeedback", false), token));
+        assertThat(saved.get("answer").asString()).startsWith("Je m'appelle");
+        assertThat(AI_CALLS).as("no AI call to save an answer").hasSize(calls + 1);
+        JsonNode bad = read(post("/api/coach/practice/sessions/" + sessionId + "/questions/" + q1 + "/feedback?again=false", Map.of(), token));
         assertThat(bad.get("feedback").isNull()).isTrue();
         assertThat(bad.get("feedbackError").asString()).contains("Redemandez");
+        assertThat(AI_CALLS).as("an unusable reply is asked once more").hasSize(calls + 3);
 
         FEEDBACK.set("""
-                {"answers":{"score":4,"comment":"Clair."},"structure":{"score":3,"comment":"La situation arrive tard."},"examples":{"score":3,"comment":"Un chiffre manque."},"strengths":["a","b","c"],"improve":["Dites « je »."]}""");
-        JsonNode good = read(post("/api/coach/practice/sessions/" + sessionId + "/questions/" + q1 + "/feedback", Map.of(), token));
+                {"answers":{"score":4,"comment":"Clair."},"structure":{"score":3,"comment":"La situation arrive tard."},"examples":{"score":3,"comment":"Un chiffre manque."},
+                 "verdict":"Une bonne base, sans résultat.","strengths":["a","b","c"],"improve":["Dites « je ».","Ajoutez un chiffre.","Finissez par le résultat.","x"],
+                 "better":"J’ai construit une API de paiement chez [à compléter : entreprise].",
+                 "other":"Chez Vermeg, j’ai d’abord écrit [à compléter : tests], puis [à compléter : résultat]."}""");
+        JsonNode good = read(post("/api/coach/practice/sessions/" + sessionId + "/questions/" + q1 + "/feedback?again=false", Map.of(), token));
         assertThat(good.get("feedback").get("structure").get("score").asInt()).isEqualTo(3);
         assertThat(good.get("feedback").get("strengths")).hasSize(2);
-        assertThat(AI_CALLS.getLast()).contains("practice.feedback", "j'ai construit une API");
+        assertThat(good.get("feedback").get("improve")).hasSize(3);
+        assertThat(good.get("feedback").get("verdict").asString()).startsWith("Une bonne base");
+        assertThat(good.get("feedback").get("better").asString()).contains("[à compléter");
+        assertThat(good.get("feedback").get("other").asString()).startsWith("Chez Vermeg");
+        assertThat(AI_CALLS.getLast()).contains("practice.feedback", "j'ai construit une API", "API de paiement chez Vermeg", "\"required\":[\"answers\",\"better\"");
+        int afterFeedback = AI_CALLS.size();
+        assertThat(afterFeedback).isEqualTo(calls + 4);
+        assertThat(read(post("/api/coach/practice/sessions/" + sessionId + "/questions/" + q1 + "/feedback?again=false", Map.of(), token))
+                .get("feedback").get("verdict").isString()).isTrue();
+        assertThat(AI_CALLS).as("a feedback already there is not asked again").hasSize(afterFeedback);
 
         JsonNode finished = read(post("/api/coach/practice/sessions/" + sessionId + "/finish", Map.of(), token));
         assertThat(finished.get("status").asString()).isEqualTo("done");
@@ -98,7 +141,7 @@ class PracticeFlowTest extends ServiceIntegrationTest {
 
         JsonNode progress = read(get("/api/coach/practice/progress", token));
         assertThat(progress.get("criteria").get("answers").asDouble()).isEqualTo(4.0);
-        assertThat(progress.get("advice").get(0).asString()).isEqualTo("Dites « je ».");
+        assertThat(progress.get("advice").toString()).contains("Dites « je ».", "Ajoutez un chiffre.");
 
         // Another candidate sees nothing of it
         String nour = bearer(UUID.randomUUID(), "candidate", "coach", "ai");
@@ -124,16 +167,31 @@ class PracticeFlowTest extends ServiceIntegrationTest {
         String p1 = picked.get("questions").get(0).get("id").asString();
         JsonNode spoken = read(put("/api/coach/practice/sessions/" + pickedId + "/questions/" + p1 + "/answer", Map.of(
                 "answer", "Euh, j'ai écrit des tests avec Jest, en fait.",
-                "metrics", Map.of("seconds", 42.37, "speechSeconds", 38, "wpm", 118, "pauses", 2, "longestPause", 4.2,
-                        "fillers", Map.of("euh", 1, "en fait", 1, "<b>", 3), "light", "ok", "emotion", "calm")), token));
+                "metrics", Map.of("seconds", 42.37, "speechSeconds", 38, "wpm", 118, "pauses", 2, "longestPause", 4.2, "aiSeconds", 9.6,
+                        "aiDelay", 2.4, "fillers", Map.of("euh", 1, "en fait", 1, "<b>", 3), "light", "ok", "emotion", "calm")), token));
         assertThat(spoken.get("metrics").get("seconds").asDouble()).isEqualTo(42.4);
         assertThat(spoken.get("metrics").get("fillers")).hasSize(2);
         assertThat(spoken.get("metrics").has("emotion")).isFalse();
         assertThat(spoken.get("takes").asInt()).isEqualTo(1);
         assertThat(AI_CALLS.getLast()).contains("transcrite automatiquement");
+        // The candidate had something to add: the same take, longer
+        assertThat(read(put("/api/coach/practice/sessions/" + pickedId + "/questions/" + p1 + "/answer", Map.of(
+                "answer", "Euh, j'ai écrit des tests avec Jest, en fait. Et aussi avec Cypress.", "withFeedback", false, "more", true,
+                "metrics", Map.of("seconds", 50, "wpm", 118, "pauses", 2, "aiSeconds", 9.6, "aiDelay", 2.4,
+                        "fillers", Map.of("euh", 1, "en fait", 1))), token)).get("takes").asInt()).isEqualTo(1);
+        // The call listens: is the answer over, and what was understood; a question of the AI is not said
+        JsonNode heard = read(post("/api/coach/practice/sessions/" + pickedId + "/questions/" + p1 + "/listen",
+                Map.of("text", "J'ai écrit des tests avec Jest. Voilà."), token));
+        assertThat(heard.get("done").asBoolean()).isTrue();
+        assertThat(heard.get("say").asString()).isEqualTo("D’accord, vous testez avec Jest.");
+        assertThat(AI_CALLS.getLast()).contains("practice.listen", "Voilà.");
+        assertThat(read(post("/api/coach/practice/sessions/" + pickedId + "/questions/" + p1 + "/listen",
+                Map.of("text", "J'ai une question, parce que"), token)).get("say").asString()).isEmpty();
         JsonNode spokenDone = read(post("/api/coach/practice/sessions/" + pickedId + "/finish", Map.of(), token));
         assertThat(spokenDone.get("summary").get("spoken").get("wpm").asInt()).isEqualTo(118);
         assertThat(spokenDone.get("summary").get("spoken").get("fillers").asInt()).isEqualTo(2);
+        assertThat(spokenDone.get("summary").get("spoken").get("seconds").asInt()).isEqualTo(50);
+        assertThat(spokenDone.get("summary").get("spoken").get("aiDelay").asDouble()).isEqualTo(2.4);
         assertThat(read(get("/api/coach/practice/progress", token)).get("spoken").get("recent").get("pauses").asInt()).isEqualTo(2);
 
         // Two free sessions a week: the third waits for a Pass Coach
@@ -152,7 +210,11 @@ class PracticeFlowTest extends ServiceIntegrationTest {
         JsonNode withPass = read(get("/api/coach/practice", token));
         assertThat(withPass.get("pass").get("days").asInt()).isEqualTo(30);
         assertThat(withPass.get("freeLeft").isNull()).isTrue();
-        assertThat(post("/api/coach/practice/sessions", Map.of("source", "general"), token).statusCode()).isEqualTo(201);
+        // In Tunisian Derja: the candidate chose which Arabic
+        var derja = post("/api/coach/practice/sessions", Map.of("source", "general", "count", 2, "language", "tn"), token);
+        assertThat(derja.statusCode()).as(derja.body()).isEqualTo(201);
+        assertThat(read(derja).get("language").asString()).isEqualTo("tn");
+        assertThat(AI_CALLS.getLast()).contains("derja tunisienne");
 
         // A session on one of her offers: career is read with her own token, the offer goes to the AI as context
         var onOffer = post("/api/coach/practice/sessions", Map.of("source", "offer", "offerId", OFFER_ID, "count", 2), token);
@@ -161,7 +223,7 @@ class PracticeFlowTest extends ServiceIntegrationTest {
         assertThat(offerSession.get("title").asString()).isEqualTo("Offre : Développeur Java · Vermeg");
         assertThat(offerSession.get("offerId").asString()).isEqualTo(OFFER_ID.toString());
         assertThat(offerSession.get("questions")).hasSize(2);
-        assertThat(CAREER_CALLS.getLast()).startsWith("Bearer ");
+        assertThat(CAREER_CALLS).anyMatch(c -> c.startsWith("Bearer "));
         assertThat(AI_CALLS.getLast()).contains("practice.questions", "API de paiement");
         assertThat(post("/api/coach/practice/sessions", Map.of("source", "offer", "offerId", UUID.randomUUID()), token).statusCode())
                 .isEqualTo(404);
@@ -178,11 +240,24 @@ class PracticeFlowTest extends ServiceIntegrationTest {
             server.createContext("/internal/chat", exchange -> {
                 String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 AI_CALLS.add(exchange.getRequestHeaders().getFirst("Authorization") + " " + body);
-                String data = body.contains("practice.feedback") ? FEEDBACK.get() : """
-                        {"questions":[{"kind":"intro","text":"Présentez-vous en deux minutes.","expects":"Parcours, savoir-faire, ce que vous cherchez."},
-                        {"kind":"behavioral","text":"Parlez-nous d’un problème difficile que vous avez résolu.","expects":"Situation, action, résultat."},
-                        {"kind":"mystery","text":"Pourquoi nous ?"},{"kind":"intro","text":"x"}]}""";
+                // The same first question each time (dropped once asked), then two new ones.
+                int n = WRITTEN.incrementAndGet();
+                String data = body.contains("practice.feedback") ? FEEDBACK.get()
+                        : body.contains("practice.listen") ? (body.contains("parce que\"") ? "{\"done\":false,\"say\":\"Pourquoi ?\"}"
+                        : "{\"done\":true,\"say\":\"D’accord, vous testez avec Jest.\"}") : """
+                        {"questions":[{"kind":"intro","text":"Présentez votre parcours en lien avec le poste visé.","expects":"Parcours, savoir-faire, ce que vous cherchez."},
+                        {"kind":"mystery","text":"Que avez-vous testé dans l’API de paiement, version %d ?"},
+                        {"kind":"behavioral","text":"Racontez un désaccord dans votre équipe, numéro %d.","expects":"Situation, action, résultat."},
+                        {"kind":"intro","text":"x"}]}""".formatted(n, n);
                 reply(exchange, "{\"text\":\"ok\",\"data\":" + data + ",\"provider\":\"Stub\",\"model\":\"stub\",\"ms\":5}");
+            });
+            server.createContext("/internal/live", exchange -> {
+                AI_CALLS.add("live " + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                reply(exchange, "{\"url\":\"wss://google.test/t1\",\"model\":\"m\"}");
+            });
+            server.createContext("/api/career/context", exchange -> {
+                CAREER_CALLS.add("context " + exchange.getRequestHeaders().getFirst("Authorization"));
+                reply(exchange, "{\"profile\":\"Poste visé : Développeur Java\\nExpériences :\\n- Stage · API de paiement chez Vermeg\",\"goals\":\"\"}");
             });
             server.createContext("/api/career/applications/", exchange -> {
                 CAREER_CALLS.add(exchange.getRequestHeaders().getFirst("Authorization"));

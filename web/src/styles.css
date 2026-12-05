@@ -17,6 +17,17 @@ a {
 a:hover {
   color: #173a2c;
 }
+/* Links on the dark surfaces (Le jour J, my messages, toasts) stay light, hover included. */
+.hero a:not(.btn),
+.msg.me .bub a,
+.toast a {
+  color: var(--bg-accent);
+}
+.hero a:not(.btn):hover,
+.msg.me .bub a:hover,
+.toast a:hover {
+  color: #fff;
+}
 button {
   font-family: inherit;
 }
@@ -50,6 +61,10 @@ button {
   padding: 0;
   height: 38px;
 }
+.input.area textarea[rows] {
+  min-height: 0;
+  resize: vertical;
+}
 .input.area textarea.short {
   min-height: 90px;
 }
@@ -63,12 +78,23 @@ button {
 }
 a:focus-visible,
 button:focus-visible,
-.switch:focus-visible {
+summary:focus-visible,
+[tabindex]:focus-visible,
+.switch:focus-visible,
+.check input:focus-visible,
+.sel select:focus-visible,
+.range:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
 
-/* States: loading, empty, errors, notices */
+/* States: one set for every page (lot D, 2026-11-30).
+   - loading: <div class="loading"><span class="spin"></span>Chargement…</div> (in a button: <span class="spin"></span>)
+   - page or list with nothing yet: <div class="empty card"><b>Titre</b><span class="b13 c-sec">Que faire</span></div>
+   - nothing yet inside a card: <p class="b13 c-sec">Aucun …</p>
+   - error: <p class="callout danger" role="alert">…</p>; a field's error: <span class="hint err" role="alert">…</span>
+   - warning: callout warn; done or good to know: callout brand (role="status"); after an action: the toast
+   - placeholder while a block loads: .skel */
 .spin {
   width: 16px;
   height: 16px;
@@ -82,6 +108,27 @@ button:focus-visible,
   to {
     transform: rotate(360deg);
   }
+}
+/* The start screen, until the first page is there (index.html, then app.ts). */
+.boot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  font: 700 22px/1 var(--font);
+  color: var(--text-primary);
+}
+/* Tabs scroll sideways only: « overflow-x: auto » alone also drew a tiny vertical scrollbar. */
+p.callout:not(:has(> svg, > .spin, > .btn, > .grow)) {
+  display: block;
+}
+.tabs {
+  overflow-y: hidden;
+  padding-bottom: 1px;
+  scrollbar-width: none;
 }
 .loading {
   display: flex;
@@ -124,11 +171,40 @@ button:focus-visible,
 .pre {
   white-space: pre-wrap;
 }
-.side {
+/* The menu stays in place while the page scrolls (user, 2026-11-25): design's min-height 100% made it as tall as the page.
+   Always .app > .side: a page's own .side (the compact CV's left column) must not become the menu. */
+.app > .side {
   position: sticky;
   top: 0;
+  align-self: start;
   height: 100vh;
+  height: 100dvh;
+  min-height: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+/* Most laptops leave 600 to 750 px of height: the menu closes up, so that it fits without scrolling. */
+@media (min-width: 901px) and (max-height: 860px) {
+  .app > .side {
+    --menu-gap: 14px;
+    gap: 12px;
+    padding: 20px 20px 16px;
+  }
+  .app > .side .nav {
+    gap: 2px;
+  }
+  .app > .side .nav a {
+    height: 38px;
+  }
+}
+@media (min-width: 901px) and (max-height: 720px) {
+  .app > .side .nav a {
+    height: 36px;
+  }
+  .app > .side .promo:has(a) .p12 {
+    display: none;
+  }
 }
 .mbar,
 .mscrim,
@@ -162,7 +238,7 @@ button:focus-visible,
     width: 32px;
     height: 32px;
   }
-  .side {
+  .app > .side {
     position: fixed;
     inset: 0 auto 0 0;
     z-index: 60;
@@ -174,11 +250,11 @@ button:focus-visible,
     transform: translateX(-105%);
     transition: transform 0.2s ease;
   }
-  .app.menu-open .side {
+  .app.menu-open > .side {
     transform: none;
     box-shadow: 0 0 40px rgba(0, 0, 0, 0.3);
   }
-  .side .nav {
+  .app > .side .nav {
     flex-direction: column;
     flex-wrap: nowrap;
   }
@@ -277,9 +353,13 @@ button:focus-visible,
 }
 @media (max-width: 600px) {
   /* The sign-in and sign-up halves stack, with less padding. */
+  /* On a phone the form comes first: the green half keeps only the logo. */
   .auth-aside {
-    padding: 28px 20px !important;
-    gap: 24px !important;
+    padding: 16px 20px !important;
+    gap: 0 !important;
+  }
+  .auth-aside > :not(.brand) {
+    display: none !important;
   }
   .auth-form {
     padding: 24px 16px !important;
@@ -363,11 +443,67 @@ button:focus-visible,
   .lp [style*="grid-template-columns"] {
     grid-template-columns: 1fr !important;
   }
+  /* About and Become a coach: every board grid becomes one column. */
+  .lp .abh,
+  .lp .coh,
+  .lp .jn,
+  .lp .dk,
+  .lp .flow,
+  .lp .k3,
+  .lp .st3,
+  .lp .r3,
+  .lp .pr5 {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 24px !important;
+  }
+  .lp .abh,
+  .lp .coh {
+    padding-top: 36px !important;
+    padding-bottom: 56px !important;
+  }
+  .lp .abh h1,
+  .lp .coh h1 {
+    font-size: 40px !important;
+    line-height: 46px !important;
+  }
+  .lp .abh h1 .srf,
+  .lp .coh h1 .srf {
+    font-size: 48px !important;
+    line-height: 52px !important;
+  }
+  .lp h2 .srf {
+    font-size: 1.15em !important;
+    line-height: 1.1 !important;
+  }
+  /* Numbered strips: one row per step, the number beside the title. */
+  .lp .strip,
+  .lp .g4 {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .lp .strip > div,
+  .lp .g4 > div {
+    padding: 16px 0 !important;
+    border-left: 0 !important;
+  }
+  .lp .strip > div + div,
+  .lp .g4 > div + div {
+    border-top: 1px solid #dfe6e1;
+  }
+  .lp .strip > div {
+    flex-direction: row !important;
+    align-items: baseline;
+    gap: 16px !important;
+  }
+  .lp .strip .n,
+  .lp .g4 .n {
+    font-size: 32px !important;
+    min-width: 44px;
+  }
 }
 
 /* The CV printed from the browser: only the sheet */
 @media print {
-  .side,
+  .app > .side,
   .mbar,
   .topbar,
   .no-print {
@@ -393,8 +529,198 @@ button:focus-visible,
   white-space: nowrap;
 }
 
-/* The CV prints alone on A4 (/cv/imprimer); the page margins make room on every page. */
+/* The CV prints alone on A4 (/cv/imprimer). No page margin: the browser then prints no header or
+   footer (date, title, the page's address); the sheet's own padding repeats on every page instead. */
 @page {
   size: A4;
-  margin: 12mm 0;
+  margin: 0;
+}
+
+
+
+.prm-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.prm-item {
+  position: relative;
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--border, rgba(128, 128, 128, .2));
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 150px;
+}
+
+.prm-num {
+  font-size: 11px;
+  color: var(--text-secondary);
+  letter-spacing: .12em;
+}
+
+.prm-item p {
+  margin: 0;
+  font-size: clamp(16px, 2vw, 21px);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.prm-link {
+  margin-top: 24px;
+}
+
+/* Mobile */
+@media (max-width: 640px) {
+  .prm-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin-top: 18px;
+  }
+
+  .prm-item {
+    min-height: auto;
+    padding: 18px 20px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 20px;
+  }
+
+  .prm-item p {
+    font-size: 16px;
+  }
+
+  .prm-link {
+    margin-top: 20px;
+  }
+}
+
+/* Phones (UI review, 2026-12-02).
+   - A table becomes one card per row: each cell shows its column title (data-label, set by the shell
+     from the table head). A table that must keep its columns takes .tbl.keep.
+   - Figures (.metric) sit two by two instead of one per screen.
+   - The page header keeps its title first and its buttons full width under it. */
+@media (max-width: 600px) {
+  .main .tbl-box:has(> .tbl:not(.keep)) {
+    overflow: visible;
+    border: 0;
+    background: none;
+  }
+  .main .tbl:not(.keep),
+  .main .tbl:not(.keep) tbody,
+  .main .tbl:not(.keep) tr,
+  .main .tbl:not(.keep) td {
+    display: block;
+    width: 100%;
+  }
+  .main .tbl:not(.keep) {
+    overflow: visible;
+  }
+  .main .tbl:not(.keep) thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .main .tbl:not(.keep) tr {
+    margin-bottom: 10px;
+    padding: 6px 0;
+    border: 1px solid var(--border-default);
+    border-radius: var(--r-lg);
+    background: #fff;
+  }
+  .main .tbl:not(.keep) td {
+    display: grid;
+    grid-template-columns: minmax(84px, 36%) minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+    padding: 7px 14px;
+    border-bottom: 0;
+    white-space: normal;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .main .tbl:not(.keep) td[data-label='']:not(:only-child),
+  .main .tbl:not(.keep) td:not([data-label]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .main .tbl:not(.keep) td[data-label]:not([data-label=''])::before {
+    content: attr(data-label);
+    font: 600 11px/18px var(--font);
+    color: var(--text-secondary);
+  }
+  .main .tbl:not(.keep) td > * {
+    justify-self: start;
+    max-width: 100%;
+  }
+  /* A cell with several parts: they all stay beside the label, never under it. */
+  .main .tbl:not(.keep) td[data-label]:not([data-label='']) > * {
+    grid-column: 2;
+  }
+  .main .tbl:not(.keep) td.wr {
+    min-width: 0;
+  }
+  .main .tbl:not(.keep) td .input,
+  .main .tbl:not(.keep) td .sel {
+    width: 100%;
+  }
+  .main .grid4:has(> .metric),
+  .main .grid3:has(> .metric) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .main .metric {
+    padding: 12px 14px;
+    gap: 4px;
+  }
+  .main .metric .d28 {
+    font-size: 22px;
+    line-height: 28px;
+  }
+  .main .ph > :not(.hd) {
+    width: 100%;
+  }
+  .main .ph > :not(.hd) > .btn {
+    flex: 1 1 auto;
+  }
+  /* The main action comes first, above the others. */
+  .main .ph > .row:has(> .btn-primary) {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  /* A list row with a title and a group of chips or actions: the group goes under the title. */
+  .main .lrow:has(> .grow + .row.wrap) {
+    flex-wrap: wrap;
+  }
+  .main .lrow > .grow + .row.wrap {
+    flex: 1 1 100%;
+  }
+}
+
+/* A chip used as a button: no browser border. */
+button.chip {
+  border: 0;
+  cursor: pointer;
+}
+/* The number of unread messages stays readable on the active menu item (lime on lime). */
+.nav a.is-active .badge {
+  background: #fff;
+  color: #173a2c;
+}
+/* Rows with a line under each, inside a card: the card's own gap would double the space above the next one. */
+.card:not([style*='gap']) > .lrow + .lrow {
+  margin-top: -12px;
+}
+
+/* A switch with its label: it keeps its own size. */
+.check input.switch {
+  width: 36px;
+  height: 20px;
 }

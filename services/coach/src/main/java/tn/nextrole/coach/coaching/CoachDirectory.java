@@ -211,7 +211,7 @@ public class CoachDirectory {
     public UUID addFormat(UUID me, FormatInput f) {
         requireCoach(me);
         if (repo.formats(me, false).size() >= 12) {
-            throw ApiException.badRequest("too_many_formats", "12 formats au plus.");
+            throw ApiException.badRequest("too_many_formats", "12 programmes au plus.");
         }
         return repo.addFormat(me, clean(f));
     }

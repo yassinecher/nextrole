@@ -24,7 +24,7 @@ interface Conversation {
       <div class="ph"><div class="hd"><h1 class="d28">Messages</h1>
         <p class="b13 c-sec">{{ coachSide ? 'Vos échanges avec vos clients.' : 'Vos échanges avec vos coachs.' }}</p></div></div>
       @if (error()) { <div class="callout danger" role="alert">{{ error() }}</div> }
-      <div class="msgs">
+      <div class="msgs" [class.open]="!!openId()">
         <nav class="card" style="padding: 8px" aria-label="Conversations">
           @for (t of threads(); track t.otherId) {
             <a class="cv" [class.on]="t.otherId === openId()" [routerLink]="[]" [queryParams]="param(t.otherId)" [attr.aria-current]="t.otherId === openId() ? 'page' : null">
@@ -44,7 +44,7 @@ interface Conversation {
         </nav>
         <section class="card" style="padding: 0; gap: 0" aria-label="Conversation">
           @if (conversation(); as c) {
-            <div class="th-h"><div class="row" style="gap: 10px"><span class="av">{{ initials(c.name) }}</span>
+            <div class="th-h"><div class="row" style="gap: 10px"><a class="ib ib-ghost ib-sm back-m" [routerLink]="[]" [queryParams]="{}" aria-label="Toutes les conversations"><svg nrIcon="arrow-left"></svg></a><span class="av">{{ initials(c.name) }}</span>
               <span class="col" style="gap: 0"><b class="t13">{{ c.name }}</b>@if (c.headline) { <span class="c11 c-sec">{{ c.headline }}</span> }</span></div>
               @if (coachSide) { <a class="btn btn-ghost btn-sm" [routerLink]="['/pro/clients', c.otherId]">Voir la fiche</a> }
               @else { <a class="btn btn-ghost btn-sm" [routerLink]="['/app/coachs', c.otherId]">Voir le profil</a> }
@@ -187,7 +187,8 @@ export class Messages {
     try {
       const list = await this.api.get<Thread[]>(this.base);
       this.threads.set(list);
-      if (openFirst && list.length && !this.openId()) {
+      // On a phone the list comes first, as in any messaging app.
+      if (openFirst && list.length && !this.openId() && !matchMedia('(max-width: 760px)').matches) {
         await this.router.navigate([], { queryParams: this.param(list[0].otherId), replaceUrl: true });
       }
     } catch (e) {

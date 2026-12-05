@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Api, ApiError, messageOf } from '../../core/api';
@@ -20,7 +20,7 @@ const STATUS: Record<string, { label: string; badge: string }> = {
   pending: { label: 'En cours de vérification', badge: 'bd-w' },
 };
 
-/** The coach's public profile and formats (what S48 shows to the candidates). */
+/** The coach's public profile (what S48 shows to the candidates) and, on its own page, what they can book: the programmes. */
 @Component({
   selector: 'nr-pro-profile',
   imports: [FormsModule, RouterLink, Icon, Modal, Confirm],
@@ -33,13 +33,20 @@ const STATUS: Record<string, { label: string; badge: string }> = {
       } @else {
         @let p = profile()!;
         <div class="ph">
-          <div class="hd"><h1 class="d28">Mon profil public</h1>
-            <p class="b13 c-sec">Ce que les candidats lisent avant de réserver.</p></div>
-          <div class="row" style="gap: 8px"><span class="badge" [class]="status[p.coach.status]?.badge ?? 'bd-o'">{{ status[p.coach.status]?.label ?? p.coach.status }}</span>
-            <a class="btn btn-secondary" [routerLink]="['/app/coachs', p.coach.userId]"><svg nrIcon="eye"></svg>Voir comme un candidat</a></div>
+          @if (programs) {
+            <div class="hd"><h1 class="d28">Programmes</h1>
+              <p class="b13 c-sec">Ce que les candidats peuvent réserver : une séance seule, ou un programme en plusieurs séances.</p></div>
+            <button class="btn btn-primary" type="button" (click)="editFormat(null)"><svg nrIcon="plus"></svg>Nouveau programme</button>
+          } @else {
+            <div class="hd"><div class="row wrap" style="gap: 10px"><h1 class="d28">Mon profil public</h1>
+                <span class="badge" [class]="status[p.coach.status]?.badge ?? 'bd-o'">{{ status[p.coach.status]?.label ?? p.coach.status }}</span></div>
+              <p class="b13 c-sec">Ce que les candidats lisent avant de réserver.</p></div>
+            <a class="btn btn-secondary" routerLink="/pro/profil/apercu"><svg nrIcon="eye"></svg>Voir comme un candidat</a>
+          }
         </div>
         <div class="cols">
           <div class="mc">
+            @if (!programs) {
             <form class="card" aria-labelledby="h-prof" (ngSubmit)="saveProfile()">
               <h2 class="h16" id="h-prof">Votre présentation</h2>
               <div class="grid2">
@@ -48,7 +55,7 @@ const STATUS: Record<string, { label: string; badge: string }> = {
               </div>
               <label class="field"><span class="lbl">Votre parcours et votre façon de coacher</span>
                 <span class="input area"><textarea name="bio" maxlength="1500" style="min-height: 120px" [(ngModel)]="bio"></textarea></span>
-                <span class="hint">{{ bio.length }} / 1 500 caractères. Sans téléphone ni e-mail : tout passe par l’app.</span></label>
+                <span class="hint">{{ bio.length }} / 1 500 caractères. Sans téléphone ni e-mail : tout passe par l’app.</span></label>
               <fieldset class="field"><legend class="lbl" style="margin-bottom: 6px">Langues des séances</legend>
                 <div class="row wrap" style="gap: 14px">@for (l of languages; track l) {
                   <label class="check"><input type="checkbox" [checked]="langs().has(l)" (change)="toggleLang(l)">{{ languageLabel[l] }}</label> }</div></fieldset>
@@ -57,33 +64,48 @@ const STATUS: Record<string, { label: string; badge: string }> = {
                   <label class="check"><input type="checkbox" [checked]="specs().has(s)" (change)="toggleSpec(s)">{{ specialtyLabel[s] }}</label> }</div></fieldset>
               <div class="row" style="justify-content: flex-end"><button class="btn btn-primary" type="submit" [disabled]="busy()">Enregistrer</button></div>
             </form>
+            } @else {
             <section class="card" aria-labelledby="h-formats">
-              <div class="card-h"><h2 class="h16" id="h-formats">Vos programmes et séances</h2>
-                <button class="btn btn-secondary btn-sm" type="button" (click)="editFormat(null)"><svg nrIcon="plus"></svg>Nouveau programme</button></div>
+              <div class="card-h"><h2 class="h16" id="h-formats">Vos programmes</h2><span class="c11m c-sec">{{ p.formats.length }}</span></div>
               @for (f of p.formats; track f.id) {
                 <div class="lrow tight">
-                  <div class="col" style="gap: 2px; flex: 1; min-width: 0"><b class="t13">{{ f.title }}@if (!f.active) { <span class="badge bd-o">Masqué</span> }</b>
+                  <div class="col" style="gap: 2px; flex: 1; min-width: 0"><span class="row wrap" style="gap: 8px"><b class="t13">{{ f.title }}</b>@if (!f.active) { <span class="badge bd-o">Masqué</span> }</span>
                     <span class="c11 c-sec">{{ facts(f) }} · {{ dt(f.priceMillimes) }}@if (f.reviews) { · ★ {{ rating(f.rating) }} ({{ f.reviews }}) }</span></div>
                   <button class="ib ib-ghost ib-sm" type="button" aria-label="Modifier" (click)="editFormat(f)"><svg nrIcon="edit"></svg></button>
                   <button class="ib ib-ghost ib-sm" type="button" aria-label="Supprimer" (click)="askDelete(f)"><svg nrIcon="trash"></svg></button>
                 </div>
-              } @empty { <p class="b13 c-sec">Pas encore de format : sans format actif, votre profil n’apparaît pas aux candidats.</p> }
-              <p class="c11 c-sec">Toujours en individuel. Le paiement passe par l’app ; la commission est de 15 % par séance.</p>
+              } @empty { <p class="b13 c-sec">Pas encore de programme : votre profil n’apparaît aux candidats que si vous en proposez un.</p> }
+              <p class="c11 c-sec">Toujours en individuel. Le paiement passe par l’app ; la commission est de 15 % par séance.</p>
             </section>
+            }
           </div>
           <aside class="sc">
+            @if (!programs) {
+              <section class="card" aria-labelledby="h-offer">
+                <div class="card-h"><h2 class="h16" id="h-offer">Vos programmes</h2><a class="c11" routerLink="/pro/programmes">Modifier</a></div>
+                @for (f of offered(); track f.id) {
+                  <div class="row between b13" style="gap: 12px"><span>{{ f.title }}</span><b style="white-space: nowrap">{{ dt(f.priceMillimes) }}</b></div>
+                } @empty { <p class="b13 c-sec">Aucun programme proposé : votre profil n’apparaît pas aux candidats.</p> }
+              </section>
+            }
             <section class="card" aria-labelledby="h-tips">
-              <h2 class="h16" id="h-tips">Un profil qui donne confiance</h2>
-              <span class="li"><svg nrIcon="check"></svg>Un titre précis : votre métier et votre secteur.</span>
-              <span class="li"><svg nrIcon="check"></svg>Deux ou trois formats clairs, avec leur durée.</span>
-              <span class="li"><svg nrIcon="check"></svg>Des créneaux ouverts dans votre <a routerLink="/pro/agenda">agenda</a>.</span>
+              @if (programs) {
+                <h2 class="h16" id="h-tips">Des programmes clairs</h2>
+                <span class="li"><svg nrIcon="check"></svg>Un titre qui dit ce qu’on y fait : « Simulation d’entretien RH ».</span>
+                <span class="li"><svg nrIcon="check"></svg>Deux ou trois programmes suffisent.</span>
+              } @else {
+                <h2 class="h16" id="h-tips">Un profil qui donne confiance</h2>
+                <span class="li"><svg nrIcon="check"></svg>Un titre précis : votre métier et votre secteur.</span>
+                <span class="li"><svg nrIcon="check"></svg>Deux ou trois programmes clairs, avec leur durée.</span>
+              }
+              <span class="li"><svg nrIcon="check"></svg><span>Des créneaux ouverts dans votre <a routerLink="/pro/agenda">agenda</a>.</span></span>
             </section>
           </aside>
         </div>
       }
     </main>
     @if (draft(); as d) {
-      <nr-modal [title]="d.id ? 'Modifier le format' : 'Nouveau format'" (closed)="draft.set(null)">
+      <nr-modal [title]="d.id ? 'Modifier le programme' : 'Nouveau programme'" (closed)="draft.set(null)">
         <form class="col" style="gap: 14px" (ngSubmit)="saveFormat(d)">
           <label class="field"><span class="lbl">Titre</span><span class="input"><input name="title" maxlength="80" [(ngModel)]="d.title" placeholder="Simulation d’entretien RH"></span></label>
           <label class="field"><span class="lbl">Description</span><span class="input area"><textarea name="description" maxlength="300" style="min-height: 64px" [(ngModel)]="d.description"></textarea></span></label>
@@ -107,8 +129,10 @@ const STATUS: Record<string, { label: string; badge: string }> = {
 export class ProProfilePage {
   private readonly api = inject(Api);
   private readonly toast = inject(Toaster);
-  private readonly route = inject(ActivatedRoute);
+  /** « Programmes » in the menu: the list alone (S44). */
+  protected readonly programs = inject(ActivatedRoute).snapshot.data['focus'] === 'formats';
   protected readonly profile = signal<MyProfile | null>(null);
+  protected readonly offered = computed(() => (this.profile()?.formats ?? []).filter((f) => f.active));
   protected readonly langs = signal(new Set<Language>());
   protected readonly specs = signal(new Set<Specialty>());
   protected readonly draft = signal<FormatDraft | null>(null);
@@ -142,10 +166,6 @@ export class ProProfilePage {
       this.bio = p.coach.bio ?? '';
       this.langs.set(new Set(p.coach.languages));
       this.specs.set(new Set(p.coach.specialties));
-      // S44: from « Programmes » in the menu, go straight to the list.
-      if (this.route.snapshot.data['focus'] === 'formats') {
-        setTimeout(() => document.getElementById('h-formats')?.scrollIntoView({ block: 'start' }));
-      }
     } catch (e) {
       this.error.set(messageOf(e));
     }
@@ -196,7 +216,7 @@ export class ProProfilePage {
       if (d.id) await this.api.put(`/api/coach/pro/formats/${d.id}`, body);
       else await this.api.post('/api/coach/pro/formats', body);
       this.draft.set(null);
-      this.toast.ok('Format enregistré.');
+      this.toast.ok('Programme enregistré.');
       await this.load();
     } catch (e) {
       const fields = Object.values((e as ApiError).fields ?? {});
@@ -208,7 +228,7 @@ export class ProProfilePage {
 
   protected askDelete(f: FormatView): void {
     this.ask.set({
-      title: 'Supprimer ce format ?',
+      title: 'Supprimer ce programme ?',
       text: `« ${f.title} » n’est plus proposé. Les séances déjà réservées restent.`,
       confirm: 'Supprimer',
       danger: true,

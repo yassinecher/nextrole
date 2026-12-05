@@ -20,14 +20,10 @@ export class Auth {
   private readonly api = inject(Api);
   readonly user = signal<Me | null>(null);
 
-  /** At start: the CSRF cookie, then the current user (none when signed out or offline). */
+  /** At start: the CSRF cookie and the current user (none when signed out or offline), at the same time. */
   async init(): Promise<void> {
-    try {
-      await this.api.get('/api/csrf');
-    } catch {
-      // The gateway is down: the pages say so when they call it.
-    }
-    await this.refresh();
+    // The gateway is down: the pages say so when they call it.
+    await Promise.all([this.api.get('/api/csrf').catch(() => undefined), this.refresh()]);
   }
 
   async refresh(): Promise<void> {
@@ -81,9 +77,19 @@ export function hasRole(...roles: Role[]): CanActivateFn {
   };
 }
 
-/** Public pages for people signed out (login, register): the signed-in go to their space. */
-export const signedOut: CanActivateFn = () => {
-  const auth = inject(Auth);
-  const user = auth.user();
-  return user ? inject(Router).createUrlTree([auth.home(user.role)]) : true;
-};
+/**
+ * Public pages (home, login, register, about…): once signed in, only the signed-in layout shows,
+ * so the signed-in go to their own space. The user is known before the first navigation
+ * (`Auth.init` runs at start), so the public page never flashes.
+ */
+export const signedOut: CanActivateFn = publicPage();
+
+/** A public page some signed-in roles still need (`devenir-coach`: a candidate applies there). */
+export function publicPage(...stillFor: Role[]): CanActivateFn {
+  return () => {
+    const auth = inject(Auth);
+    const user = auth.user();
+    if (!user || stillFor.includes(user.role)) return true;
+    return inject(Router).createUrlTree([auth.home(user.role)]);
+  };
+}

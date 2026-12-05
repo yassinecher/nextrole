@@ -45,20 +45,116 @@ public class JobRepository {
     /** The offers found in the last {@code days} days, the newest first. */
     List<Job> recent(int days, int limit) {
         return jdbc.sql("select " + JOB + " from career.jobs where found_at > now() - make_interval(days => ?) "
-                        + "and (valid_through is null or valid_through >= current_date) order by found_at desc limit ?")
+                        + "and closed_at is null and (valid_through is null or valid_through >= current_date) order by found_at desc limit ?")
                 .params(days, limit)
                 .query(this::jobRow)
                 .list();
     }
 
+    /**
+     * A fingerprint of the open offers {@link #recent} would read: how many, the newest, and a hash of
+     * their short fields. Cheap (no description read); a new value means the offers changed.
+     */
+    String state(int days) {
+        return jdbc.sql("""
+                        select count(*) || ':' || coalesce(max(found_at)::text, '') || ':' || coalesce(sum(hashtext(
+                                 id::text || '|' || title || '|' || company || '|' || location || '|' || zone || '|' || source || '|'
+                                 || url || '|' || employment_type || '|' || remote::text || '|' || coalesce(posted_at::text, '')
+                                 || '|' || coalesce(valid_through::text, '') || '|' || length(description)::text))::text, '0')
+                        from career.jobs where found_at > now() - make_interval(days => ?)
+                          and closed_at is null and (valid_through is null or valid_through >= current_date)""")
+                .param(days).query(String.class).single();
+    }
+
+    /** When the last run ended, or null. */
+    String lastRunEnd() {
+        return jdbc.sql("select finished_at from career.search_runs order by started_at desc limit 1")
+                .query(OffsetDateTime.class).list().stream().filter(java.util.Objects::nonNull).map(OffsetDateTime::toString)
+                .findFirst().orElse(null);
+    }
+
     /** How many offers of the last {@code days} days are still open. */
     int countRecent(int days) {
         return jdbc.sql("select count(*) from career.jobs where found_at > now() - make_interval(days => ?) "
-                        + "and (valid_through is null or valid_through >= current_date)")
+                        + "and closed_at is null and (valid_through is null or valid_through >= current_date)")
                 .param(days).query(Integer.class).single();
     }
 
-    /** When the last run started, or null. */
+    /** An offer to check again: still open at its source? */
+    record ToCheck(UUID id, String source, String url) {
+    }
+
+    /**
+     * Open offers of the checked sources found more than {@code afterDays} days ago and not checked in
+     * the last 3 days, the longest unchecked first.
+     */
+    List<ToCheck> toCheck(List<String> sources, int afterDays, int maxAgeDays, int limit) {
+        if (sources.isEmpty() || limit <= 0) {
+            return List.of();
+        }
+        return jdbc.sql("""
+                        select id, source, url from career.jobs
+                        where closed_at is null and source = any(?) and found_at < now() - make_interval(days => ?)
+                          and found_at > now() - make_interval(days => ?)
+                          and (checked_at is null or checked_at < now() - interval '3 days')
+                        order by coalesce(checked_at, found_at) limit ?""")
+                .params(sources.toArray(String[]::new), afterDays, maxAgeDays, limit)
+                .query((rs, n) -> new ToCheck(rs.getObject("id", UUID.class), rs.getString("source"), rs.getString("url")))
+                .list();
+    }
+
+    /** The result of a check: closed now, or still open (with the end date the page gave). */
+    void checked(UUID id, boolean closed, LocalDate validThrough) {
+        jdbc.sql("""
+                        update career.jobs set checked_at = now(), closed_at = case when ? then now() else closed_at end,
+                               valid_through = coalesce(?, valid_through)
+                        where id = ?""")
+                .params(closed, validThrough, id)
+                .update();
+    }
+
+    /** The summaries kept for these offers. */
+    java.util.Map<UUID, String> summaries(java.util.Collection<UUID> ids) {
+        if (ids.isEmpty()) {
+            return java.util.Map.of();
+        }
+        java.util.Map<UUID, String> out = new java.util.HashMap<>();
+        jdbc.sql("select job_id, summary from career.job_summaries where job_id = any(?)")
+                .param(ids.toArray(UUID[]::new))
+                .query((rs, n) -> out.put(rs.getObject("job_id", UUID.class), rs.getString("summary")))
+                .list();
+        return out;
+    }
+
+    /** « Pourquoi elle vous va » kept for this member and this version of their profile. */
+    java.util.Map<UUID, String> fits(UUID userId, String version, java.util.Collection<UUID> ids) {
+        if (ids.isEmpty()) {
+            return java.util.Map.of();
+        }
+        java.util.Map<UUID, String> out = new java.util.HashMap<>();
+        jdbc.sql("select job_id, why from career.job_fits where user_id = ? and version = ? and job_id = any(?)")
+                .params(userId, version, ids.toArray(UUID[]::new))
+                .query((rs, n) -> out.put(rs.getObject("job_id", UUID.class), rs.getString("why")))
+                .list();
+        return out;
+    }
+
+    /** Kept once: the first summary of an offer stays. Written as system (the summary has nothing personal). */
+    void saveSummary(UUID jobId, String summary) {
+        jdbc.sql("insert into career.job_summaries (job_id, summary) values (?, ?) on conflict (job_id) do nothing")
+                .params(jobId, summary)
+                .update();
+    }
+
+    void saveFit(UUID userId, UUID jobId, String version, String why) {
+        jdbc.sql("""
+                        insert into career.job_fits (user_id, job_id, version, why) values (?, ?, ?, ?)
+                        on conflict (user_id, job_id) do update set version = excluded.version, why = excluded.why, created_at = now()""")
+                .params(userId, jobId, version, why)
+                .update();
+    }
+
+        /** When the last run started, or null. */
     OffsetDateTime lastRunStart() {
         return jdbc.sql("select max(started_at) from career.search_runs").query(OffsetDateTime.class).list().stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
     }

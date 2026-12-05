@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import java.net.URI;
 import java.util.List;
 import java.util.UUID;
@@ -29,7 +30,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/account/payments")
 class PaymentController {
 
-    record StartRequest(@NotBlank @Pattern(regexp = "pass|coach_session") String kind, Integer days, UUID bookingId) {
+    record StartRequest(@NotBlank @Pattern(regexp = "pass|coach_session") String kind, Integer days, UUID bookingId,
+                        @Size(max = 40) String coupon) {
+    }
+
+    record CouponCheck(String code, int percent) {
     }
 
     /** {@code ready}: false until the Konnect demo keys are in .env. */
@@ -50,8 +55,18 @@ class PaymentController {
     /** Opens a Konnect payment page and answers its address; the browser goes there. */
     @PostMapping
     ResponseEntity<PaymentService.Started> start(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody StartRequest body) {
-        PaymentService.Started started = payments.start(me(jwt), body.kind(), body.days(), body.bookingId());
+        PaymentService.Started started = payments.start(me(jwt), body.kind(), body.days(), body.bookingId(), body.coupon());
         return ResponseEntity.status(HttpStatus.CREATED).body(started);
+    }
+
+    /** What a promo code takes off, before buying; 400 when it cannot be used. */
+    @GetMapping("/coupons/{code}")
+    CouponCheck coupon(@AuthenticationPrincipal Jwt jwt, @PathVariable String code) {
+        String c = PaymentService.couponCode(code);
+        if (c == null) {
+            throw tn.nextrole.platform.web.ApiException.badRequest("bad_coupon", "Ce code promo n’est pas valable.");
+        }
+        return new CouponCheck(c, payments.couponPercent(me(jwt), c));
     }
 
     @GetMapping("/{id}")

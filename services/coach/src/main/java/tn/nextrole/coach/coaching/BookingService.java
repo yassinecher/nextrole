@@ -78,7 +78,7 @@ public class BookingService {
         CoachRow coach = repo.coach(in.coachId()).filter(c -> "approved".equals(c.status()))
                 .orElseThrow(ApiException::notFound);
         FormatRow format = repo.format(in.formatId()).filter(f -> f.coachId().equals(coach.userId()) && f.active())
-                .orElseThrow(() -> ApiException.badRequest("unknown_format", "Ce format n’est plus proposé."));
+                .orElseThrow(() -> ApiException.badRequest("unknown_format", "Ce programme n’est plus proposé."));
         UUID id = tx.execute(status -> {
             repo.lockCoach(coach.userId());
             requireFree(coach.userId(), format.minutes(), in.startsAt());
@@ -277,6 +277,16 @@ public class BookingService {
             }));
         } catch (RuntimeException e) {
             log.warn("Booking expiry failed: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * A closed account (account.user_deleted, run as the system), coach or candidate: its sessions to come
+     * are cancelled, so no slot stays taken, and the paid ones are refunded.
+     */
+    public void closeAccount(UUID userId) {
+        for (BookingRow b : repo.cancelOpenOf(userId)) {
+            refundIfPaid(b, "account_closed");
         }
     }
 

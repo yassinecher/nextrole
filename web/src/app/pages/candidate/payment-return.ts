@@ -16,7 +16,7 @@ interface Order {
   template: `
     <main class="main" style="min-height: 100vh; display: grid; place-items: center">
       <section class="empty card" style="max-width: 460px" aria-live="polite">
-        <a class="brand" routerLink="/app" style="color: #173a2c">nextrole</a>
+        <a class="brand on-light" routerLink="/app">nextrole</a>
         @if (error()) {
           <h1 class="h22">Paiement introuvable</h1>
           <p class="b13 c-sec">{{ error() }}</p>
@@ -36,13 +36,13 @@ interface Order {
                 <a class="btn btn-primary" routerLink="/app/entrainement">Aller à la Salle d’entraînement</a>
               } @else {
                 <h1 class="h22">Votre séance est payée</h1>
-                <p class="b13 c-sec">Le coach confirme sous 24 h. Sinon, vous êtes remboursé.</p>
+                <p class="b13 c-sec">Le coach confirme sous 24 h. Sinon, votre paiement est remboursé.</p>
                 <a class="btn btn-primary" [routerLink]="['/app/reservations', o.bookingId]">Voir ma réservation</a>
               }
             }
             @case ('refunded') {
               <h1 class="h22">Paiement remboursé</h1>
-              <p class="b13 c-sec">{{ o.title }} · {{ dt(o.amountMillimes) }}. Mode démo : aucun argent n’a bougé.</p>
+              <p class="b13 c-sec">{{ o.title }} · {{ dt(o.amountMillimes) }}. Mode démo : aucun argent n’a bougé.</p>
               <a class="btn btn-secondary" routerLink="/app">Retour à l’accueil</a>
             }
             @case ('pending') {
@@ -59,7 +59,7 @@ interface Order {
             }
           }
         }
-        <p class="c11 c-sec">Mode démo : le paiement passe par la page de test de Konnect, aucun vrai argent.</p>
+        <p class="c11 c-sec">Mode démo : le paiement passe par la page de test de Konnect, aucun vrai argent.</p>
       </section>
     </main>
   `,

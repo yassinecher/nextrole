@@ -6,7 +6,7 @@ import { Icon } from '../../core/icons';
 import { Ask, Confirm } from '../../core/modal';
 import { Lang } from '../career/model';
 import { ApplicationBase } from './base';
-import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind, STAGES, Stage } from './model';
+import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind, STAGES, Stage, scored } from './model';
 
 /** S06: one offer, its tracking, its text, its CV of one page and its letter. Nothing is sent from here. */
 @Component({
@@ -38,14 +38,14 @@ import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind, STAGES, Stage } fr
             <section class="card" aria-labelledby="h-cv">
               <div class="row between wrap"><h2 class="h16" id="h-cv">CV pour cette offre</h2>
                 @if (a.cv) { <span class="badge" [class.bd-s]="!a.cvStale" [class.bd-w]="a.cvStale">{{ a.cvStale ? 'À refaire' : 'Prêt' }}</span> }</div>
-              <p class="b13 c-sec">Un CV d’une page tiré de votre CV : il choisit, ordonne et met en avant ce qui compte pour cette offre, sans rien inventer.</p>
+              <p class="b13 c-sec">Un CV d’une page tiré de votre CV : il choisit, ordonne et met en avant ce qui compte pour cette offre, sans rien inventer.</p>
               @if (a.cvStale) {
-                <p class="callout warn" role="note"><svg nrIcon="info"></svg>Votre CV ou le texte de l’offre a changé depuis : refaites ce CV pour qu’il en tienne compte.</p>
+                <p class="callout warn" role="note"><svg nrIcon="info"></svg>Votre CV ou le texte de l’offre a changé depuis : refaites ce CV pour qu’il en tienne compte.</p>
               }
               @if (a.cvPlan; as p) {
                 @if (missingSkills(a).length) {
-                  <p class="b13"><b>L’offre le demande, votre CV ne le montre pas :</b> {{ missingSkills(a).join(', ') }}.</p>
-                  <p class="c11 c-sec">N’ajoutez une compétence que si vous l’avez vraiment : dans Mon CV, puis refaites ce CV. Sinon, préparez-vous à en parler en entretien.</p>
+                  <p class="b13"><b>L’offre le demande, votre CV ne le montre pas :</b> {{ missingSkills(a).join(', ') }}.</p>
+                  <p class="c11 c-sec">N’ajoutez une compétence que si vous l’avez vraiment : dans Mon CV, puis refaites ce CV. Sinon, préparez-vous à en parler en entretien.</p>
                 }
                 <p class="c11 c-sec">Fait le {{ fmtDateTime(a.cvMadeAt) }}{{ p.by === 'rules' ? ', avec des règles simples' : '' }}, depuis la version {{ a.cvFromVersion }} de votre CV.</p>
               }
@@ -70,11 +70,11 @@ import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind, STAGES, Stage } fr
             <section class="card" aria-labelledby="h-letter">
               <div class="row between wrap"><h2 class="h16" id="h-letter">Lettre de motivation</h2>
                 @if (a.letter) { <span class="badge" [class.bd-s]="a.letterEdited" [class.bd-n]="!a.letterEdited">{{ a.letterEdited ? 'Relue par vous' : 'À relire' }}</span> }</div>
-              <p class="b13 c-sec">Une lettre courte (150 à 200 mots) écrite à partir de votre CV et de l’offre. Relisez-la, modifiez-la : c’est vous qui l’envoyez.</p>
+              <p class="b13 c-sec">Une lettre courte (150 à 200 mots) écrite à partir de votre CV et de l’offre. Relisez-la, modifiez-la : c’est vous qui l’envoyez.</p>
               @if (a.letter !== null) {
                 @if (a.letterProblems.length) {
                   <p class="callout warn" role="note"><svg nrIcon="info"></svg>
-                    <span>Absent de votre CV : <b>{{ a.letterProblems.join(', ') }}</b>. Vérifiez ces passages avant d’envoyer.</span></p>
+                    <span>Absent de votre CV : <b>{{ a.letterProblems.join(', ') }}</b>. Vérifiez ces passages avant d’envoyer.</span></p>
                 }
                 <label class="field"><span class="sr-only">Texte de la lettre</span>
                   <span class="input area"><textarea rows="14" name="letter" [(ngModel)]="letter" maxlength="6000"></textarea></span></label>
@@ -88,7 +88,7 @@ import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind, STAGES, Stage } fr
                 <button class="btn btn-primary" type="button" style="align-self: flex-start" [disabled]="!!busy() || a.cvVersion === null" (click)="makeLetter()">
                   @if (busy() === 'letter') { <span class="spin"></span>Écriture… } @else { <svg nrIcon="sparkle"></svg>Écrire la lettre }</button>
               }
-              <p class="c11 c-sec">La plateforme n’envoie rien : collez la lettre dans votre e-mail ou dans le formulaire du recruteur.</p>
+              <p class="c11 c-sec">La plateforme n’envoie rien : collez la lettre dans votre e-mail ou dans le formulaire du recruteur.</p>
             </section>
 
             <section class="card" aria-labelledby="h-text">
@@ -140,9 +140,13 @@ import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind, STAGES, Stage } fr
 
             <section class="card" aria-labelledby="h-match">
               <h2 class="h16" id="h-match">Ce que l’offre demande</h2>
-              <p class="b13"><b class="d28" style="font-size: 28px">{{ a.match.score }}&nbsp;%</b> <span class="c-sec">de correspondance avec votre CV</span></p>
-              @if (a.match.matched.length) { <p class="c11"><b>Dans votre CV :</b> {{ a.match.matched.join(', ') }}</p> }
-              @if (a.match.missing.length) { <p class="c11"><b>Absent :</b> {{ a.match.missing.join(', ') }}</p> }
+              @if (scored(a.match)) {
+                <p class="b13"><b class="d28" style="font-size: 28px">{{ a.match.score }}&nbsp;%</b>&ngsp;<span class="c-sec">de correspondance avec votre CV</span></p>
+              } @else if (!a.match.matched.length && !a.match.missing.length) {
+                <p class="b13 c-sec">L’offre ne cite aucune compétence précise.</p>
+              }
+              @if (a.match.matched.length) { <p class="c11"><b>Dans votre CV :</b> {{ a.match.matched.join(', ') }}</p> }
+              @if (a.match.missing.length) { <p class="c11"><b>Absent :</b> {{ a.match.missing.join(', ') }}</p> }
             </section>
 
             <section class="card" aria-labelledby="h-prep">
@@ -172,6 +176,7 @@ import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind, STAGES, Stage } fr
   `,
 })
 export class Offer extends ApplicationBase {
+  protected readonly scored = scored;
   private readonly router = inject(Router);
   protected readonly fmtDateTime = fmtDateTime;
   protected readonly fmtDay = fmtDay;
@@ -200,12 +205,12 @@ export class Offer extends ApplicationBase {
   }
 
   protected makeLetter(): void {
-    void this.run('letter', () => this.api.post<Detail>(this.url('/letter'), {}), 'Lettre écrite : relisez-la');
+    void this.run('letter', () => this.api.post<Detail>(this.url('/letter'), {}), 'Lettre écrite : relisez-la');
   }
 
   protected rewrite(): void {
     const a = this.app();
-    if (a && this.letter !== a.letter && !confirm('Vos changements non enregistrés seront remplacés. Continuer ?')) return;
+    if (a && this.letter !== a.letter && !confirm('Vos changements non enregistrés seront remplacés. Continuer ?')) return;
     this.makeLetter();
   }
 
@@ -218,7 +223,7 @@ export class Offer extends ApplicationBase {
       await navigator.clipboard.writeText(text);
       this.toast.ok('Copié');
     } catch {
-      this.toast.error('La copie a échoué : sélectionnez le texte à la main.');
+      this.toast.error('La copie a échoué : sélectionnez le texte à la main.');
     }
   }
 
@@ -245,7 +250,7 @@ export class Offer extends ApplicationBase {
 
   protected askDelete(): void {
     this.ask.set({
-      title: 'Supprimer cette offre ?', confirm: 'Supprimer', danger: true,
+      title: 'Supprimer cette offre ?', confirm: 'Supprimer', danger: true,
       text: 'L’offre, son CV, sa lettre et son suivi seront supprimés. Cette action est définitive.',
       run: async () => {
         await this.api.delete(this.url());

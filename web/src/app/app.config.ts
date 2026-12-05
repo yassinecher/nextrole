@@ -13,10 +13,13 @@ import {
   provideRouter,
   withComponentInputBinding,
   withInMemoryScrolling,
+  withNavigationErrorHandler,
+  withPreloading,
   withRouterConfig,
 } from '@angular/router';
 import { routes } from './app.routes';
 import { Auth } from './core/auth';
+import { SpacePreload, reloadOnOldCode, warmUp } from './core/loading';
 
 /** « Offres » → « Offres · nextrole ». */
 @Injectable()
@@ -37,10 +40,15 @@ export const appConfig: ApplicationConfig = {
       withComponentInputBinding(),
       withRouterConfig({ paramsInheritanceStrategy: 'always' }),
       withInMemoryScrolling({ anchorScrolling: 'enabled', scrollPositionRestoration: 'enabled' }),
+      withPreloading(SpacePreload),
+      withNavigationErrorHandler(reloadOnOldCode),
     ),
     // The gateway sets XSRF-TOKEN (GET /api/csrf); Angular sends it back as X-XSRF-TOKEN on POST, PUT, PATCH, DELETE.
     provideHttpClient(withFetch(), withXsrfConfiguration({ cookieName: 'XSRF-TOKEN', headerName: 'X-XSRF-TOKEN' })),
-    provideAppInitializer(() => inject(Auth).init()),
+    provideAppInitializer(() => {
+      warmUp(routes, location.pathname);
+      return inject(Auth).init();
+    }),
     { provide: TitleStrategy, useClass: PageTitle },
   ],
 };

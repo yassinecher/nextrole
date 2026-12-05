@@ -34,17 +34,18 @@ final class CoachPrompts {
                 %s
                 Pas de question sur l’âge, la famille, la religion, la santé ou l’origine.
                 Réponds seulement avec ce JSON :
-                {"questions":[{"kind":"technical","text":"…","expects":"…","origin":"notes"}]}
-                """.formatted(count, types, lang);
+                {"questions":[{"kind":"technical","text":"%s","expects":"…","origin":"notes"}]}
+                """.formatted(count, types, lang, Prompts.sample(language));
     }
 
-    static String exerciseUser(String companyNotes, String instructions, String weaknesses) {
+    static String exerciseUser(String companyNotes, String instructions, String weaknesses, String language) {
         return "Notes du coach sur l’entreprise et ses entretiens :\n"
                 + (companyNotes == null || companyNotes.isBlank() ? "aucune" : companyNotes)
                 + "\n\nConsigne du coach pour le candidat :\n"
                 + (instructions == null || instructions.isBlank() ? "aucune" : instructions)
                 + "\n\nPoints faibles du candidat, d’après son entraînement :\n"
-                + (weaknesses == null || weaknesses.isBlank() ? "non partagés" : weaknesses);
+                + (weaknesses == null || weaknesses.isBlank() ? "non partagés" : weaknesses)
+                + "\n" + Prompts.reminder(language);
     }
 
     static final String REPORT_SYSTEM = """

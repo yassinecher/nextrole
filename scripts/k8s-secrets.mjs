@@ -3,6 +3,7 @@
 // unless KUBE_CONTEXT names another one on purpose.
 // Usage: node scripts/k8s-secrets.mjs            every Secret
 //        node scripts/k8s-secrets.mjs data ci    only the Secrets of these namespaces
+//        node scripts/k8s-secrets.mjs ai-env     only this Secret
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -111,9 +112,19 @@ const items = [
     NVIDIA_MODEL: optional('NVIDIA_MODEL'),
     AZURE_SPEECH_KEY: optional('AZURE_SPEECH_KEY'),
     AZURE_SPEECH_REGION: optional('AZURE_SPEECH_REGION'),
+    GEMINI_API_KEY: optional('GEMINI_API_KEY'),
   }),
   secret('nextrole', 'coach-env', { ...db('coach'), ...rabbit('coach'), INTERNAL_API_KEY: need('INTERNAL_API_KEY') }),
-  secret('nextrole', 'career-env', { ...db('career'), ...rabbit('career'), INTERNAL_API_KEY: need('INTERNAL_API_KEY') }),
+  secret('nextrole', 'career-env', {
+    ...db('career'),
+    ...rabbit('career'),
+    INTERNAL_API_KEY: need('INTERNAL_API_KEY'),
+    APIFY_TOKEN: optional('APIFY_TOKEN'),
+    // Reading candidates' public GitHub projects: 5 000 requests an hour instead of 60.
+    GITHUB_CLIENT_ID: optional('GITHUB_CLIENT_ID'),
+    GITHUB_CLIENT_SECRET: optional('GITHUB_CLIENT_SECRET'),
+    GITHUB_TOKEN: optional('GITHUB_TOKEN'),
+  }),
   secret('ci', 'jenkins-admin', { 'jenkins-admin-user': 'admin', 'jenkins-admin-password': need('JENKINS_ADMIN_PASSWORD') }),
 ];
 
@@ -122,7 +133,7 @@ const only = process.argv.slice(2);
 if (only.includes('monitoring')) {
   items.push(secret('monitoring', 'grafana-admin', { 'admin-user': 'admin', 'admin-password': need('GRAFANA_ADMIN_PASSWORD') }));
 }
-const selected = only.length ? items.filter((s) => only.includes(s.metadata.namespace)) : items;
+const selected = only.length ? items.filter((s) => only.includes(s.metadata.namespace) || only.includes(s.metadata.name)) : items;
 const context = process.env.KUBE_CONTEXT || 'docker-desktop';
 const kubectl = process.env.KUBECTL || 'kubectl';
 const result = spawnSync(kubectl, ['--context', context, 'apply', '-f', '-'], {

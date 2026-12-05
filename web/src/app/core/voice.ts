@@ -1,6 +1,8 @@
 import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { Api, messageOf } from './api';
 import { Icon } from './icons';
+import { holdRecorder, holdStream } from './audio';
+import { micSettings } from './mic';
 import { onSilence, whisperLang } from './speech';
 
 const MAX_SECONDS = 180;
@@ -18,7 +20,7 @@ const MAX_SECONDS = 180;
       @case ('recording') {
         <button class="btn btn-danger btn-sm" type="button" (click)="stop()" [attr.aria-label]="'Arrêter l’enregistrement, ' + clock()">
           <svg nrIcon="stop"></svg>Arrêter · {{ clock() }}</button>
-        <span class="c11 c-sec rec" aria-live="polite"><span class="dot" aria-hidden="true"></span>Enregistrement… 3 min au plus</span>
+        <span class="c11 c-sec rec" aria-live="polite"><span class="dot" aria-hidden="true"></span>Enregistrement… 3 min au plus</span>
       }
       @case ('sending') {
         <button class="btn btn-secondary btn-sm" type="button" disabled><span class="spin"></span>Transcription…</button>
@@ -27,13 +29,12 @@ const MAX_SECONDS = 180;
         <button class="btn btn-secondary btn-sm" type="button" [disabled]="disabled()" (click)="start()"><svg nrIcon="mic"></svg>{{ label() }}</button>
       }
     }
-    @if (error()) { <span class="c11 err" role="alert">{{ error() }}</span> }
+    @if (error()) { <span class="hint err" role="alert">{{ error() }}</span> }
   `,
   styles: `
     :host { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .rec { display: inline-flex; align-items: center; gap: 6px; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: #c62828; animation: blink 1s infinite; }
-    .err { color: #b3261e; }
     @keyframes blink { 50% { opacity: .3; } }
     @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
   `,
@@ -56,6 +57,8 @@ export class Voice {
   private chunks: Blob[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
   private unlisten: (() => void) | null = null;
+  /** Lets the page's audio manager stop this microphone when the page is left. */
+  private forget: (() => void)[] = [];
 
   /** Starts recording from the page (mode appel). */
   async begin(): Promise<void> {
@@ -78,7 +81,8 @@ export class Voice {
       return;
     }
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: micSettings() });
+      this.forget.push(holdStream(this.stream));
     } catch {
       this.error.set('Le micro est refusé ou absent. Autorisez-le dans le navigateur, ou écrivez votre réponse.');
       return;
@@ -89,6 +93,7 @@ export class Voice {
     this.recorder.ondataavailable = (e) => { if (e.data.size) this.chunks.push(e.data); };
     this.recorder.onstop = () => void this.send();
     this.recorder.start(1000);
+    this.forget.push(holdRecorder(this.recorder));
     if (this.auto()) this.unlisten = onSilence(this.stream, () => this.stop());
     this.seconds.set(0);
     this.state.set('recording');
@@ -108,6 +113,8 @@ export class Voice {
     this.unlisten = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.forget.forEach((f) => f());
+    this.forget = [];
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
     if (drop && this.recorder?.state === 'recording') {
@@ -123,7 +130,7 @@ export class Voice {
     this.recorder = null;
     if (this.seconds() < 1 || blob.size < 1000) {
       this.state.set('idle');
-      this.error.set('Trop court : parlez au moins une seconde.');
+      this.error.set('Trop court : parlez au moins une seconde.');
       return;
     }
     this.state.set('sending');

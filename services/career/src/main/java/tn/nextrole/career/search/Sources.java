@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import tn.nextrole.career.apply.Facts;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -20,7 +21,8 @@ import tools.jackson.databind.JsonNode;
  * <ul>
  * <li>Keejob publishes llms-full.txt, a list of every active offer for AI tools, and each offer in Markdown;</li>
  * <li>Tanitjobs forbids robots on its keyword search, so its job list is read from its sitemap;</li>
- * <li>TunisieTravail is read from its RSS feed.</li>
+ * <li>TunisieTravail is read from its RSS feed;</li>
+ * <li>LinkedIn and Indeed only through Apify's API ({@link Apify}), never directly.</li>
  * </ul>
  * World: documented public APIs of remote-job boards. Only offers whose title matches the members'
  * keywords are opened, each once, within a page budget.
@@ -60,9 +62,14 @@ final class Sources {
         int used() {
             return max - left;
         }
+
+        synchronized int left() {
+            return left;
+        }
     }
 
-    record Options(List<String> keywords, int maxAgeDays, Predicate<String> known, Budget budget, Consumer<String> log) {
+    record Options(List<String> keywords, int maxAgeDays, Predicate<String> known, Budget budget, Consumer<String> log,
+                   Apify apify) {
     }
 
     interface Source {
@@ -71,6 +78,11 @@ final class Sources {
         boolean world();
 
         List<Found> run(Fetcher fetcher, Options o) throws IOException;
+
+        /** Read through Apify: paid, so not on every pass. */
+        default boolean apify() {
+            return false;
+        }
     }
 
     static final Pattern TUNISIA = Pattern.compile(
@@ -84,7 +96,109 @@ final class Sources {
         return List.of(source("Keejob", false, Sources::keejob), source("Tanitjobs", false, Sources::tanitjobs),
                 source("TunisieTravail", false, Sources::tunisieTravail), source("Remotive", true, Sources::remotive),
                 source("RemoteOK", true, Sources::remoteOk), source("Jobicy", true, Sources::jobicy),
-                source("Arbeitnow", true, Sources::arbeitnow), source("Himalayas", true, Sources::himalayas));
+                source("Arbeitnow", true, Sources::arbeitnow), source("Himalayas", true, Sources::himalayas),
+                viaApify("LinkedIn", false, (f, o) -> linkedinJobs(o.apify().linkedin(o.keywords()), o.maxAgeDays())),
+                viaApify("Indeed", true, (f, o) -> indeedJobs(o.apify().indeed(o.keywords()), o.maxAgeDays(), LocalDate.now())));
+    }
+
+    private static Source viaApify(String name, boolean world, Run run) {
+        Source plain = source(name, world, run);
+        return new Source() {
+            @Override
+            public String name() {
+                return name;
+            }
+
+            @Override
+            public boolean world() {
+                return world;
+            }
+
+            @Override
+            public List<Found> run(Fetcher fetcher, Options o) throws IOException {
+                return plain.run(fetcher, o);
+            }
+
+            @Override
+            public boolean apify() {
+                return true;
+            }
+        };
+    }
+
+    // ---------------------------------------------------------------- LinkedIn and Indeed, through Apify
+
+    /** The items of Apify's LinkedIn jobs actor (curious_coder~linkedin-jobs-scraper). */
+    static List<Found> linkedinJobs(Iterable<JsonNode> items, int maxAgeDays) {
+        List<Found> out = new ArrayList<>();
+        for (JsonNode j : items) {
+            String title = j.path("title").asString("");
+            String url = j.path("link").asString("");
+            String id = blankTo(j.path("id").asString(""), url);
+            if (title.isBlank() || url.isBlank() || id.isBlank()) {
+                continue;
+            }
+            String description = blankTo(j.path("descriptionText").asString(""), Text.htmlToText(j.path("descriptionHtml").asString("")));
+            LocalDate posted = Text.date(j.path("postedAt").asString(""));
+            if (!Text.recent(posted, maxAgeDays)) {
+                continue;
+            }
+            out.add(job("linkedin:" + id, "LinkedIn", null, title, j.path("companyName").asString(""), j.path("location").asString(""),
+                    url, description, j.path("employmentType").asString(""), j.path("workRemoteAllowed").asBoolean(false), null,
+                    posted, null));
+        }
+        return out;
+    }
+
+    /** The items of Apify's Indeed actor (misceres~indeed-scraper); its dates are relative (« 3 days ago »). */
+    static List<Found> indeedJobs(Iterable<JsonNode> items, int maxAgeDays, LocalDate today) {
+        List<Found> out = new ArrayList<>();
+        for (JsonNode j : items) {
+            String title = j.path("positionName").asString("");
+            String url = j.path("url").asString("");
+            String id = blankTo(j.path("id").asString(""), url);
+            if (j.has("error") || title.isBlank() || url.isBlank() || id.isBlank()) {
+                continue;
+            }
+            LocalDate posted = relativeDate(j.path("postedAt").asString(""), today);
+            if (!Text.recent(posted, maxAgeDays)) {
+                continue;
+            }
+            String location = j.path("location").asString("");
+            JsonNode type = j.path("jobType");
+            String employment = type.isArray() ? String.join(", ", strings(type)) : type.asString("");
+            boolean remote = REMOTE.matcher(location + " " + String.join(" ", strings(j.path("jobSetting")))).find();
+            out.add(job("indeed:" + id, "Indeed", null, title, j.path("company").asString(""), location, url,
+                    blankTo(j.path("description").asString(""), Text.htmlToText(j.path("descriptionHTML").asString(""))),
+                    employment, remote, null, posted, null));
+        }
+        return out;
+    }
+
+    private static final Pattern REMOTE = Pattern.compile("remote|t[eé]l[eé]travail|à distance", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern AGO = Pattern.compile("(\\d+)\\+?\\s*(minute|hour|heure|day|jour|week|semaine|month|mois)");
+
+    /** « Today », « Just posted », « 3 days ago », « il y a 30+ jours » → a date; null when unknown. */
+    static LocalDate relativeDate(String text, LocalDate today) {
+        String t = Facts.norm(text);
+        if (t.isEmpty()) {
+            return null;
+        }
+        if (t.contains("today") || t.contains("just") || t.contains("aujourd") || t.contains("instant")) {
+            return today;
+        }
+        Matcher m = AGO.matcher(t);
+        if (m.find()) {
+            int n = Integer.parseInt(m.group(1));
+            return switch (m.group(2)) {
+                case "minute", "hour", "heure" -> today;
+                case "week", "semaine" -> today.minusWeeks(n);
+                case "month", "mois" -> today.minusMonths(n);
+                default -> today.minusDays(n);
+            };
+        }
+        return Text.date(text);
     }
 
     @FunctionalInterface
@@ -112,7 +226,7 @@ final class Sources {
     }
 
     private static boolean wanted(String title, Options o) {
-        return Text.containsAny(title, o.keywords());
+        return Text.relevant(title, o.keywords());
     }
 
     private static Found job(String key, String source, String zone, String title, String company, String location, String url,
@@ -369,6 +483,45 @@ final class Sources {
             }
         }
         return jobs;
+    }
+
+    // ---------------------------------------------------------------- still open?
+
+    /** The sources whose offers can be checked again cheaply: one page each, allowed by robots.txt. */
+    static final List<String> CHECKED = List.of("Keejob", "TunisieTravail");
+
+    /** What a check found: closed or not, and the end date the page gives (or null). */
+    record Check(boolean closed, LocalDate validThrough) {
+    }
+
+    /**
+     * Reads the offer's page again: closed when it is gone (404, 410), marked expired, or past its end
+     * date. Null when nothing can be said (robots.txt, a site error, a source not checked).
+     */
+    static Check check(Fetcher fetcher, String source, String url, LocalDate today) {
+        try {
+            switch (source) {
+                case "Keejob" -> {
+                    String md = url.replaceAll("/+$", "") + ".md";
+                    KeejobOffer offer = parseKeejobOffer(fetcher.page(md, "text/markdown,text/plain").text());
+                    boolean past = offer.validThrough() != null && offer.validThrough().isBefore(today);
+                    return new Check(!offer.active() || past, offer.validThrough());
+                }
+                case "TunisieTravail" -> {
+                    Fetcher.Fetched page = fetcher.page(url, null);
+                    JsonNode posting = Text.jobPosting(page.text());
+                    LocalDate until = posting == null ? null : Text.date(posting.path("validThrough").asString(""));
+                    return new Check(until != null && until.isBefore(today), until);
+                }
+                default -> {
+                    return null;
+                }
+            }
+        } catch (Fetcher.Gone e) {
+            return new Check(true, null);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     // ---------------------------------------------------------------- world: public job APIs

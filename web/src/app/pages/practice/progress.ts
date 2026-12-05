@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { Api, messageOf } from '../../core/api';
 import { fmtDay, fmtDayShort, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
@@ -14,7 +14,19 @@ interface Progress {
   advice: string[];
   spoken?: { recent: Spoken | null; before: Spoken | null };
   sessions: SessionItem[];
+  /** Mean of the last five answers, and of the first five (from six answers on). */
+  recent?: number;
+  first?: number | null;
+  /** The weakest kind of question and criterion of the last answers. */
+  focus: Kind | null;
+  weakest: Criterion | null;
 }
+
+const TIPS: Record<Criterion, string> = {
+  answers: 'Répondez d’abord à la question en une phrase, puis donnez les détails.',
+  structure: 'Suivez l’ordre : la situation, ce que vous avez fait, le résultat.',
+  examples: 'Citez un projet ou un stage précis, avec un chiffre (temps gagné, utilisateurs, délai).',
+};
 
 /** S36: the sessions from the first to the last, the three criteria, each type of question. */
 @Component({
@@ -33,10 +45,30 @@ interface Progress {
       } @else if (!data()) {
         <div class="loading"><span class="spin"></span>Chargement…</div>
       } @else if (!data()!.answers) {
-        <div class="empty card"><b>Pas encore de réponse avec avis</b><span class="b13 c-sec">Faites une première séance : vos progrès s’afficheront ici.</span>
+        <div class="empty card"><b>Pas encore de réponse avec avis</b><span class="b13 c-sec">Faites une première séance : vos progrès s’afficheront ici.</span>
           <a class="btn btn-primary" routerLink="/app/entrainement">Commencer une séance</a></div>
       } @else {
         @let d = data()!;
+        <section class="card" aria-labelledby="h-where">
+          <div class="card-h"><h2 class="h16" id="h-where">Où vous en êtes</h2><span class="badge" [class]="'badge ' + level().tone">{{ level().label }}</span></div>
+          <div class="row wrap" style="gap: 28px; align-items: flex-start">
+            <div class="col" style="gap: 2px"><span class="c11 c-sec">Vos 5 dernières réponses</span><b class="d28">{{ score(d.recent) }}<span class="b13 c-sec"> sur 5</span></b>
+              @if (d.first != null) { <span class="c11" [class.c-warn]="(d.recent ?? 0) < d.first">{{ trendText(d) }}</span> }</div>
+            <div class="col grow" style="gap: 6px; min-width: 240px">
+              @if (d.weakest) {
+                <span class="t13"><b>À travailler :</b> {{ criterionLabel[d.weakest].toLowerCase() }}@if (d.focus) {, surtout les questions « {{ kindLabel[d.focus].toLowerCase() }} »}.</span>
+                <span class="b13 c-sec">{{ tips[d.weakest] }}</span>
+              } @else {
+                <span class="t13">Vos réponses sont solides sur les trois critères. Visez des questions plus difficiles : une séance sur une offre.</span>
+              }
+              <div class="row wrap" style="gap: 8px">
+                <button class="btn btn-primary btn-sm" type="button" [disabled]="starting()" (click)="focused(d.focus)"><svg nrIcon="play"></svg>{{ starting() ? 'L’IA prépare vos questions…' : d.focus ? 'Séance ciblée sur ce point' : 'Nouvelle séance' }}</button>
+              </div>
+              @if (startError()) { <p class="hint err" role="alert">{{ startError() }}</p> }
+            </div>
+          </div>
+          <p class="c11 c-sec">Les questions de chaque séance partent de votre profil et de vos points faibles, et ne reviennent jamais deux fois.</p>
+        </section>
         <div class="cols">
           <div class="mc">
             <section class="card" aria-label="Avis sur le contenu">
@@ -74,7 +106,7 @@ interface Progress {
                 </table>
               </div>
               @if (weakest(); as w) {
-                <div class="callout warn"><svg nrIcon="info"></svg><span>À travailler en priorité : <b>{{ kindLabel[w.kind].toLowerCase() }}</b>, surtout le critère « {{ criterionLabel[w.weakest!] }} ».</span></div>
+                <div class="callout warn"><svg nrIcon="info"></svg><span>À travailler en priorité : <b>{{ kindLabel[w.kind].toLowerCase() }}</b>, surtout le critère « {{ criterionLabel[w.weakest!] }} ».</span></div>
               }
             </section>
 
@@ -96,7 +128,7 @@ interface Progress {
                   </tbody>
                 </table>
               </div>
-              <p class="c11 c-sec">Avis : moyenne sur 5 des trois critères.</p>
+              <p class="c11 c-sec">Avis : moyenne sur 5 des trois critères.</p>
             </section>
           </div>
           <aside class="sc">
@@ -113,10 +145,10 @@ interface Progress {
               <section class="card" aria-labelledby="h-oral">
                 <h2 class="h16" id="h-oral">À l’oral</h2>
                 <p class="c11 c-sec">Vos {{ r.answers }} dernières réponses dites{{ d.spoken?.before ? ', comparées aux précédentes' : '' }}.</p>
-                <div class="row between"><span class="t13">Débit</span><b class="t13">{{ r.wpm ?? '—' }} mots/min @if (d.spoken?.before?.wpm; as b) { <span class="c11 c-sec">(avant : {{ b }})</span> }</b></div>
-                <div class="row between"><span class="t13">« euh » et autres, par réponse</span><b class="t13">{{ per(r.fillers, r.answers) }} @if (d.spoken?.before; as b) { <span class="c11 c-sec">(avant : {{ per(b.fillers, b.answers) }})</span> }</b></div>
-                <div class="row between"><span class="t13">Longs silences, par réponse</span><b class="t13">{{ per(r.pauses, r.answers) }} @if (d.spoken?.before; as b) { <span class="c11 c-sec">(avant : {{ per(b.pauses, b.answers) }})</span> }</b></div>
-                <p class="c11 c-sec">Repère pour le débit : 110 à 170 mots par minute.</p>
+                <div class="row between"><span class="t13">Débit</span><b class="t13">{{ r.wpm ?? '—' }} mots/min @if (d.spoken?.before?.wpm; as b) { <span class="c11 c-sec">(avant : {{ b }})</span> }</b></div>
+                <div class="row between"><span class="t13">« euh » et autres, par réponse</span><b class="t13">{{ per(r.fillers, r.answers) }} @if (d.spoken?.before; as b) { <span class="c11 c-sec">(avant : {{ per(b.fillers, b.answers) }})</span> }</b></div>
+                <div class="row between"><span class="t13">Longs silences, par réponse</span><b class="t13">{{ per(r.pauses, r.answers) }} @if (d.spoken?.before; as b) { <span class="c11 c-sec">(avant : {{ per(b.pauses, b.answers) }})</span> }</b></div>
+                <p class="c11 c-sec">Repère pour le débit : 110 à 170 mots par minute.</p>
               </section>
             }
             <section class="card" aria-label="Les derniers conseils">
@@ -137,6 +169,36 @@ export class PracticeProgress {
   }
 
   private readonly api = inject(Api);
+  private readonly router = inject(Router);
+  protected readonly tips = TIPS;
+  protected readonly starting = signal(false);
+  protected readonly startError = signal('');
+
+  /** Ready or not, from the mean of the last five answers. */
+  protected readonly level = computed(() => {
+    const r = this.data()?.recent ?? 0;
+    return r >= 4 ? { label: 'Prêt pour l’entretien', tone: 'bd-s' } : r >= 3 ? { label: 'En progrès', tone: 'bd-a' } : { label: 'À travailler', tone: 'bd-w' };
+  });
+
+  protected trendText(d: Progress): string {
+    const diff = Math.round(((d.recent ?? 0) - (d.first ?? 0)) * 10) / 10;
+    if (diff === 0) return 'Comme à vos débuts : changez une chose à la fois, en suivant les conseils.';
+    return `${diff > 0 ? '+' : ''}${score(diff)} depuis vos 5 premières réponses (${score(d.first)})`;
+  }
+
+  /** A general session of 5 questions, the weak kind asked first and twice. */
+  protected async focused(focus: Kind | null): Promise<void> {
+    this.starting.set(true);
+    this.startError.set('');
+    try {
+      const s = await this.api.post<{ id: string }>('/api/coach/practice/sessions', { source: 'general', count: 5, language: 'fr', ...(focus ? { focus } : {}) });
+      await this.router.navigate(['/app/entrainement/seances', s.id]);
+    } catch (e) {
+      this.startError.set(messageOf(e));
+    } finally {
+      this.starting.set(false);
+    }
+  }
 
   protected readonly data = signal<Progress | null>(null);
   protected readonly error = signal('');
@@ -166,7 +228,7 @@ export class PracticeProgress {
   }
 
   protected trendLabel(): string {
-    return 'Avis par séance : ' + this.trend().map((s) => score(s.score)).join(', ');
+    return 'Avis par séance : ' + this.trend().map((s) => score(s.score)).join(', ');
   }
 
   private async load(): Promise<void> {

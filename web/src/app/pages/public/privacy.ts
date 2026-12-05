@@ -32,7 +32,7 @@ import { Icon } from '../../core/icons';
           </div>
           <div style="display: flex; flex-direction: column; gap: 16px">
             <p>Ce que nous gardons, pourquoi, combien de temps, et qui peut le voir.</p>
-            <span class="up">Mise à jour le 24 nov. 2026</span>
+            <span class="up">Mise à jour le 5 déc. 2026</span>
           </div>
         </section>
       </div>
@@ -43,7 +43,7 @@ import { Icon } from '../../core/icons';
           <h2 class="h2" id="h-short">Trois choses à retenir.</h2>
           <div class="r3">
             <div><p>Votre nom ne part jamais à l’IA.</p></div>
-            <div><p>Votre voix n’est jamais gardée : elle devient du texte sur notre serveur, puis elle est effacée.</p></div>
+            <div><p>Nous ne gardons jamais votre voix. Pendant un appel, Google l’écrit en texte et peut la garder.</p></div>
             <div><p>Un coach ne voit que ce que vous partagez.</p></div>
           </div>
         </section>
@@ -72,14 +72,15 @@ import { Icon } from '../../core/icons';
                 <li class="li"><svg nrIcon="arrow-up-right"></svg>Vos réponses à l’entretien CV</li>
                 <li class="li"><svg nrIcon="arrow-up-right"></svg>Votre CV et le texte de l’offre</li>
                 <li class="li"><svg nrIcon="arrow-up-right"></svg>Vos réponses dans la salle d’entraînement</li>
+                <li class="li"><svg nrIcon="arrow-up-right"></svg>Votre voix pendant un appel : Google l’écrit en texte et peut la garder</li>
               </ul>
               <p class="c11 c-sec" style="margin: 0">Avant l’envoi, nous retirons votre nom, vos adresses e-mail, vos numéros de téléphone et vos liens.</p></div>
             <div class="card"><h3 class="h16">Ne part jamais</h3>
               <ul>
-                <li class="li"><svg nrIcon="lock"></svg>Vos coordonnées : vous les ajoutez vous-même au CV</li>
+                <li class="li"><svg nrIcon="lock"></svg>Vos coordonnées : vous les ajoutez vous-même au CV</li>
                 <li class="li"><svg nrIcon="lock"></svg>Votre e-mail et votre mot de passe</li>
                 <li class="li"><svg nrIcon="lock"></svg>L’image de votre caméra</li>
-                <li class="li"><svg nrIcon="lock"></svg>Votre voix : elle devient du texte sur notre serveur, puis elle est effacée</li>
+                <li class="li"><svg nrIcon="lock"></svg>Vos réponses enregistrées hors appel : elles deviennent du texte sur notre serveur, puis le son est effacé</li>
               </ul></div>
           </div>
         </section>
@@ -110,8 +111,8 @@ import { Icon } from '../../core/icons';
         <section class="sec" style="padding-bottom: 96px" aria-labelledby="h-rights">
           <div class="k2">
             <div class="card"><h3 class="h16" id="h-rights">Vos droits</h3>
-              <p class="b13" style="margin: 0">Une copie de vos données, une correction, la suppression de votre compte : écrivez-nous. Une personne vous répond.</p>
-              <span class="b13"><b>contact&#64;nextrole.example</b> <span class="c11 c-sec">· adresse d’exemple</span></span></div>
+              <p class="b13" style="margin: 0">Une copie de vos données, une correction, la suppression de votre compte : écrivez-nous. Une personne vous répond.</p>
+              <span class="b13"><b>contact&#64;nextrole.example</b>&ngsp;<span class="c11 c-sec">· adresse d’exemple</span></span></div>
             <div class="card"><h3 class="h16">Ce texte <span class="badge">À valider</span></h3>
               <p class="b13" style="margin: 0">Une proposition. Un juriste le relira avant le lancement.</p></div>
           </div>
@@ -132,10 +133,11 @@ import { Icon } from '../../core/icons';
 })
 export class PrivacyPage {
   protected readonly kept = [
-    { what: 'Votre compte', note: 'E-mail et mot de passe chiffré. Avec Google, Microsoft ou GitHub : seulement votre nom, votre e-mail et l’identifiant du compte, jamais son mot de passe', why: 'Vous connecter', until: 'Jusqu’à la suppression du compte' },
+    { what: 'Votre compte', note: 'E-mail et mot de passe chiffré. Avec Google, Microsoft ou GitHub : seulement votre nom, votre e-mail et l’identifiant du compte, jamais son mot de passe', why: 'Vous connecter', until: 'Jusqu’à la suppression du compte' },
     { what: 'Votre profil, vos CV, vos lettres', note: '', why: 'Écrire vos documents', until: 'Jusqu’à ce que vous les supprimiez' },
+    { what: 'Vos projets GitHub', note: 'Seulement les dépôts publics que vous choisissez, dans le compte que vous donnez', why: 'Les ajouter à votre profil et les relire', until: 'Jusqu’à la suppression du compte' },
     { what: 'Vos offres et candidatures', note: '', why: 'Suivre vos démarches', until: 'Jusqu’à ce que vous les supprimiez' },
-    { what: 'Vos entraînements et leurs rapports', note: 'À l’oral : seul le texte est gardé, jamais le son', why: 'Voir vos progrès', until: 'Jusqu’à ce que vous les supprimiez' },
+    { what: 'Vos entraînements et leurs rapports', note: 'À l’oral : seul le texte est gardé, jamais le son', why: 'Voir vos progrès', until: 'Jusqu’à ce que vous les supprimiez' },
     { what: 'Messages et séances avec un coach', note: '', why: 'Préparer et suivre vos séances', until: 'Jusqu’à la suppression du compte' },
   ];
 }
