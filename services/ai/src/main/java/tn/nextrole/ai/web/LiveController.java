@@ -63,11 +63,14 @@ class LiveController {
     /** The voice's language; tn: Tunisian Derja. */
     private static final Map<String, String> TAGS = Map.of("fr", "fr-FR", "en", "en-US", "ar", "ar-XA", "tn", "ar-TN");
     /**
-     * What the ear expects. Arabic without a language: Derja came out as wrong words; with one, the French and English words
-     * Tunisians mix in stay right, and an answer wholly in French is still written in French (tried on 2026-12-05).
+     * What the ear expects. Arabic without a language: Google guessed Italian or Portuguese from a Tunisian voice (staging,
+     * 2026-12-05). With Tunisian Arabic, standard Arabic and Derja are both right, the French and English words Tunisians
+     * mix in too, and an answer wholly in French is still written in French. Not French as a second language: after a pause,
+     * the end of a Derja answer was then lost (tried on 2026-12-05).
      */
-    private static final Map<String, List<String>> HEARD = Map.of("fr", List.of("fr-FR"), "en", List.of("en-US"), "ar", List.of("ar"),
-            "tn", List.of("ar-TN", "fr-FR"));
+    private static final List<String> TUNISIAN = List.of("ar-TN");
+    private static final Map<String, List<String>> HEARD = Map.of("fr", List.of("fr-FR"), "en", List.of("en-US"), "ar", TUNISIAN,
+            "tn", TUNISIAN);
     /** The call says itself when somebody starts and stops: Google's own rule (a silence) would cut people who think. */
     private static final Map<String, Object> BY_HAND = Map.of("automaticActivityDetection", Map.of("disabled", true));
 
@@ -154,6 +157,6 @@ class LiveController {
     }
 
     private static ApiException unavailable() {
-        return ApiException.unavailable("live_unavailable", "La voix ne répond pas pour le moment. L’appel continue avec une autre voix.");
+        return ApiException.unavailable("live_unavailable", "La voix ne répond pas pour le moment.");
     }
 }

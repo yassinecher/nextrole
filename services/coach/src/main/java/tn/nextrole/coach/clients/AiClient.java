@@ -92,7 +92,7 @@ public class AiClient {
                     .retrieve()
                     .body(Door.class);
         } catch (RestClientResponseException | ResourceAccessException e) {
-            throw ApiException.unavailable("live_unavailable", "La voix ne répond pas pour le moment. L’appel continue avec une autre voix.");
+            throw ApiException.unavailable("live_unavailable", "La voix ne répond pas pour le moment.");
         }
     }
 

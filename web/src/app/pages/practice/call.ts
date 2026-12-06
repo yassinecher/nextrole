@@ -240,8 +240,16 @@ export class PracticeCall {
   /** Gemini's voice runs the interview, and what it is saying. */
   protected readonly google = signal(false);
   protected readonly saying = signal('');
-  /** Its question is known to the end, about a second before it is heard. */
+  /** The last words of the nextrole voice. */
+  private spoken = '';
+  /**
+   * The words Gemini's voice was told to say as they are (the question): known before they are heard, while what it says
+   * may come late (2026-12-05: its voice was 4 s ahead of its words, and stopped itself).
+   */
+  private quoted = '';
+  /** Its question is known to the end, about a second before it is heard; and since when, in this turn. */
   private readonly whole = computed(() => /[?؟]/.test(this.saying()));
+  private wholeAt = 0;
 
   protected readonly lang = computed<SpeechLang>(() => speechLang(this.session().language));
   /** The few fixed words of the call (« Merci. »), in Derja for a Derja session. */
@@ -439,6 +447,8 @@ export class PracticeCall {
 
   /** The nextrole voice. */
   private async say(text: string, endedAt = 0): Promise<void> {
+    this.spoken = text;
+    this.quoted = '';
     let first = true;
     await speak(text, this.lang(), () => {
       if (first) this.started(endedAt);
@@ -450,12 +460,17 @@ export class PracticeCall {
   /** Gemini's voice. null: it was cut, or Google does not answer. */
   private async tell(order: string, endedAt = 0): Promise<string | null> {
     this.saying.set('');
+    this.wholeAt = 0;
+    this.quoted = [...order.matchAll(/«\s*([^»]*?)\s*»/g)].map((m) => m[1]).join(' ');
     const said = await this.voice!.say(order, {
       start: () => {
         this.state.set('speaking');
         this.started(endedAt);
       },
-      words: (t) => this.saying.set(t),
+      words: (t) => {
+        this.saying.set(t);
+        if (!this.wholeAt && this.whole()) this.wholeAt = performance.now();
+      },
     });
     this.aiStop();
     return said;
@@ -483,12 +498,12 @@ export class PracticeCall {
     if (!said && mine === this.turn) said = await this.tell(order, endedAt);
     if (mine !== this.turn) return;
     if (!said) {
-      // Gemini does not answer (too many people use Google's free offer): the call goes on with the nextrole voice.
+      // Gemini does not answer (too many people use Google's free offer): the call goes on with the nextrole voice, without a
+      // word about it (user decision 2026-12-05).
       this.voice?.close();
       this.voice = null;
       this.google.set(false);
       this.saying.set('');
-      this.notice.set('Je continue avec une autre voix.');
       this.go(target);
       return this.ask(saved);
     }
@@ -586,7 +601,8 @@ export class PracticeCall {
     const on: Events = {
       level: (l) => this.level.set(Math.min(0.12, l)),
       heard: (t) => this.live.set(t.length > 170 ? `… ${t.slice(-170).replace(/^\S*\s/, '')}` : t),
-      voice: () => this.cutIn(ear),
+      voice: (since) => this.cutIn(ear, since),
+      ai: () => `${this.spoken} ${this.quoted} ${this.saying()}`.trim(),
       failed: () => this.notice.set('Le serveur ne répond pas : des mots peuvent manquer. Continuez, ou passez à l’écrit.'),
     };
     const ear: Listener = this.line ? new LiveEar(this.line, this.lang(), on)
@@ -731,6 +747,13 @@ export class PracticeCall {
       ear.guard(true);
       await this.say(known || this.phrases().thanks[this.thanks++ % 3], endedAt);
       if (mine !== this.turn) return;
+      // They were adding something over the AI's last words (known a little late): the same answer goes on.
+      const adding = await ear.speaking?.();
+      if (mine !== this.turn) return;
+      if (adding) {
+        this.cutIns++;
+        return this.more();
+      }
       ear.guard(false);
     }
     ear.hold(true);
@@ -741,9 +764,11 @@ export class PracticeCall {
 
   /**
    * The candidate speaks while the AI does: the AI stops. During its first words, they were not done; during its
-   * question, they answer already. Never for the device's own voice, nor after two false starts (a loudspeaker).
+   * question, they answer already. Gemini's speech recognition says so only for words that the AI is not saying (its
+   * own voice from a loudspeaker, a noise, « oui » do not count: core/live-ear), about a second late: what they meant
+   * is judged from when they started (since). Never after two false starts.
    */
-  private cutIn(ear: Listener): void {
+  private cutIn(ear: Listener, since = performance.now()): void {
     const q = this.current();
     const speaking = this.state() === 'speaking';
     const allowed = this.cutIns < 2 && this.falseStarts < 2
@@ -751,7 +776,7 @@ export class PracticeCall {
     if (!allowed) {
       ear.guard(true);
     } else if (this.google()) {
-      if (this.last() && !this.whole()) {
+      if (this.last() && !(this.wholeAt && this.wholeAt < since)) {
         this.cutIns++;
         this.more(2500);
       } else if (this.next) {

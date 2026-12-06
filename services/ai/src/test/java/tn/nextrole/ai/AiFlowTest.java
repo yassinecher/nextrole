@@ -199,13 +199,13 @@ class AiFlowTest extends ServiceIntegrationTest {
         String user = bearer(UUID.randomUUID(), "candidate", "ai");
         assertThat(read(get("/api/ai/live", user)).get("enabled").asBoolean()).isTrue();
 
-        // The ear: text only, the names of the CV, the session's language (Derja: with French, Tunisians mix both)
+        // The ear: text only, the names of the CV, the session's language (Arabic: Tunisian Arabic, for fusha and Derja)
         JsonNode ear = read(post("/api/ai/live", Map.of("lang", "fr", "words", List.of("Spring Boot", "ali@example.com")), user));
         assertThat(ear.get("url").asString()).startsWith("wss://generativelanguage.googleapis.com/").endsWith("?access_token=auth_tokens/t1");
         assertThat(LIVE.getLast()).contains("key=gemini-test-key", "gemini-3.5-transcribe-live", "\"Spring Boot\"", "fr-FR", "\"uses\":1", "\"disabled\":true")
                 .doesNotContain("ali@example.com");
-        post("/api/ai/live", Map.of("lang", "tn"), user);
-        assertThat(LIVE.getLast()).contains("\"languageCodes\":[\"ar-TN\",\"fr-FR\"]");
+        post("/api/ai/live", Map.of("lang", "ar"), user);
+        assertThat(LIVE.getLast()).contains("\"languageCodes\":[\"ar-TN\"]");
 
         // The voice: coach writes the instructions, they leave without the candidate's identity
         JsonNode voice = read(post("/internal/live", Map.of("lang", "en", "system", "You speak with Sarra Mansour, +216 22 123 456.",

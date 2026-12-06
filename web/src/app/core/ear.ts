@@ -22,8 +22,10 @@ export interface Events {
   level?: (level: number) => void;
   /** More words were understood. */
   heard?: (text: string) => void;
-  /** Somebody speaks while the AI does (once, only while guard is on). */
-  voice?: () => void;
+  /** Somebody speaks while the AI does (once, only while guard is on); since: when they started, if known. */
+  voice?: (since?: number) => void;
+  /** What the AI is saying: heard back from a loudspeaker, it is nobody speaking (Gemini's speech recognition only). */
+  ai?: () => string;
   /** A piece could not be sent, even after several tries. */
   failed?: () => void;
 }
@@ -40,6 +42,8 @@ export interface Listener {
   flush(last?: boolean): Promise<void>;
   close(): void;
   figures(): Figures;
+  /** The AI has just stopped: is somebody still speaking over its last words? (Gemini's speech recognition only.) */
+  speaking?(): Promise<boolean>;
 }
 
 const TICK = 50;
