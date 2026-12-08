@@ -39,7 +39,9 @@ class InternalChatController {
                     @DecimalMin("0.0") @DecimalMax("1.5") Double temperature,
                     Boolean json,
                     JsonNode schema,
-                    @Size(max = 20) List<@Size(max = 80) String> redact) {
+                    @Size(max = 20) List<@Size(max = 80) String> redact,
+                    UUID sessionId,
+                    @Pattern(regexp = "[a-z]{2}(-[A-Z]{2})?") String language) {
     }
 
     private final ChatGateway gateway;
@@ -64,6 +66,6 @@ class InternalChatController {
                 .map(m -> new ChatGateway.Message(m.role() == null ? "user" : m.role(), m.content()))
                 .toList();
         return gateway.run(new ChatGateway.Request(body.task(), messages, body.maxTokens(), body.temperature(),
-                Boolean.TRUE.equals(body.json()), body.schema() != null && body.schema().isObject() ? body.schema() : null, body.redact() == null ? List.of() : body.redact()), user);
+                Boolean.TRUE.equals(body.json()), body.schema() != null && body.schema().isObject() ? body.schema() : null, body.redact() == null ? List.of() : body.redact(), body.sessionId(), body.language()), user);
     }
 }

@@ -24,7 +24,7 @@ interface ExerciseFile { exercise: Exercise; shares: Shares; weaknesses: string 
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!list()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else if (!list()!.length) {
         <div class="empty card"><b>Pas encore d’exercice</b><span class="b13 c-sec">Choisissez un client : l’IA vous propose des questions d’après vos notes sur l’entreprise et ses points faibles.</span></div>
       } @else {
@@ -122,7 +122,7 @@ export class ProExercisesPage {
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!file()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let e = file()!.exercise;
         <div class="ph">

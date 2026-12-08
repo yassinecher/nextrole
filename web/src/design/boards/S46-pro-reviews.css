@@ -9,7 +9,7 @@
 .crit .tr span{display:block;height:100%;background:#2f7053}
 .rv{display:flex;flex-direction:column;gap:8px;padding:16px 0;border-top:1px solid var(--border-default)}
 .rv:first-of-type{border-top:0;padding-top:4px}
-.rep{margin-left:24px;padding:10px 12px;border-left:3px solid #a9cdb7;background:#f3f8f5;border-radius:0 8px 8px 0;font:400 13px/19px var(--font)}
+.rep{margin-inline-start:24px;padding:10px 12px;border-inline-start:3px solid #a9cdb7;background:#f3f8f5;border-radius:0 8px 8px 0;font:400 13px/19px var(--font)}
 
 @media (max-width:600px){.sum{grid-template-columns:minmax(0,1fr)}}
 /* The card adds its own gap between two rows: without this, there is twice as much space under a row as above it. */

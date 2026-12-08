@@ -6,7 +6,7 @@ import { Api, Params, messageOf } from '../../core/api';
 import { fmtDay, initials, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Toaster } from '../../core/toast';
-import { CONTRACT_LABEL, CompaniesView, Contract, Detail, Facet, Insight, Ranked, SearchView, scored } from './model';
+import { CONTRACT_LABEL, COUNTRY_LABEL, CompaniesView, Contract, Detail, EXP_LABEL, Facet, Insight, LANG_LABEL, MODE_LABEL, Ranked, SearchView, scored } from './model';
 import { pageOf, Pager } from '../../core/pager';
 import { offerDate } from './dates';
 import { FilterMenu, FilterOption } from './filter-menu';
@@ -34,6 +34,14 @@ const CARD_STYLES = `
   .meta a { color: var(--text-secondary); }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 2px; }
   .score { flex: none; }
+  .co a { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
+  .co a:hover { text-decoration-color: currentColor; }
+  .xp { font: 400 13px/19px var(--font); }
+  .xp summary { cursor: pointer; width: fit-content; font-weight: 600; color: var(--text-brand); }
+  .xp ul { margin: 8px 0 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 2px; }
+  .xp .sk { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .tag.ok { background: var(--bg-success); color: var(--text-brand); }
+  .tag.miss { background: none; border: 1px dashed var(--border-strong); color: var(--text-secondary); }
 `;
 
 /** One offer, as job sites show it: title, company and city, contract and remote, date, source, why it fits. */
@@ -48,7 +56,7 @@ const CARD_STYLES = `
       <div class="jc-top">
         <div style="min-width: 0">
           <h3>{{ j.title }}</h3>
-          <p class="co">@if (j.company) { <b>{{ j.company }}</b> }@if (j.company && j.location) { · }{{ j.location }}</p>
+          <p class="co">@if (j.company) { @if (slug(j.company); as s) { <a [routerLink]="['/app/entreprises', s]"><b>{{ j.company }}</b></a> } @else { <b>{{ j.company }}</b> } }@if (j.company && j.location) { · }{{ j.location }}</p>
         </div>
         @if (scored(j)) { <span class="badge score" [class.bd-s]="j.score >= 70" [class.bd-n]="j.score < 70"
               [attr.title]="j.score + ' % des compétences demandées sont dans votre CV'"
@@ -57,7 +65,13 @@ const CARD_STYLES = `
       <div class="tags">
         @for (c of j.contracts ?? []; track c) { <span class="tag">{{ contractLabel[c] }}</span> }
         @empty { <span class="tag soft">Contrat non précisé</span> }
-        @if (j.remote) { <span class="tag"><svg nrIcon="home" class="ic-12"></svg>Télétravail</span> }
+        @if (j.facts?.mode; as m) { <span class="tag">@if (m !== 'onsite') { <svg nrIcon="home" class="ic-12"></svg> }{{ modeLabel[m] }}</span> }
+        @else if (j.remote) { <span class="tag"><svg nrIcon="home" class="ic-12"></svg>Télétravail</span> }
+        @if (j.facts?.country; as c) { @if (c !== 'TN') { <span class="tag soft">{{ countryLabel[c] ?? c }}</span> } }
+        @if (j.facts?.minYears != null) { <span class="tag soft">{{ j.facts!.minYears }}&nbsp;an{{ j.facts!.minYears! > 1 ? 's' : '' }} d’exp.</span> }
+        @if (j.facts?.salary; as sal) { <span class="tag soft">{{ sal }}</span> }
+        @if (j.facts?.sponsorship) { <span class="tag soft">Visa sponsorisé</span> }
+        @if (j.facts?.relocation) { <span class="tag soft">Aide au déménagement</span> }
         @if (j.applicationId) { <span class="tag done"><svg nrIcon="check" class="ic-12"></svg>Déjà postulé</span> }
       </div>
       @if (j.why) {
@@ -68,6 +82,18 @@ const CARD_STYLES = `
         <p class="why">Remplissez <a routerLink="/app/profil">votre profil</a> pour savoir pourquoi elle vous va.</p>
       }
       @if (j.summary) { <p class="sum" [attr.title]="j.summary">{{ j.summary }}</p> }
+      @if (j.explain?.length) {
+        <details class="xp">
+          <summary>@if (scored(j)) { Pourquoi {{ j.score }}&nbsp;% ? } @else { Ce qui compte pour vous }</summary>
+          <ul>@for (l of j.explain; track l) { <li>{{ l }}</li> }</ul>
+          @if (j.matched.length || j.missing.length) {
+            <div class="sk" aria-label="Compétences de l’offre">
+              @for (s of j.matched; track s) { <span class="tag ok"><svg nrIcon="check" class="ic-12"></svg>{{ s }}</span> }
+              @for (s of j.missing; track s) { <span class="tag miss" [attr.title]="'Pas encore dans votre CV'">{{ s }}</span> }
+            </div>
+          }
+        </details>
+      }
       <div class="meta">
         <time [attr.datetime]="d.iso" [attr.title]="d.title">{{ d.label }}</time>
         <span>{{ sites(j) }}</span>
@@ -99,7 +125,10 @@ export class JobCard {
   readonly explaining = input(false);
   protected readonly fmtDay = fmtDay;
   protected readonly contractLabel = CONTRACT_LABEL;
+  protected readonly modeLabel = MODE_LABEL;
+  protected readonly countryLabel = COUNTRY_LABEL;
   protected readonly scored = scored;
+  protected readonly slug = companySlug;
   protected readonly date = (j: Ranked) => offerDate(j);
 
   /** « Keejob », or « Keejob, aussi sur LinkedIn »: every site that publishes the offer. */
@@ -178,10 +207,19 @@ abstract class SearchBase {
 }
 
 /** The filters of the offers page, as they are in the address (back button, shareable link). */
-interface Filters { q: string; ou: string; date: string; contrat: string; teletravail: string; ville: string; source: string; tri: string; page: number }
-const NO_FILTERS: Filters = { q: '', ou: '', date: '', contrat: '', teletravail: '', ville: '', source: '', tri: '', page: 0 };
+interface Filters {
+  q: string; ou: string; date: string; contrat: string; teletravail: string; ville: string; source: string;
+  pays: string; mode: string; exp: string; langue: string; competence: string; plus: string; tri: string; page: number;
+}
+const NO_FILTERS: Filters = {
+  q: '', ou: '', date: '', contrat: '', teletravail: '', ville: '', source: '', pays: '', mode: '', exp: '', langue: '', competence: '', plus: '',
+  tri: '', page: 0,
+};
+/** « Indiqué dans l’offre »: one fact the offer states, sent as the server's flag. */
+const PLUS_LABEL: Record<string, string> = { salaire: 'Salaire indiqué', visa: 'Visa sponsorisé', demenagement: 'Aide au déménagement' };
+const PLUS_PARAM: Record<string, string> = { salaire: 'salary', visa: 'sponsorship', demenagement: 'relocation' };
 const DATE_LABEL: Record<string, string> = { '1': 'Dernières 24 h', '3': '3 derniers jours', '7': '7 derniers jours', '30': '30 derniers jours' };
-const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source'] as const;
+const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source', 'pays', 'mode', 'exp', 'langue', 'competence', 'plus'] as const;
 
 /** S02: the offers of the deep search, with a search bar and filters as on usual job sites. */
 @Component({
@@ -207,12 +245,12 @@ const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source'] as const;
     @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
     .mobile-only { display: none; }
     .sheet-bg { position: fixed; inset: 0; z-index: 60; background: var(--bg-scrim, rgba(0, 0, 0, .4)); }
-    .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 61; max-height: 86vh; overflow-y: auto; padding: 16px 16px 0;
+    .sheet { position: fixed; inset-inline-start: 0; inset-inline-end: 0; bottom: 0; z-index: 61; max-height: 86vh; overflow-y: auto; padding: 16px 16px 0;
       background: var(--bg-surface, #fff); border-radius: var(--r-xl) var(--r-xl) 0 0; box-shadow: var(--sh-overlay); }
     .sheet header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
     .sheet header h2 { margin: 0; font: 600 17px/24px var(--font); }
     .sheet fieldset { border: 0; border-top: 1px solid var(--border-default); margin: 0; padding: 14px 0; }
-    .sheet legend { float: left; width: 100%; padding: 0; margin-bottom: 8px; font: 600 14px/20px var(--font); }
+    .sheet legend { float: inline-start; width: 100%; padding: 0; margin-bottom: 8px; font: 600 14px/20px var(--font); }
     .opts { clear: both; display: flex; flex-wrap: wrap; gap: 8px; }
     .opt { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--border-strong);
       border-radius: var(--r-full); background: none; font: 500 13px/16px var(--font); color: var(--text-primary); cursor: pointer; }
@@ -287,6 +325,7 @@ const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source'] as const;
                   <span class="row" style="gap: 8px"><span class="badge">{{ plural(co.offers, 'offre', 'offres') }}</span>@if (co.top[0] && scored(co.top[0])) { <span class="badge bd-s">{{ co.bestScore }}&nbsp;%</span> }</span>
                 </summary>
                 <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 12px">
+                  @if (co.slug) { <a class="btn btn-secondary btn-sm" style="align-self: flex-start" [routerLink]="['/app/entreprises', co.slug]">Voir la page de l’entreprise<svg nrIcon="arrow-right"></svg></a> }
                   @for (j of co.top; track j.id) {
                     <nr-job-card [job]="j" [busy]="adding() === j.id" [explaining]="explaining() === j.id" (add)="add($event, true)" (explain)="explain($event)" />
                   }
@@ -305,7 +344,7 @@ const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source'] as const;
             <button class="btn btn-secondary btn-sm" type="button" (click)="show('companies')"><svg nrIcon="refresh"></svg>Réessayer</button>
           </div>
         } @else {
-          <div class="loading"><span class="spin"></span>Chargement…</div>
+          <div class="loading sk"><span class="spin"></span>Chargement…</div>
         }
       } @else {
         <form class="bar card" role="search" (submit)="$event.preventDefault(); submit()">
@@ -325,6 +364,9 @@ const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source'] as const;
           <nr-filter-menu label="Télétravail" allLabel="Avec ou sans télétravail" [options]="remoteOptions()" [value]="f().teletravail" (picked)="setFilter('teletravail', $event)" />
           <nr-filter-menu label="Ville" allLabel="Toutes les villes" [options]="cityOptions()" [value]="f().ville" (picked)="setFilter('ville', $event)" />
           <nr-filter-menu label="Source" allLabel="Tous les sites" [options]="sourceOptions()" [value]="f().source" (picked)="setFilter('source', $event)" />
+          @for (m of factMenus(); track m.key) {
+            <nr-filter-menu [label]="m.label" [allLabel]="m.allLong" [options]="m.options" [value]="f()[m.key]" (picked)="setFilter(m.key, $event)" />
+          }
           @if (active() > 0 || f().q || f().ou) { <button type="button" class="clear" (click)="clearAll()">Effacer les filtres</button> }
         </div>
         <div class="filters mobile-only">
@@ -440,7 +482,29 @@ export class JobSearch extends SearchBase {
     { key: 'teletravail' as const, label: 'Télétravail', all: 'Avec ou sans', options: this.remoteOptions() },
     { key: 'ville' as const, label: 'Ville', all: 'Toutes', options: this.cityOptions() },
     { key: 'source' as const, label: 'Source', all: 'Tous les sites', options: this.sourceOptions() },
+    ...this.factMenus(),
   ]);
+  /** The menus read from what the offers state: shown only when some offer states it. */
+  protected readonly factMenus = computed(() => {
+    const fa = this.facets();
+    const f = this.f();
+    const mine = this.data()?.countries ?? [];
+    const countries = this.opts(fa?.countries, f.pays === 'mine' ? '' : f.pays, (v) => COUNTRY_LABEL[v] ?? v);
+    const mineCount = (fa?.countries ?? []).filter((c) => mine.includes(c.value)).reduce((n, c) => n + c.offers, 0);
+    const plus: FilterOption[] = Object.keys(PLUS_LABEL)
+      .map((k) => ({ value: k, label: PLUS_LABEL[k], count: (fa?.[PLUS_PARAM[k] as 'salary' | 'sponsorship' | 'relocation'] as number | undefined) ?? 0 }))
+      .filter((o) => o.count > 0 || o.value === f.plus);
+    const menus = [
+      { key: 'pays' as const, label: 'Pays', all: 'Tous', allLong: 'Tous les pays',
+        options: mine.length && (mineCount || f.pays === 'mine') ? [{ value: 'mine', label: 'Mes pays', count: mineCount }, ...countries] : countries },
+      { key: 'mode' as const, label: 'Mode de travail', all: 'Tous', allLong: 'Tous les modes', options: this.opts(fa?.modes, f.mode, (v) => MODE_LABEL[v] ?? v) },
+      { key: 'exp' as const, label: 'Expérience', all: 'Toutes', allLong: 'Toute expérience', options: this.opts(fa?.experience, f.exp, (v) => EXP_LABEL[v] ?? v) },
+      { key: 'langue' as const, label: 'Langue', all: 'Toutes', allLong: 'Toutes les langues', options: this.opts(fa?.languages, f.langue, (v) => LANG_LABEL[v] ?? v) },
+      { key: 'competence' as const, label: 'Compétence', all: 'Toutes', allLong: 'Toutes les compétences', options: this.opts(fa?.skills, f.competence, (v) => v) },
+      { key: 'plus' as const, label: 'Indiqué dans l’offre', all: 'Peu importe', allLong: 'Peu importe', options: plus },
+    ];
+    return menus.filter((m) => m.options.length || f[m.key]);
+  });
 
   /** S12: searches the user opens in Google themself (no automatic traffic). */
   protected readonly searches = computed(() => {
@@ -487,6 +551,8 @@ export class JobSearch extends SearchBase {
     await this.fetch('all', this.pageSize, f.page, f.contrat || 'all', f.q, {
       ...(f.ou ? { where: f.ou } : {}), ...(f.date ? { days: f.date } : {}), ...(f.teletravail ? { remote: true } : {}),
       ...(f.ville ? { city: f.ville } : {}), ...(f.source ? { source: f.source } : {}), ...(f.tri ? { sort: f.tri } : {}),
+      ...(f.pays ? { country: f.pays } : {}), ...(f.mode ? { mode: f.mode } : {}), ...(f.exp ? { exp: f.exp } : {}),
+      ...(f.langue ? { lang: f.langue } : {}), ...(f.competence ? { skill: f.competence } : {}), ...(f.plus ? { [PLUS_PARAM[f.plus]]: true } : {}),
     });
   }
 
@@ -543,12 +609,23 @@ function read(m: ParamMap): Filters {
   const date = get('date');
   const contrat = get('contrat');
   const page = Number.parseInt(get('page'), 10);
+  const pays = get('pays', 4);
+  const pick = (k: string, labels: Record<string, string>) => (labels[get(k)] ? get(k) : '');
   return {
+    pays: pays === 'mine' || /^[A-Z]{2}$/.test(pays) ? pays : '', mode: pick('mode', MODE_LABEL), exp: pick('exp', EXP_LABEL),
+    langue: pick('langue', LANG_LABEL), competence: get('competence', 60), plus: pick('plus', PLUS_LABEL),
     q: get('q'), ou: get('ou', 60), date: DATE_LABEL[date] ? date : '',
     contrat: contrat in CONTRACT_LABEL || contrat === 'autre' ? contrat : '', teletravail: get('teletravail') === '1' ? '1' : '',
     ville: get('ville', 60), source: get('source', 60), tri: get('tri') === 'recent' ? 'recent' : '',
     page: Number.isFinite(page) && page > 1 ? Math.min(page - 1, 1000) : 0,
   };
+}
+
+/** The employer page's address, as the server makes it: lower case, single dashes, letters and digits kept. */
+export function companySlug(name: string): string {
+  const key = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\b(sarl|sa|suarl|sas|ltd|llc|inc|gmbh|group|groupe)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+  return key.replace(/ /g, '-');
 }
 
 /** S25: step 3 of the start, the first offers for the new profile. */
@@ -571,7 +648,7 @@ function read(m: ParamMap): Filters {
               <div class="card"><p class="b13">Pas encore d’offre pour votre profil. La recherche passe régulièrement : vous les trouverez dans Offres.</p></div>
             }
           } @else if (!error()) {
-            <div class="loading"><span class="spin"></span>Chargement…</div>
+            <div class="loading sk"><span class="spin"></span>Chargement…</div>
           }
         </div>
         <aside class="sc" style="display: flex; flex-direction: column; gap: 16px; min-width: 0">

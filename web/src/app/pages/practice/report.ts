@@ -4,7 +4,7 @@ import { Api, messageOf } from '../../core/api';
 import { fmtDay } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Toaster } from '../../core/toast';
-import { CRITERIA, CRITERION_LABEL, FeedbackView, fmtSeconds, SpokenView, TranscriptView, KIND_LABEL, mean, PracticeTabs, Question, score, Session } from './common';
+import { CRITERIA, CRITERION_LABEL, FeedbackView, fmtSeconds, SpokenView, TranscriptView, KIND_LABEL, LANG_IN, mean, PracticeTabs, Question, score, Session, STYLE_LABEL } from './common';
 
 /**
  * S15: the report of a session: the means, then each question with the answer, its correction and another
@@ -20,12 +20,12 @@ import { CRITERIA, CRITERION_LABEL, FeedbackView, fmtSeconds, SpokenView, Transc
       @if (loadError()) {
         <div class="callout danger" role="alert">{{ loadError() }}</div>
       } @else if (!session()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let s = session()!;
         <div class="ph">
           <div class="hd"><h1 class="d28">Rapport de séance</h1>
-            <p class="b13 c-sec">{{ s.title }} · {{ answered() }} réponse{{ answered() > 1 ? 's' : '' }} {{ how[s.mode] }} · {{ s.language === 'en' ? 'anglais' : s.language === 'ar' ? 'arabe standard' : s.language === 'tn' ? 'derja' : 'français' }} · {{ day(s.createdAt) }}</p></div>
+            <p class="b13 c-sec">{{ s.title }} · {{ answered() }} réponse{{ answered() > 1 ? 's' : '' }} {{ how[s.mode] }} {{ langIn[s.language] }} · {{ styleLabel[s.style ?? 'guided'] }} · {{ day(s.createdAt) }}</p></div>
           <div class="row wrap">
             <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="retry()"><svg nrIcon="rotate"></svg>Refaire cette séance</button>
             <a class="btn btn-primary" routerLink="/app/entrainement"><svg nrIcon="plus"></svg>Nouvelle séance</a>
@@ -37,6 +37,25 @@ import { CRITERIA, CRITERION_LABEL, FeedbackView, fmtSeconds, SpokenView, Transc
             <div class="metric"><span class="c11 c-sec">{{ criterionLabel[c] }}</span><b class="d28">{{ score(s.summary?.scores?.[c]) }}<span class="b13 c-sec"> / 5</span></b></div>
           }
         </div>
+        @if (s.summary?.report; as r) {
+          <section class="card rp" aria-labelledby="h-report" dir="auto">
+            <h2 class="h16" id="h-report">Le rapport du recruteur</h2>
+            <p class="p13" style="margin: 0">{{ r.verdict }}</p>
+            <div class="grid2" style="gap: 16px">
+              <div class="col" style="gap: 6px"><b class="t13">Vos points forts</b>
+                @for (x of r.strengths; track $index) { <span class="li"><svg nrIcon="check"></svg>{{ x }}</span> }</div>
+              <div class="col" style="gap: 6px"><b class="t13">À travailler</b>
+                @for (x of r.improve; track $index) { <span class="li"><svg nrIcon="arrow-right"></svg>{{ x }}</span> }</div>
+            </div>
+            @if (r.recruiter) { <p class="callout brand" style="margin: 0"><span><b>Ce que le recruteur attendait :</b> {{ r.recruiter }}</span></p> }
+            @if (r.next.length) {
+              <div class="col" style="gap: 6px"><b class="t13">Vos prochains entraînements</b>
+                @for (x of r.next; track $index) { <span class="li"><svg nrIcon="play"></svg>{{ x }}</span> }</div>
+            }
+          </section>
+        } @else if (s.status === 'done' && answered() > 0 && anyReading()) {
+          <div class="loading" role="status"><span class="spin"></span>Le rapport détaillé se prépare…</div>
+        }
         @if (s.summary?.spoken; as sp) {
           <section class="card" aria-labelledby="h-oral">
             <h2 class="h16" id="h-oral">À l’oral</h2>
@@ -104,6 +123,11 @@ export class PracticeReport {
   protected readonly criterionLabel = CRITERION_LABEL;
   protected readonly kindLabel = KIND_LABEL;
   protected readonly how = { text: 'à l’écrit', audio: 'à l’oral', video: 'en vidéo' };
+  protected readonly langIn = LANG_IN;
+  protected readonly styleLabel = STYLE_LABEL;
+  protected anyReading(): boolean {
+    return Object.values(this.reading()).some(Boolean);
+  }
   protected readonly day = fmtDay;
   protected readonly score = score;
   protected readonly mean = mean;

@@ -57,6 +57,16 @@ export interface Ranked {
   /** Every site that publishes this offer (duplicates merged), the main one first. */
   links?: { source: string; url: string }[];
   validThrough?: string | null; summary?: string | null; why?: string | null; needsProfile?: boolean;
+  /** What the offer itself states (null when it does not say). */
+  facts?: OfferFacts | null;
+  /** Why the score is what it is, in short French lines. */
+  explain?: string[];
+  /** In one of the candidate's preferred countries; null when they chose none or the offer names none. */
+  inCountries?: boolean | null;
+}
+export interface OfferFacts {
+  country: string | null; mode: 'remote' | 'hybrid' | 'onsite' | null; minYears: number | null; salary: string | null;
+  language: 'fr' | 'en' | 'ar' | null; relocation: boolean; sponsorship: boolean | null;
 }
 /** A percentage says something only when the offer names skills and the CV has a part of what it asks. */
 export const scored = (m: { score: number; matched: string[]; missing: string[] }): boolean =>
@@ -65,14 +75,35 @@ export interface Insight { summary: string | null; why: string | null; needsProf
 export type Sort = 'best' | 'recent' | 'score' | 'closing';
 export type Contract = 'cdi' | 'cdd' | 'sivp' | 'stage' | 'freelance';
 export const CONTRACT_LABEL: Record<Contract, string> = { cdi: 'CDI', cdd: 'CDD', sivp: 'SIVP', stage: 'Stage / PFE', freelance: 'Freelance' };
-export interface Company { name: string; location: string | null; zone: string; offers: number; bestScore: number; top: Ranked[] }
+export interface Company { name: string; location: string | null; zone: string; offers: number; bestScore: number; top: Ranked[]; slug?: string }
+/** An employer's page: only what its public offers say. */
+export interface CompanyPage {
+  name: string; slug: string; offers: number; places: string[]; countries: string[]; sources: string[]; contracts: string[];
+  modes: string[]; firstSeen: string | null; lastSeen: string | null; items: Ranked[];
+}
 export interface CompaniesView { items: Company[]; total: number; lastRun: string | null }
 export interface Facet { value: string; offers: number }
 /** The filters' menus: each value with offers, counted with the other filters kept. */
-export interface Facets { days: Facet[]; contracts: Facet[]; remote: number; cities: Facet[]; sources: Facet[] }
+export interface Facets {
+  days: Facet[]; contracts: Facet[]; remote: number; cities: Facet[]; sources: Facet[];
+  countries?: Facet[]; modes?: Facet[]; experience?: Facet[]; languages?: Facet[]; skills?: Facet[];
+  salary?: number; relocation?: number; sponsorship?: number;
+}
+/** Countries a candidate may prefer (ISO codes, as the server keeps them). */
+export const COUNTRY_LABEL: Record<string, string> = {
+  TN: 'Tunisie', FR: 'France', DE: 'Allemagne', BE: 'Belgique', CH: 'Suisse', LU: 'Luxembourg', NL: 'Pays-Bas', IT: 'Italie',
+  ES: 'Espagne', PT: 'Portugal', GB: 'Royaume-Uni', IE: 'Irlande', MT: 'Malte', PL: 'Pologne', SE: 'Suède', CA: 'Canada',
+  US: 'États-Unis', MA: 'Maroc', DZ: 'Algérie', LY: 'Libye', EG: 'Égypte', AE: 'Émirats arabes unis', SA: 'Arabie saoudite',
+  QA: 'Qatar', KW: 'Koweït', OM: 'Oman', BH: 'Bahreïn',
+};
+export const MODE_LABEL: Record<string, string> = { remote: 'Télétravail complet', hybrid: 'Hybride', onsite: 'Sur place' };
+export const EXP_LABEL: Record<string, string> = { '0-1': '0 à 1 an', '2-4': '2 à 4 ans', '5+': '5 ans et plus' };
+export const LANG_LABEL: Record<string, string> = { fr: 'Français', en: 'Anglais', ar: 'Arabe' };
 export interface SearchView {
   items: Ranked[]; total: number; keywords: string[]; lastRun: string | null; sources?: { name: string; offers: number }[];
   facets?: Facets;
+  /** The candidate's preferred countries (profile), for « Mes pays ». */
+  countries?: string[];
 }
 
 export const NEED_LABEL: Record<Need['state'], string> = {

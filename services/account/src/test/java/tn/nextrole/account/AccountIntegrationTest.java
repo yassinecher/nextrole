@@ -45,6 +45,8 @@ abstract class AccountIntegrationTest {
     static final KonnectStub KONNECT = new KonnectStub(INTERNAL_KEY);
     /** Google, GitHub and Microsoft, played by a local stub. */
     static final OAuthStub OAUTH = new OAuthStub();
+    /** Brevo (e-mail and SMS), played by a local stub. */
+    static final BrevoStub BREVO = new BrevoStub();
 
     private static final String OWNER_PASSWORD = random();
     private static final String APP_PASSWORD = random();
@@ -88,6 +90,14 @@ abstract class AccountIntegrationTest {
         // The tests ask Konnect themselves: no sweep in the middle.
         registry.add("nextrole.payments.sweep-delay", () -> "1h");
         registry.add("nextrole.account.oauth.public-base-url", () -> "http://app.nextrole.test");
+        registry.add("nextrole.notify.email-provider", () -> "brevo");
+        registry.add("nextrole.notify.sms-provider", () -> "brevo");
+        registry.add("nextrole.notify.brevo-api-key", () -> BrevoStub.API_KEY);
+        registry.add("nextrole.notify.brevo-base-url", BREVO::baseUrl);
+        registry.add("nextrole.notify.email-from", () -> "notifications@nextrole.test");
+        registry.add("nextrole.notify.support-email", () -> "aide@nextrole.test");
+        // The tests send the deliveries themselves (Dispatcher.round), never the timer.
+        registry.add("nextrole.notify.first-run-ms", () -> "86400000");
         for (String p : List.of("google", "github", "microsoft")) {
             String at = "nextrole.account.oauth." + p + ".";
             registry.add(at + "client-id", () -> p + "-client");
@@ -149,6 +159,10 @@ abstract class AccountIntegrationTest {
         return send(request, headers);
     }
 
+    HttpResponse<String> delete(String path, String... headers) {
+        return send(HttpRequest.newBuilder(uri(path)).DELETE(), headers);
+    }
+
     HttpResponse<String> get(String path, String... headers) {
         return send(HttpRequest.newBuilder(uri(path)).GET(), headers);
     }
@@ -165,6 +179,19 @@ abstract class AccountIntegrationTest {
     String register(String email, String password) {
         HttpResponse<String> response = post("/api/account/auth/register",
                 json("email", email, "password", password, "displayName", "Test"));
+        if (response.statusCode() != 201) {
+            throw new AssertionError("register answered " + response.statusCode() + ": " + response.body());
+        }
+        return sessionCookie(response).orElseThrow();
+    }
+
+    /**
+     * The same, from another client address (X-Forwarded-For, trusted from a private network as behind the gateway):
+     * sign-ups are limited per address, and the test classes share one server.
+     */
+    String registerFrom(String address, String email, String password) {
+        HttpResponse<String> response = post("/api/account/auth/register",
+                json("email", email, "password", password, "displayName", "Test"), "X-Forwarded-For", address);
         if (response.statusCode() != 201) {
             throw new AssertionError("register answered " + response.statusCode() + ": " + response.body());
         }

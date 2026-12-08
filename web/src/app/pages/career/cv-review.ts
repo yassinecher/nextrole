@@ -79,7 +79,7 @@ const PRIORITY: Record<Priority, { label: string; badge: string }> = {
         <div class="callout danger" role="alert"><span class="grow">{{ loadError() }}</span>
           <button class="btn btn-secondary btn-sm" type="button" (click)="load()">Réessayer</button></div>
       } @else if (!cv()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         <section class="card" aria-labelledby="h-ask">
           <div class="card-h"><h2 class="h16" id="h-ask">Revoir ce CV</h2></div>

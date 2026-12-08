@@ -25,6 +25,21 @@ public record Event(UUID id, String type, OffsetDateTime occurredAt, JsonNode pa
         /** {"bookingId", "orderId", "userId", "amountMillimes", "reason"}: account refunds the order. */
         public static final String BOOKING_REFUND_DUE = "coach.booking_refund_due";
         public static final String AUDIT_ENTRY = "audit.entry";
+        /** A plan's status, limits or TN prices changed (account owns the plans; ai keeps a copy to count against). */
+        public static final String PLAN_UPDATED = "account.plan_updated";
+        /** {"userId", "plan"}: an account moved to another plan. */
+        public static final String USER_PLAN_CHANGED = "account.user_plan_changed";
+        /** {"sessionId", "userId", "source", "mode", "language", "startedAt"}: a practice session opened (ai counts interviews). */
+        public static final String PRACTICE_STARTED = "coach.practice_started";
+        /** {"sessionId", "mode", "finishedAt"}: its report (summary) was written: the interview is completed. */
+        public static final String PRACTICE_REPORTED = "coach.practice_reported";
+        /** {"sessionId"}: the candidate deleted it. */
+        public static final String PRACTICE_DELETED = "coach.practice_deleted";
+        /**
+         * {"userId", "kind", "link"?, "params"?}: account writes a notification for this user (in-app, then e-mail or SMS
+         * per the user's choices). Ids and facts only: account writes the text in the user's language.
+         */
+        public static final String NOTIFY = "notify.requested";
 
         private Types() {
         }

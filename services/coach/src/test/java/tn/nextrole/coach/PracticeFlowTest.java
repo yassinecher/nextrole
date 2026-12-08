@@ -39,6 +39,8 @@ class PracticeFlowTest extends ServiceIntegrationTest {
     private static final UUID OFFER_ID = UUID.randomUUID();
     private static final AtomicReference<String> FEEDBACK = new AtomicReference<>();
     private static final java.util.concurrent.atomic.AtomicInteger WRITTEN = new java.util.concurrent.atomic.AtomicInteger();
+    /** ai's answer for the plan's interviews; null: ai does not answer (coach keeps its former weekly rule). */
+    private static final AtomicReference<String> QUOTA = new AtomicReference<>();
     private static final HttpServer STUB = stub();
 
     @DynamicPropertySource
@@ -61,6 +63,48 @@ class PracticeFlowTest extends ServiceIntegrationTest {
     @Autowired
     List<EventHandler> handlers;
 
+    @Autowired
+    org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
+    private long outbox(String type, String sessionId) {
+        return rls.asSystem(() -> jdbc.sql("select count(*) from platform.outbox where type = ? and payload->>'sessionId' = ?")
+                .params(type, sessionId).query(Long.class).single());
+    }
+
+    @Test
+    void thePlanCountsCompletedInterviewsPerMonth() {
+        UUID amira = UUID.randomUUID();
+        String token = bearer(amira, "candidate", "coach", "ai", "career");
+        try {
+            // Free: 2 a month, 1 completed: one more may start
+            QUOTA.set("{\"plan\":\"free\",\"limit\":2,\"completed\":1,\"unfinished\":0,\"left\":1,\"resetsAt\":\"2027-01-01T00:00:00+01:00\"}");
+            JsonNode home = read(get("/api/coach/practice", token));
+            assertThat(home.get("period").asString()).isEqualTo("month");
+            assertThat(home.get("freeLeft").asInt()).isEqualTo(1);
+            var first = post("/api/coach/practice/sessions", Map.of("source", "general", "count", 2), token);
+            assertThat(first.statusCode()).as(first.body()).isEqualTo(201);
+            // Started and not finished: it keeps its place, no second one
+            JsonNode after = read(get("/api/coach/practice", token));
+            assertThat(after.get("freeLeft").asInt()).isZero();
+            assertThat(after.get("open").asInt()).isEqualTo(1);
+            var second = post("/api/coach/practice/sessions", Map.of("source", "general", "count", 2), token);
+            assertThat(second.statusCode()).isEqualTo(429);
+            assertThat(read(second).get("error").asString()).isEqualTo("quota_reached");
+            assertThat(read(second).get("message").asString()).contains("Terminez ou supprimez");
+            // Both completed: the month is used
+            rls.asSystem(() -> jdbc.sql("update coach.sessions set status = 'done', finished_at = now() where user_id = ?").param(amira).update());
+            QUOTA.set("{\"plan\":\"free\",\"limit\":2,\"completed\":2,\"unfinished\":0,\"left\":0,\"resetsAt\":\"2027-01-01T00:00:00+01:00\"}");
+            var third = post("/api/coach/practice/sessions", Map.of("source", "general", "count", 2), token);
+            assertThat(third.statusCode()).isEqualTo(429);
+            assertThat(read(third).get("message").asString()).contains("entretiens du mois");
+            // A plan without a limit
+            QUOTA.set("{\"plan\":\"t\",\"limit\":null,\"completed\":2,\"unfinished\":0,\"left\":null,\"resetsAt\":null}");
+            assertThat(read(get("/api/coach/practice", token)).get("freeLeft").isNull()).isTrue();
+        } finally {
+            QUOTA.set(null);
+        }
+    }
+
     @Test
     void sessionAnswerFeedbackPassAndBank() {
         UUID sarra = UUID.randomUUID();
@@ -80,6 +124,9 @@ class PracticeFlowTest extends ServiceIntegrationTest {
         assertThat(CAREER_CALLS).anyMatch(c -> c.startsWith("context Bearer "));
         String sessionId = session.get("id").asString();
         String q1 = session.get("questions").get(0).get("id").asString();
+        // §8: the AI's work counts for this session, and ai hears that an interview started
+        assertThat(AI_CALLS.getLast()).contains("\"sessionId\":\"" + sessionId + "\"", "\"language\":\"fr\"");
+        assertThat(outbox("coach.practice_started", sessionId)).isEqualTo(1);
 
         // The next question: from the answers so far, never one already asked; then nothing more to write
         int calls = AI_CALLS.size();
@@ -137,6 +184,7 @@ class PracticeFlowTest extends ServiceIntegrationTest {
 
         JsonNode finished = read(post("/api/coach/practice/sessions/" + sessionId + "/finish", Map.of(), token));
         assertThat(finished.get("status").asString()).isEqualTo("done");
+        assertThat(outbox("coach.practice_reported", sessionId)).as("the report is written: completed").isEqualTo(1);
         assertThat(finished.get("summary").get("score").asDouble()).isEqualTo(3.3);
 
         JsonNode progress = read(get("/api/coach/practice/progress", token));
@@ -194,7 +242,7 @@ class PracticeFlowTest extends ServiceIntegrationTest {
         assertThat(spokenDone.get("summary").get("spoken").get("aiDelay").asDouble()).isEqualTo(2.4);
         assertThat(read(get("/api/coach/practice/progress", token)).get("spoken").get("recent").get("pauses").asInt()).isEqualTo(2);
 
-        // Two free sessions a week: the third waits for a Pass Coach
+        // ai does not answer: the former rule, two free sessions a week; the third waits
         JsonNode home = read(get("/api/coach/practice", token));
         assertThat(home.get("freeLeft").asInt()).isZero();
         var refused = post("/api/coach/practice/sessions", Map.of("source", "general"), token);
@@ -234,6 +282,65 @@ class PracticeFlowTest extends ServiceIntegrationTest {
         assertThat(get("/api/coach/practice", null).statusCode()).isEqualTo(401);
     }
 
+    private static final String REPORT = """
+            {"verdict":"Un colloquio chiaro, ma senza risultati concreti.","strengths":["Parla del pagamento API."],
+             "improve":["Aggiunga un numero.","Finisca con il risultato.","Racconti una situazione."],
+             "recruiter":"Il selezionatore aspettava un risultato misurabile.","next":["Due domande comportamentali."]}""";
+
+    @Test
+    void aRealInterviewInItalianHidesTheHintsThenWritesTheReport() {
+        UUID luca = UUID.randomUUID();
+        String token = bearer(luca, "candidate", "coach", "ai", "career");
+        var created = post("/api/coach/practice/sessions", Map.of("source", "general", "count", 2, "language", "it", "style", "real",
+                "mode", "text"), token);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        JsonNode session = read(created);
+        assertThat(session.get("style").asString()).isEqualTo("real");
+        assertThat(session.get("language").asString()).isEqualTo("it");
+        // The questions are asked in Italian, « expects » too, and no hint is shown while it runs
+        assertThat(AI_CALLS.getLast()).contains("practice.questions", "Write the questions and \\\"expects\\\" in simple Italian",
+                "\"language\":\"it\"");
+        assertThat(session.get("questions").get(0).get("expects").isNull()).isTrue();
+        String sessionId = session.get("id").asString();
+        String q1 = session.get("questions").get(0).get("id").asString();
+
+        FEEDBACK.set("""
+                {"answers":{"score":3,"comment":"Chiaro."},"structure":{"score":2,"comment":"Manca il risultato."},"examples":{"score":3,"comment":"Un numero manca."},
+                 "verdict":"Buona base.","strengths":["a"],"improve":["Aggiunga un numero."],
+                 "better":"Ho costruito una API presso [da completare: azienda] e [da completare: risultato].",
+                 "other":"In stage ho scritto [da completare: test], poi [da completare: risultato]."}""");
+        JsonNode answered = read(put("/api/coach/practice/sessions/" + sessionId + "/questions/" + q1 + "/answer",
+                Map.of("answer", "Ho costruito una API di pagamento.", "withFeedback", true), token));
+        assertThat(answered.get("answer").asString()).startsWith("Ho costruito");
+        assertThat(answered.get("feedback").isNull()).as("the feedback waits for the report").isTrue();
+        assertThat(AI_CALLS.getLast()).contains("practice.feedback", "Ital");
+
+        // A new interview asked while one is running: nothing is used by reading the history
+        assertThat(get("/api/coach/practice/sessions/" + sessionId, token).statusCode()).isEqualTo(200);
+
+        JsonNode done = read(post("/api/coach/practice/sessions/" + sessionId + "/finish", Map.of(), token));
+        assertThat(AI_CALLS.getLast()).contains("practice.report", "Italian", "Ho costruito una API di pagamento.");
+        JsonNode report = done.get("summary").get("report");
+        assertThat(report.get("verdict").asString()).startsWith("Un colloquio chiaro");
+        assertThat(report.get("improve")).hasSize(3);
+        assertThat(report.get("next").get(0).asString()).contains("comportamentali");
+        assertThat(done.get("summary").get("style").asString()).isEqualTo("real");
+        // Done: the feedback and the hints are shown
+        assertThat(done.get("questions").get(0).get("feedback").get("structure").get("score").asInt()).isEqualTo(2);
+        assertThat(done.get("questions").get(0).get("expects").asString()).isNotBlank();
+        // Counting again does not write the report again
+        int calls = AI_CALLS.size();
+        read(post("/api/coach/practice/sessions/" + sessionId + "/finish", Map.of(), token));
+        assertThat(AI_CALLS).hasSize(calls);
+        // The history says which kind of interview, in which language
+        JsonNode list = read(get("/api/coach/practice", token)).get("sessions");
+        assertThat(list.get(0).get("style").asString()).isEqualTo("real");
+        assertThat(list.get(0).get("language").asString()).isEqualTo("it");
+        // An unknown language or style is refused
+        assertThat(post("/api/coach/practice/sessions", Map.of("source", "general", "language", "pt"), token).statusCode()).isEqualTo(400);
+        assertThat(post("/api/coach/practice/sessions", Map.of("source", "general", "style", "easy"), token).statusCode()).isEqualTo(400);
+    }
+
     private static HttpServer stub() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
@@ -242,7 +349,8 @@ class PracticeFlowTest extends ServiceIntegrationTest {
                 AI_CALLS.add(exchange.getRequestHeaders().getFirst("Authorization") + " " + body);
                 // The same first question each time (dropped once asked), then two new ones.
                 int n = WRITTEN.incrementAndGet();
-                String data = body.contains("practice.feedback") ? FEEDBACK.get()
+                String data = body.contains("practice.report") ? REPORT
+                        : body.contains("practice.feedback") ? FEEDBACK.get()
                         : body.contains("practice.listen") ? (body.contains("parce que\"") ? "{\"done\":false,\"say\":\"Pourquoi ?\"}"
                         : "{\"done\":true,\"say\":\"D’accord, vous testez avec Jest.\"}") : """
                         {"questions":[{"kind":"intro","text":"Présentez votre parcours en lien avec le poste visé.","expects":"Parcours, savoir-faire, ce que vous cherchez."},
@@ -250,6 +358,15 @@ class PracticeFlowTest extends ServiceIntegrationTest {
                         {"kind":"behavioral","text":"Racontez un désaccord dans votre équipe, numéro %d.","expects":"Situation, action, résultat."},
                         {"kind":"intro","text":"x"}]}""".formatted(n, n);
                 reply(exchange, "{\"text\":\"ok\",\"data\":" + data + ",\"provider\":\"Stub\",\"model\":\"stub\",\"ms\":5}");
+            });
+            server.createContext("/internal/quota/interview", exchange -> {
+                String quota = QUOTA.get();
+                if (quota == null) {
+                    exchange.sendResponseHeaders(503, -1);
+                    exchange.close();
+                    return;
+                }
+                reply(exchange, quota);
             });
             server.createContext("/internal/live", exchange -> {
                 AI_CALLS.add("live " + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));

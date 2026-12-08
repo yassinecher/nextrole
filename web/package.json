@@ -6,7 +6,8 @@
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "test:unit": "node --test --no-warnings src/app/core/*.test.mts"
   },
   "private": true,
   "packageManager": "npm@11.12.1",

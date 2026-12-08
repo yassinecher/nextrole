@@ -66,7 +66,7 @@ function toLocalInput(iso: string | null): string {
         }
         @default {
           @if (!list()) {
-            <div class="loading"><span class="spin"></span>Chargement…</div>
+            <div class="loading sk"><span class="spin"></span>Chargement…</div>
           } @else {
             @for (c of pageOf(list()!.items, pgCoaches(), 20); track c.id) {
               <section class="card" [attr.aria-label]="c.name">

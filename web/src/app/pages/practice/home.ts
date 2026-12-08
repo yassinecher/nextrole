@@ -6,13 +6,16 @@ import { fmtDay, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { unlockSpeech } from '../../core/speech';
 import { Exercise, exerciseFacts } from '../coaching/common';
-import { MODE_LABEL, PracticeTabs, score, Session, SessionItem } from './common';
+import { LANG_IN, MODE_LABEL, PracticeTabs, score, Session, SessionItem, SessionLang, Style, STYLE_LABEL } from './common';
 import { pageOf, Pager } from '../../core/pager';
 
 interface Home {
   pass: { orderId: string; days: number; startsAt: string; endsAt: string } | null;
   freePerWeek: number;
   freeLeft: number | null;
+  /** month: the plan's interviews (completed ones count); week: the former rule, when the count is not available. */
+  period?: 'month' | 'week';
+  open?: number;
   sessions: SessionItem[];
 }
 
@@ -41,9 +44,10 @@ interface Home {
               <span class="hint">{{ source.startsWith('offer:') ? 'Les questions partent de l’offre et de votre CV.' : 'Des questions classiques d’entretien.' }}
                 Pour vos propres questions : <a routerLink="/app/entrainement/questions">Mes questions</a>.</span></label>
             <div class="field"><span class="lbl">Langue de l’entretien</span>
-              <div class="seg" role="group" aria-label="Langue de l’entretien">
-                <button type="button" [class.is-active]="language === 'fr'" [attr.aria-pressed]="language === 'fr'" (click)="language = 'fr'">Français</button>
-                <button type="button" [class.is-active]="language === 'en'" [attr.aria-pressed]="language === 'en'" (click)="language = 'en'">English</button>
+              <div class="seg" role="group" aria-label="Langue de l’entretien" style="flex-wrap: wrap; height: auto">
+                @for (l of european; track l.v) {
+                  <button type="button" [class.is-active]="language === l.v" [attr.aria-pressed]="language === l.v" (click)="language = l.v" [attr.lang]="l.v">{{ l.label }}</button>
+                }
                 <button type="button" [class.is-active]="arabic()" [attr.aria-pressed]="arabic()" (click)="language = arabic() ? language : 'tn'" lang="ar">عربي</button>
               </div></div>
             @if (arabic()) {
@@ -53,6 +57,14 @@ interface Home {
                   <button type="button" [class.is-active]="language === 'ar'" [attr.aria-pressed]="language === 'ar'" (click)="language = 'ar'" lang="ar">العربية الفصحى</button>
                 </div></div>
             }
+            <div class="field"><span class="lbl">Type d’entretien</span>
+              <div class="seg" role="group" aria-label="Type d’entretien">
+                <button type="button" [class.is-active]="style === 'guided'" [attr.aria-pressed]="style === 'guided'" (click)="style = 'guided'">Guidé</button>
+                <button type="button" [class.is-active]="style === 'real'" [attr.aria-pressed]="style === 'real'" (click)="style = 'real'">Entretien réel</button>
+              </div>
+              <span class="hint">{{ style === 'guided'
+                ? 'Des indices, ce que le recruteur attend, et un avis après chaque réponse. Les questions travaillent vos points faibles.'
+                : 'Sans indice, avec des relances comme en vrai. Tout l’avis arrive à la fin, dans un rapport détaillé.' }}</span></div>
             @if (more()) {
               <div class="field"><span class="lbl">Contenu de la séance</span>
                 <div class="seg" role="group" aria-label="Nombre de questions">
@@ -80,7 +92,7 @@ interface Home {
               </div>
               <span class="hint">Vous pouvez changer de mode pendant la séance.</span>
             </fieldset>
-            @if (error()) { <p class="callout danger" role="alert">{{ error() }}@if (needsPass()) { <a class="c11s" routerLink="/app/pass"> Voir les pass</a> }</p> }
+            @if (error()) { <p class="callout danger" role="alert">{{ error() }}</p> }
             <div class="row between wrap">
               <span class="b12 c-sec">
                 @if (home()?.pass; as p) { Pass Coach actif jusqu’au {{ day(p.endsAt) }}. }
@@ -122,18 +134,20 @@ interface Home {
             @if (loadError()) {
               <div class="callout danger" role="alert">{{ loadError() }}</div>
             } @else if (!home()) {
-              <div class="loading"><span class="spin"></span>Chargement…</div>
+              <div class="loading sk"><span class="spin"></span>Chargement…</div>
             } @else if (!home()!.sessions.length) {
               <p class="b13 c-sec">Pas encore de séance. Commencez par un entretien général : 5 questions, un avis sur chaque réponse.</p>
             } @else {
               <div class="tbl-box">
                 <table class="tbl">
-                  <thead><tr><th scope="col">Date</th><th scope="col">Questions</th><th scope="col">Mode</th><th scope="col">Réponses</th><th scope="col">Avis</th><th scope="col"><span class="sr-only">Rapport</span></th></tr></thead>
+                  <thead><tr><th scope="col"><span class="sr-only">Comparer</span></th><th scope="col">Date</th><th scope="col">Questions</th><th scope="col">Mode</th><th scope="col">Réponses</th><th scope="col">Avis</th><th scope="col"><span class="sr-only">Rapport</span></th></tr></thead>
                   <tbody>
                     @for (s of pageOf(home()!.sessions, pgSessions(), 20); track s.id) {
                       <tr>
+                        <td>@if (s.status === 'done') { <input type="checkbox" [checked]="picked().includes(s.id)" (change)="pick(s.id)"
+                              [disabled]="!picked().includes(s.id) && picked().length >= 2" [attr.aria-label]="'Comparer la séance du ' + day(s.createdAt)"> }</td>
                         <td>{{ day(s.createdAt) }}</td>
-                        <td>{{ s.title }}</td>
+                        <td>{{ s.title }}<br><span class="c11 c-sec">{{ styleLabel[s.style ?? 'guided'] }}@if (s.language && s.language !== 'fr') { · {{ langIn[s.language] }} }</span></td>
                         <td><span class="badge bd-n">{{ modeLabel[s.mode] ?? s.mode }}</span></td>
                         <td>{{ s.answered }} sur {{ s.total }}</td>
                         <td>{{ s.score != null ? score(s.score) + ' / 5' : '—' }}</td>
@@ -146,6 +160,12 @@ interface Home {
                   </tbody>
                 </table>
                     <nr-pager [total]="home()!.sessions.length" [size]="20" [(page)]="pgSessions" label="Pages des séances" />
+                <div class="row between wrap" style="gap: 8px; margin-top: 10px">
+                  <span class="c11 c-sec">Cochez deux séances terminées pour les comparer. Relire et comparer ne compte pas comme un entretien.</span>
+                  @if (picked().length === 2) {
+                    <a class="btn btn-secondary btn-sm" routerLink="/app/entrainement/comparer" [queryParams]="{ a: picked()[0], b: picked()[1] }">Comparer les 2 séances</a>
+                  }
+                </div>
               </div>
             }
           </section>
@@ -172,14 +192,6 @@ interface Home {
             </ul>
             <p class="c11 c-sec">L’avis porte sur vos réponses, jamais sur vous.</p>
           </section>
-          @if (!home()?.pass) {
-            <div class="hero">
-              <span class="badge bd-a" style="align-self: flex-start">Pass Coach</span>
-              <p class="t14">Entraînement illimité pendant 7, 30 ou 90 jours</p>
-              <p class="p12 c-onbm">Paiement unique, sans renouvellement automatique.</p>
-              <a class="btn btn-accent btn-sm" routerLink="/app/pass">Voir les pass</a>
-            </div>
-          }
         </aside>
       </div>
     </main>
@@ -200,7 +212,12 @@ export class PracticeHome {
     { v: 'video' as const, label: 'Vidéo (caméra et micro)', icon: 'video' as const, text: 'Comme un entretien en visio. La vidéo reste dans ce navigateur.' },
   ];
   protected readonly offers = signal<{ id: string; title: string; company: string }[]>([]);
-  protected language: 'fr' | 'en' | 'ar' | 'tn' = 'fr';
+  protected language: SessionLang = 'fr';
+  protected style: Style = 'guided';
+  protected readonly european: { v: SessionLang; label: string }[] = [
+    { v: 'fr', label: 'Français' }, { v: 'en', label: 'English' }, { v: 'it', label: 'Italiano' }, { v: 'es', label: 'Español' },
+    { v: 'de', label: 'Deutsch' },
+  ];
   /** Arabic: the candidate says which one, Tunisian Derja (tn, first) or standard Arabic (ar). */
   protected arabic(): boolean {
     return this.language === 'ar' || this.language === 'tn';
@@ -216,6 +233,14 @@ export class PracticeHome {
   protected readonly needsPass = signal(false);
   protected readonly busy = signal(false);
   protected readonly modeLabel = MODE_LABEL;
+  protected readonly styleLabel = STYLE_LABEL;
+  protected readonly langIn = LANG_IN;
+  /** Two finished sessions to compare. */
+  protected readonly picked = signal<string[]>([]);
+
+  protected pick(id: string): void {
+    this.picked.update((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(-2)));
+  }
   protected readonly day = fmtDay;
   protected readonly plural = plural;
   protected readonly score = score;
@@ -266,9 +291,14 @@ export class PracticeHome {
   protected freeText(): string {
     const h = this.home();
     if (!h || h.freeLeft == null) return '';
+    if (h.period === 'month') {
+      if (h.freeLeft > 0) return `${plural(h.freeLeft, 'entretien', 'entretiens')} encore ce mois-ci (sur ${h.freePerWeek}). Un entretien compte quand son rapport est prêt.`;
+      return h.open ? 'Terminez ou supprimez la séance déjà commencée pour en ouvrir une autre.'
+        : `Vos ${h.freePerWeek} entretiens du mois sont faits. Ils reviennent le 1er du mois.`;
+    }
     return h.freeLeft > 0
-      ? `${plural(h.freeLeft, 'séance gratuite', 'séances gratuites')} encore cette semaine.`
-      : 'Vos séances gratuites de la semaine sont faites.';
+      ? `${plural(h.freeLeft, 'séance', 'séances')} encore cette semaine.`
+      : 'Vos séances de la semaine sont faites. Revenez dans quelques jours.';
   }
 
   protected async start(): Promise<void> {
@@ -281,7 +311,7 @@ export class PracticeHome {
       const offer = this.source.startsWith('offer:') ? this.source.slice(6) : null;
       const session = await this.api.post<Session>('/api/coach/practice/sessions', {
         source: offer ? 'offer' : this.source, offerId: offer, count: this.count, language: this.language,
-        thinkSeconds: this.think, mode: this.mode,
+        thinkSeconds: this.think, mode: this.mode, style: this.style,
       });
       await this.router.navigate(['/app/entrainement/seances', session.id]);
     } catch (e) {

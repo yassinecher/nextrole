@@ -18,11 +18,15 @@ class AiSecurityConfig {
         PlatformSecurity.apply(http).authorizeHttpRequests(a -> a
                 .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/error").permitAll()
                 // A user's internal token (aud ai) or the internal key: checked in InternalChatController
-                .requestMatchers(HttpMethod.POST, "/internal/chat").permitAll()
+                .requestMatchers(HttpMethod.POST, "/internal/chat", "/internal/usage").permitAll()
                 // Only with the user's internal token: coach passes it on
                 .requestMatchers(HttpMethod.POST, "/internal/live").authenticated()
                 .requestMatchers("/api/ai/admin/**").hasRole("ADMIN")
-                .requestMatchers(HttpMethod.POST, "/api/ai/voice").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/ai/voice", "/api/ai/voice/sessions", "/api/ai/voice/sessions/*/beat",
+                        "/api/ai/voice/sessions/*/end").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/ai/usage/me").authenticated()
+                // Only with the user's internal token: coach asks before a practice session opens
+                .requestMatchers(HttpMethod.GET, "/internal/quota/interview").authenticated()
                 .requestMatchers("/api/ai/speak", "/api/ai/live").authenticated()
                 .anyRequest().denyAll());
         return http.build();

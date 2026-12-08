@@ -25,7 +25,7 @@ interface Reviews { rating: number | null; count: number; stars: number[]; forma
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!data()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let d = data()!;
         <section class="card sum" aria-label="Votre note">

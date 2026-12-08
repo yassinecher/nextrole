@@ -69,7 +69,7 @@ interface Conversation {
                 <button class="btn btn-primary btn-sm" type="submit" [disabled]="sending() || !body.trim()"><svg nrIcon="send"></svg>Envoyer</button></div>
             </form>
           } @else if (openId()) {
-            <div class="loading" style="padding: 24px"><span class="spin"></span>Chargement…</div>
+            <div class="loading sk" style="padding: 24px"><span class="spin"></span>Chargement…</div>
           } @else {
             <p class="b13 c-sec" style="padding: 24px">Choisissez une conversation.</p>
           }

@@ -1,7 +1,6 @@
 package tn.nextrole.ai.model;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -47,7 +46,12 @@ public class ChatGateway {
      * @param redact names to take out of the prompt, on top of e-mails, links and phone numbers
      */
     public record Request(String task, List<Message> messages, Integer maxTokens, Double temperature, boolean json,
-                          JsonNode schema, List<String> redact) {
+                          JsonNode schema, List<String> redact, UUID sessionId, String language) {
+
+        public Request(String task, List<Message> messages, Integer maxTokens, Double temperature, boolean json,
+                       JsonNode schema, List<String> redact) {
+            this(task, messages, maxTokens, temperature, json, schema, redact, null, null);
+        }
     }
 
     public record Result(String text, JsonNode data, String provider, String model, long ms) {
@@ -56,7 +60,13 @@ public class ChatGateway {
     private record Step(Catalog.Model model, Catalog.Provider provider) {
     }
 
-    private record Attempt(boolean ok, String text, String error, Integer status, int tokensIn, int tokensOut, long ms) {
+    /** @param usageKnown the provider said how many tokens it read and wrote (an HTTP error bills nothing) */
+    private record Attempt(boolean ok, String text, String error, Integer status, int tokensIn, int tokensOut, long ms,
+                           int tokensCached, boolean usageKnown) {
+
+        Attempt(boolean ok, String text, String error, Integer status, int tokensIn, int tokensOut, long ms) {
+            this(ok, text, error, status, tokensIn, tokensOut, ms, 0, status != null);
+        }
     }
 
     private static final Logger log = LoggerFactory.getLogger(ChatGateway.class);
@@ -69,6 +79,8 @@ public class ChatGateway {
     private final JdbcClient jdbc;
     private final JsonMapper json;
     private final AiProperties properties;
+    private final UsageRecorder usage;
+    private final Quotas quotas;
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER)
@@ -76,7 +88,10 @@ public class ChatGateway {
     /** Models a provider said it does not have (404, 410): skipped for 30 minutes. */
     private final Map<UUID, Long> retired = new ConcurrentHashMap<>();
 
-    ChatGateway(Catalog catalog, SecretBox box, Rls rls, JdbcClient jdbc, JsonMapper json, AiProperties properties) {
+    ChatGateway(Catalog catalog, SecretBox box, Rls rls, JdbcClient jdbc, JsonMapper json, AiProperties properties,
+                UsageRecorder usage, Quotas quotas) {
+        this.usage = usage;
+        this.quotas = quotas;
         this.catalog = catalog;
         this.box = box;
         this.rls = rls;
@@ -89,6 +104,12 @@ public class ChatGateway {
         if (!Tasks.known(request.task())) {
             throw ApiException.badRequest("unknown_task", "Tâche inconnue.");
         }
+        try (Quotas.Pass pass = quotas.take(userId, request.task())) {
+            return runChain(request, userId);
+        }
+    }
+
+    private Result runChain(Request request, UUID userId) {
         List<Step> chain = rls.asSystem(() -> {
             if (userId != null) {
                 long today = jdbc.sql("""
@@ -103,7 +124,7 @@ public class ChatGateway {
             return chain(request.task());
         });
         if (chain.isEmpty()) {
-            record(userId, request.task(), null, new Attempt(false, null, "no_model", null, 0, 0, 0), BigDecimal.ZERO);
+            record(userId, request, null, new Attempt(false, null, "no_model", null, 0, 0, 0, 0, true));
             throw ApiException.unavailable("ai_not_configured", "L’IA n’est pas encore configurée. Prévenez l’administrateur.");
         }
         List<Message> messages = request.messages().stream()
@@ -111,21 +132,20 @@ public class ChatGateway {
                 .toList();
         for (Step step : chain) {
             Attempt attempt = callWithRetry(step, request, messages, patience(request, step == chain.getLast()));
-            BigDecimal cost = cost(step.model(), attempt);
             if (attempt.ok()) {
                 JsonNode data = null;
                 if (request.json()) {
                     data = extractJson(attempt.text());
                     if (data == null) {
-                        record(userId, request.task(), step, new Attempt(false, null, "bad_json", attempt.status(),
-                                attempt.tokensIn(), attempt.tokensOut(), attempt.ms()), cost);
+                        record(userId, request, step, new Attempt(false, null, "bad_json", attempt.status(),
+                                attempt.tokensIn(), attempt.tokensOut(), attempt.ms(), attempt.tokensCached(), attempt.usageKnown()));
                         continue;
                     }
                 }
-                record(userId, request.task(), step, attempt, cost);
+                record(userId, request, step, attempt);
                 return new Result(attempt.text(), data, step.provider().name(), step.model().model(), attempt.ms());
             }
-            record(userId, request.task(), step, attempt, cost);
+            record(userId, request, step, attempt);
         }
         throw ApiException.unavailable("ai_unavailable", "L’IA ne répond pas pour le moment. Réessayez dans quelques minutes.");
     }
@@ -147,6 +167,9 @@ public class ChatGateway {
     private List<Step> chain(String task) {
         Map<String, List<UUID>> chains = catalog.chains();
         List<UUID> own = chains.getOrDefault(task, List.of());
+        if (own.isEmpty() && Tasks.SAME_CHAIN_AS.containsKey(task)) {
+            own = chains.getOrDefault(Tasks.SAME_CHAIN_AS.get(task), List.of());
+        }
         List<UUID> ids = own.isEmpty() ? chains.getOrDefault(Tasks.DEFAULT, List.of()) : own;
         Map<UUID, Catalog.Provider> providers = new HashMap<>();
         catalog.providers().forEach(p -> providers.put(p.id(), p));
@@ -238,7 +261,7 @@ public class ChatGateway {
         try {
             key = box.open(step.provider().keySealed(), step.provider().id());
         } catch (IllegalStateException e) {
-            return new Attempt(false, null, "key_unreadable", null, 0, 0, 0);
+            return new Attempt(false, null, "key_unreadable", null, 0, 0, 0, 0, true);
         }
         ObjectNode body = json.createObjectNode();
         body.put("model", step.model().model());
@@ -281,12 +304,16 @@ public class ChatGateway {
             JsonNode answer = json.readTree(response.body());
             JsonNode content = answer.path("choices").path(0).path("message").path("content");
             String text = content.isString() ? THINK.matcher(content.asString()).replaceAll("").strip() : "";
-            int in = answer.path("usage").path("prompt_tokens").asInt(estimate(messages));
-            int out = answer.path("usage").path("completion_tokens").asInt(Math.max(1, text.length() / 4));
+            // The provider's own figures; without them the tokens are a guess (for the pace only) and the cost stays unknown.
+            JsonNode tokens = answer.path("usage");
+            boolean known = tokens.path("prompt_tokens").isNumber() && tokens.path("completion_tokens").isNumber();
+            int in = tokens.path("prompt_tokens").asInt(estimate(messages));
+            int out = tokens.path("completion_tokens").asInt(Math.max(1, text.length() / 4));
+            int cached = tokens.path("prompt_tokens_details").path("cached_tokens").asInt(0);
             if (text.isEmpty()) {
-                return new Attempt(false, null, "empty_reply", 200, in, out, ms);
+                return new Attempt(false, null, "empty_reply", 200, in, out, ms, cached, known);
             }
-            return new Attempt(true, text, null, 200, in, out, ms);
+            return new Attempt(true, text, null, 200, in, out, ms, cached, known);
         } catch (HttpTimeoutException e) {
             return new Attempt(false, null, "timeout", null, 0, 0, System.currentTimeMillis() - started);
         } catch (InterruptedException e) {
@@ -329,24 +356,10 @@ public class ChatGateway {
         return null;
     }
 
-    private void record(UUID userId, String task, Step step, Attempt a, BigDecimal cost) {
-        try {
-            rls.asSystem(() -> jdbc.sql("""
-                            insert into ai.usage (user_id, task, provider_id, model, ok, error, tokens_in, tokens_out, cost_usd, ms)
-                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
-                    .params(userId, task, step == null ? null : step.provider().id(), step == null ? null : step.model().model(),
-                            a.ok(), a.error(), a.tokensIn(), a.tokensOut(), cost, (int) Math.min(a.ms(), Integer.MAX_VALUE))
-                    .update());
-        } catch (RuntimeException e) {
-            log.warn("Could not log an AI call", e);
-        }
-    }
-
-    private static BigDecimal cost(Catalog.Model model, Attempt a) {
-        BigDecimal million = BigDecimal.valueOf(1_000_000);
-        return model.inputPer1m().multiply(BigDecimal.valueOf(a.tokensIn()))
-                .add(model.outputPer1m().multiply(BigDecimal.valueOf(a.tokensOut())))
-                .divide(million, 6, RoundingMode.HALF_UP);
+    private void record(UUID userId, Request request, Step step, Attempt a) {
+        usage.record(UsageRecorder.Line.chat(userId, request.task(), step == null ? null : step.provider().id(),
+                step == null ? null : step.provider().name(), step == null ? null : step.model().model(), a.ok(), a.error(),
+                a.tokensIn(), a.tokensOut(), a.tokensCached(), a.usageKnown(), a.ms(), request.sessionId(), request.language()));
     }
 
     private static int estimate(List<Message> messages) {

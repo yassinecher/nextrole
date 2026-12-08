@@ -15,7 +15,11 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.multipart.MultipartFile;
+import java.math.BigDecimal;
+import java.util.UUID;
 import tn.nextrole.ai.AiProperties;
+import tn.nextrole.ai.model.UsageRecorder;
+import tn.nextrole.ai.model.VoiceSessions;
 import tn.nextrole.platform.web.ApiException;
 import tn.nextrole.platform.web.RateLimiter;
 import tn.nextrole.platform.web.ServiceClients;
@@ -40,11 +44,17 @@ class VoiceController {
     private static final Logger log = LoggerFactory.getLogger(VoiceController.class);
     private static final long MAX_BYTES = 12L * 1024 * 1024;
     private static final Set<String> LANGS = Set.of("fr", "en", "ar", "auto");
+    /** The provider's name in ai.prices: the whisper of the ai pod. */
+    static final String WHISPER = "nextrole Whisper";
 
     private final RestClient whisper;
     private final RateLimiter limits;
+    private final UsageRecorder usage;
+    private final VoiceSessions voices;
 
-    VoiceController(AiProperties properties, RateLimiter limits) {
+    VoiceController(AiProperties properties, RateLimiter limits, UsageRecorder usage, VoiceSessions voices) {
+        this.usage = usage;
+        this.voices = voices;
         this.whisper = ServiceClients.create(properties.whisperUrl(), properties.voiceTimeout());
         this.limits = limits;
     }
@@ -53,9 +63,12 @@ class VoiceController {
     Transcript transcribe(@AuthenticationPrincipal Jwt jwt, @RequestParam("audio") MultipartFile audio,
                           @RequestParam(name = "lang", defaultValue = "auto") String lang,
                           @RequestParam(name = "live", defaultValue = "false") boolean live,
-                          @RequestParam(name = "context", defaultValue = "") String context) {
+                          @RequestParam(name = "context", defaultValue = "") String context,
+                          @RequestParam(name = "session", required = false) UUID session) {
         if (live) {
             limits.check("voice-live:" + jwt.getSubject(), 900, Duration.ofHours(1));
+            // The call's ear: only inside an open call with voice time left (the plan's limits).
+            voices.requireOpen(UUID.fromString(jwt.getSubject()));
         } else {
             limits.check("voice:" + jwt.getSubject(), 60, Duration.ofHours(1));
         }
@@ -74,6 +87,9 @@ class VoiceController {
         String language = LANGS.contains(lang) ? lang : "auto";
         String before = context.length() > 400 ? context.substring(context.length() - 400) : context;
         JsonNode body;
+        long started = System.currentTimeMillis();
+        UUID user = UUID.fromString(jwt.getSubject());
+        String feature = live ? "voice.live" : "voice.transcribe";
         try {
             body = whisper.post().uri(u -> {
                         u.path("/transcribe").queryParam("lang", language);
@@ -95,14 +111,21 @@ class VoiceController {
                 throw ApiException.badRequest("unreadable_audio", "Ce son n’a pas pu être lu. Réessayez, ou écrivez votre réponse.");
             }
             log.warn("Whisper answered {}", status);
+            usage.record(UsageRecorder.Line.units("stt", user, feature, WHISPER, "whisper", false, "http_" + status, BigDecimal.ZERO,
+                    "second", System.currentTimeMillis() - started, session, language));
             throw unavailable();
         } catch (RestClientException e) {
             log.warn("Whisper not reached: {}", e.getClass().getSimpleName());
+            usage.record(UsageRecorder.Line.units("stt", user, feature, WHISPER, "whisper", false, "network", null,
+                    "second", System.currentTimeMillis() - started, session, language));
             throw unavailable();
         }
         if (body == null) {
             throw unavailable();
         }
+        usage.record(UsageRecorder.Line.units("stt", user, feature, WHISPER, "whisper", true, null,
+                body.path("seconds").isNumber() ? BigDecimal.valueOf(body.path("seconds").asDouble()) : null, "second",
+                System.currentTimeMillis() - started, session, language));
         if (!live) {
             log.info("Voice: {} s transcribed", body.path("seconds").asDouble());
         }

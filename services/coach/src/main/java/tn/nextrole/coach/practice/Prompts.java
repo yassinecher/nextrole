@@ -39,9 +39,22 @@ public final class Prompts {
     private Prompts() {
     }
 
-    /** fr, en, ar (standard Arabic, fusha) or tn (Tunisian Derja, in Arabic letters); anything else is fr. */
+    /** fr, en, it, es, de, ar (standard Arabic, fusha) or tn (Tunisian Derja, in Arabic letters); anything else is fr. */
     public static String language(String requested) {
-        return "en".equals(requested) || "ar".equals(requested) || "tn".equals(requested) ? requested : "fr";
+        return requested != null && LANGUAGES.contains(requested) ? requested : "fr";
+    }
+
+    public static final List<String> LANGUAGES = List.of("fr", "en", "it", "es", "de", "ar", "tn");
+
+    /** The European languages other than French: everything the candidate reads is written in them (phase 4). */
+    static final Map<String, String> EUROPEAN = Map.of("en", "anglais", "it", "italien", "es", "espagnol", "de", "allemand");
+    private static final Map<String, String> NATIVE = Map.of("en", "English", "it", "Italian", "es", "Spanish", "de", "German");
+    /** The blank to fill, in the interview's language. */
+    private static final Map<String, String> BLANK = Map.of("en", "[to complete: …]", "it", "[da completare: …]",
+            "es", "[a completar: …]", "de", "[zu ergänzen: …]");
+
+    static boolean european(String language) {
+        return EUROPEAN.containsKey(language(language));
     }
 
     /** How to write Arabic: simple standard Arabic, read aloud well by the voices. */
@@ -59,7 +72,7 @@ public final class Prompts {
      */
     public static String reminder(String language) {
         return switch (language(language)) {
-            case "en" -> " The \"text\" field is written in English, never in French.";
+            case "en", "it", "es", "de" -> " The \"text\" field is written in " + NATIVE.get(language(language)) + ", never in French.";
             case "ar" -> " Le champ « text » est écrit en arabe (الفصحى), jamais en français.";
             case "tn" -> " Le champ « text » est écrit en derja tunisienne, en lettres arabes, jamais en français.";
             default -> "";
@@ -69,7 +82,7 @@ public final class Prompts {
     /** What stands for a question in the JSON example. */
     public static String sample(String language) {
         return switch (language(language)) {
-            case "en" -> "the question, in English";
+            case "en", "it", "es", "de" -> "the question, in " + NATIVE.get(language(language));
             case "ar" -> "السؤال بالعربية";
             case "tn" -> "السؤال بالتونسي";
             default -> "…";
@@ -94,7 +107,8 @@ public final class Prompts {
     static String callSystem(String context, String offer, List<String> asked, List<Exchange> exchanges, String weak, List<String> plan,
                              String language) {
         String speak = switch (language(language)) {
-            case "en" -> "Tu parles seulement en anglais simple (simple English), jamais en français, même si la consigne est en français.";
+            case "en", "it", "es", "de" -> "Tu parles seulement en " + EUROPEAN.get(language(language)) + " simple ("
+                    + NATIVE.get(language(language)) + "), jamais en français, même si la consigne est en français.";
             case "ar" -> "Tu parles seulement " + ARABIC + ". Jamais en français, même si la consigne est en français.";
             case "tn" -> "Tu parles seulement " + DERJA + ". Jamais de phrase entière en français, même si la consigne est en français.";
             default -> "Tu parles en français simple, au « vous ».";
@@ -121,7 +135,7 @@ public final class Prompts {
     /** The questions of a session, one call for one or a few questions of the given kinds. */
     static String questionsSystem(int count, String language) {
         String lang = switch (language(language)) {
-            case "en" -> "Write the questions in English. Write \"expects\" in simple French.";
+            case "en", "it", "es", "de" -> "Write the questions and \"expects\" in simple " + NATIVE.get(language(language)) + ".";
             case "ar" -> "Écris les questions " + ARABIC + ". Écris « expects » en français simple.";
             case "tn" -> "Écris les questions " + DERJA + ". Écris « expects » en français simple.";
             default -> "Écris les questions et « expects » en français simple, au « vous ».";
@@ -151,8 +165,46 @@ public final class Prompts {
      */
     static String questionsUser(String context, String offer, List<String> asked, List<Exchange> exchanges, String weak,
                                 List<String> kinds, String language) {
+        return questionsUser(context, offer, asked, exchanges, weak, kinds, language, false);
+    }
+
+    /** {@code real}: a real interview, where the recruiter follows up on what was just said, as people do. */
+    static String questionsUser(String context, String offer, List<String> asked, List<Exchange> exchanges, String weak,
+                                List<String> kinds, String language, boolean real) {
+        String follow = real && !exchanges.isEmpty() && exchanges.getLast().answer() != null
+                ? "\nC’est un vrai entretien : la question est une relance naturelle sur la dernière réponse (un fait qu’elle cite,"
+                + " un point resté flou, un chiffre à préciser), toujours du type demandé."
+                : "";
         return facts(context, offer, asked, exchanges, weak) + "\nÉcris " + kinds.size() + " question(s), de ces types, dans cet ordre : "
-                + String.join(", ", kinds) + "." + reminder(language);
+                + String.join(", ", kinds) + "." + follow + reminder(language);
+    }
+
+    /** The detailed report at the end of a session, in the interview's language (fr for ar and tn, as the feedback). */
+    static String reportSystem(String language) {
+        String lang = european(language) ? NATIVE.get(language(language)) + " simple" : "français simple, au « vous »";
+        return """
+                Tu es un recruteur expérimenté. Le candidat vient de finir un entretien d’entraînement. Tu reçois chaque question,
+                sa réponse et les notes déjà données (de 1 à 5). Écris son rapport, en %s, en lui parlant directement :
+                - verdict : 2 ou 3 phrases, l’impression d’ensemble qu’un recruteur garderait ;
+                - strengths : 2 ou 3 points forts précis, qui citent ce qu’il a dit ;
+                - improve : 3 points à travailler, chacun commence par un verbe ;
+                - recruiter : ce que le recruteur attendait et n’a pas entendu, en 2 phrases ;
+                - next : 2 ou 3 entraînements à faire ensuite (type de question, exercice précis).
+                Rien d’inventé : seulement ce que disent les réponses. Jamais un mot sur la personne, son stress ou son apparence.
+                Réponds seulement avec ce JSON : {"verdict":"…","strengths":["…"],"improve":["…"],"recruiter":"…","next":["…"]}
+                """.formatted(lang);
+    }
+
+    static String reportUser(List<Exchange> exchanges) {
+        StringBuilder out = new StringBuilder();
+        int i = 1;
+        for (Exchange e : exchanges) {
+            out.append("Question ").append(i++).append(" (").append(KIND_LABELS.getOrDefault(e.kind(), e.kind())).append(") : ")
+                    .append(cut(e.question(), 300)).append("\nRéponse : ")
+                    .append(e.answer() == null || e.answer().isBlank() ? "(pas de réponse)" : cut(e.answer(), 1200))
+                    .append(e.score() == null ? "" : "\nNote : " + e.score() + "/5").append("\n\n");
+        }
+        return out.toString();
     }
 
     private static String facts(String context, String offer, List<String> asked, List<Exchange> exchanges, String weak) {
@@ -188,13 +240,16 @@ public final class Prompts {
     private static final Map<String, List<String>> OPENINGS = Map.of(
             "fr", List.of("D’accord", "Je vois", "Compris", "Entendu"),
             "en", List.of("Okay", "I see", "Understood", "Got it"),
+            "it", List.of("D’accordo", "Capisco", "Chiaro", "Va bene"),
+            "es", List.of("De acuerdo", "Entiendo", "Claro", "Muy bien"),
+            "de", List.of("In Ordnung", "Verstehe", "Klar", "Gut"),
             "ar", List.of("طيّب", "فهمت", "واضح", "حسنًا"),
             "tn", List.of("باهي", "فهمتك", "واضح", "إيه نعم"));
 
     /** The voice call, at each pause: a tiny answer, read by the call before it takes its turn. */
     static String listenSystem(String language, int position) {
         String how = switch (language(language)) {
-            case "en" -> "in simple English";
+            case "en", "it", "es", "de" -> "in simple " + NATIVE.get(language(language));
             case "ar" -> ARABIC;
             case "tn" -> DERJA;
             default -> "en français simple, au « vous »";
@@ -241,8 +296,9 @@ public final class Prompts {
             case "tn" -> system.replace(french, "L’entretien est en derja tunisienne : écris better et other " + DERJA + " (les trous"
                     + " aussi, entre crochets). Écris le reste en français simple, au « vous », sans formule de politesse. La réponse du"
                     + " candidat peut mêler la derja et le français : c’est normal, ne le reprochez pas.");
-            case "en" -> system.replace(french, "L’entretien est en anglais : écris better et other en anglais simple (les trous aussi :"
-                    + " [to complete: …]). Écris le reste en français simple, au « vous », sans formule de politesse.");
+            case "en", "it", "es", "de" -> system.replace(french, "L’entretien est en " + EUROPEAN.get(language(language)) + " : écris TOUT"
+                    + " le JSON (commentaires, better, other, verdict, points forts, conseils) en " + NATIVE.get(language(language))
+                    + " simple, en parlant au candidat, sans formule de politesse. Les trous aussi : " + BLANK.get(language(language)) + ".");
             default -> system;
         };
     }

@@ -17,7 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import java.math.BigDecimal;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.RequestParam;
 import tn.nextrole.ai.AiProperties;
+import tn.nextrole.ai.model.UsageRecorder;
 import tn.nextrole.ai.model.Scrubber;
 import tn.nextrole.platform.web.ApiException;
 import tn.nextrole.platform.web.RateLimiter;
@@ -40,6 +44,8 @@ class SpeakController {
 
     private static final Logger log = LoggerFactory.getLogger(SpeakController.class);
     private static final int MAX_CHARS = 600;
+    /** The provider's name in ai.prices. */
+    static final String AZURE = "Azure Speech";
     private static final int CACHE = 300;
     /** 20 % slower than the default: the default voices read questions too fast (user, 2026-11-25). */
     static final String RATE = "-20%";
@@ -48,12 +54,17 @@ class SpeakController {
     static final Map<String, String> VOICES = Map.of(
             "fr", "fr-FR-DeniseNeural",
             "en", "en-US-JennyNeural",
+            "it", "it-IT-ElsaNeural",
+            "es", "es-ES-ElviraNeural",
+            "de", "de-DE-KatjaNeural",
             "ar", "ar-TN-ReemNeural");
-    private static final Map<String, String> TAGS = Map.of("fr", "fr-FR", "en", "en-US", "ar", "ar-TN");
+    private static final Map<String, String> TAGS = Map.of("fr", "fr-FR", "en", "en-US", "it", "it-IT", "es", "es-ES", "de", "de-DE",
+            "ar", "ar-TN");
 
     private final AiProperties.Azure azure;
     private final RestClient http;
     private final RateLimiter limits;
+    private final UsageRecorder usage;
     private final Map<String, byte[]> cache = new LinkedHashMap<>(64, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, byte[]> eldest) {
@@ -61,7 +72,8 @@ class SpeakController {
         }
     };
 
-    SpeakController(AiProperties properties, RateLimiter limits) {
+    SpeakController(AiProperties properties, RateLimiter limits, UsageRecorder usage) {
+        this.usage = usage;
         this.azure = properties.azure();
         this.http = azure.enabled() ? ServiceClients.create(azure.baseUrl(), Duration.ofSeconds(20)) : null;
         this.limits = limits;
@@ -73,7 +85,8 @@ class SpeakController {
     }
 
     @PostMapping(path = "/api/ai/speak", produces = "audio/mpeg")
-    ResponseEntity<byte[]> speak(@AuthenticationPrincipal Jwt jwt, @RequestBody SpeakBody body) {
+    ResponseEntity<byte[]> speak(@AuthenticationPrincipal Jwt jwt, @RequestBody SpeakBody body,
+                                 @RequestParam(name = "session", required = false) UUID session) {
         if (!azure.enabled()) {
             throw ApiException.unavailable("tts_unavailable", "La voix du serveur n’est pas configurée.");
         }
@@ -92,7 +105,18 @@ class SpeakController {
             audio = cache.get(key);
         }
         if (audio == null) {
-            audio = synthesize(lang, text);
+            // Azure bills the characters it reads (the SSML marks aside); a cached question costs nothing.
+            long started = System.currentTimeMillis();
+            UUID user = UUID.fromString(jwt.getSubject());
+            try {
+                audio = synthesize(lang, text);
+            } catch (ApiException e) {
+                usage.record(UsageRecorder.Line.units("tts", user, "voice.speak", AZURE, VOICES.get(lang), false, "unavailable",
+                        null, "character", System.currentTimeMillis() - started, session, lang));
+                throw e;
+            }
+            usage.record(UsageRecorder.Line.units("tts", user, "voice.speak", AZURE, VOICES.get(lang), true, null,
+                    BigDecimal.valueOf(text.length()), "character", System.currentTimeMillis() - started, session, lang));
             synchronized (cache) {
                 cache.put(key, audio);
             }

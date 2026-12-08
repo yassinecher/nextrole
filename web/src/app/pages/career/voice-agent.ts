@@ -1,5 +1,6 @@
 import { Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { Api, messageOf } from '../../core/api';
+import { langTag } from '../../core/bidi';
 import { Icon, IconName } from '../../core/icons';
 import { Router } from '@angular/router';
 import { guardAudio, holdRecorder, holdStream } from '../../core/audio';
@@ -14,6 +15,9 @@ const WORDS: Record<SpeechLang, { ok: string; again: string; end: string }> = {
   fr: { ok: 'D’accord.', again: 'Je n’ai pas bien entendu. Vous pouvez répéter ?', end: 'Merci, l’entretien est terminé. Regardez ce que j’ai retenu, puis créez votre CV.' },
   en: { ok: 'Okay.', again: 'Sorry, I did not catch that. Could you say it again?', end: 'Thank you, the interview is over. Check what I kept, then create your CV.' },
   ar: { ok: 'حسنًا.', again: 'لم أسمعك جيدًا. هل يمكنك أن تعيد؟', end: 'شكرًا لك، انتهت المقابلة. راجع ما احتفظت به، ثم أنشئ سيرتك الذاتية.' },
+  it: { ok: 'D’accordo.', again: 'Non ho sentito bene. Può ripetere?', end: 'Grazie, il colloquio è finito.' },
+  es: { ok: 'De acuerdo.', again: 'No le he oído bien. ¿Puede repetir?', end: 'Gracias, la entrevista ha terminado.' },
+  de: { ok: 'In Ordnung.', again: 'Ich habe Sie nicht gut verstanden. Können Sie das wiederholen?', end: 'Danke, das Gespräch ist beendet.' },
 };
 
 /**
@@ -37,7 +41,7 @@ const WORDS: Record<SpeechLang, { ok: string; again: string; end: string }> = {
           <span class="ring r1"></span><span class="ring r2"></span><span class="core"><svg [nrIcon]="icon()"></svg></span>
         </button>
         <p class="va-state" aria-live="polite">{{ stateText() }}</p>
-        <p class="va-q" [attr.lang]="lang() === 'ar' ? 'ar' : null" [attr.dir]="lang() === 'ar' ? 'rtl' : null">{{ done() ? words().end : question() }}</p>
+        <p class="va-q" [attr.lang]="tag(lang())" dir="auto">{{ done() ? words().end : question() }}</p>
         @if (heard() && !done()) { <p class="va-heard">« {{ heard() }} »</p> }
         @if (error()) { <p class="va-err" role="alert">{{ error() }}</p> }
       </div>
@@ -110,6 +114,7 @@ export class VoiceAgent {
   readonly theme = input('');
   readonly step = input('');
   readonly progress = input(0);
+  protected readonly tag = langTag;
   readonly lang = input<SpeechLang>('fr');
   /** True while the page sends the answer and the AI reads it. */
   readonly thinking = input(false);

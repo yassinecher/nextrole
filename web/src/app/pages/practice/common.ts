@@ -40,8 +40,17 @@ export interface Question {
   answeredAt: string | null; feedback: Feedback | null; feedbackAt: string | null; feedbackError: string | null;
   metrics: SpokenMetrics | null; takes: number;
 }
-/** fr, en, ar (standard Arabic, fusha) or tn (Tunisian Derja, in Arabic letters). */
-export type SessionLang = 'fr' | 'en' | 'ar' | 'tn';
+/** fr, en, it, es, de, ar (standard Arabic, fusha) or tn (Tunisian Derja, in Arabic letters). */
+export type SessionLang = 'fr' | 'en' | 'it' | 'es' | 'de' | 'ar' | 'tn';
+/** guided: hints and a feedback after each answer; real: no hint, everything in the report at the end. */
+export type Style = 'guided' | 'real';
+export const STYLE_LABEL: Record<Style, string> = { guided: 'Guidé', real: 'Entretien réel' };
+/** « en italien »: the interview's language, as the pages say it. */
+export const LANG_IN: Record<SessionLang, string> = {
+  fr: 'en français', en: 'en anglais', it: 'en italien', es: 'en espagnol', de: 'en allemand', ar: 'en arabe standard', tn: 'en derja',
+};
+/** The detailed report at the end of a session, in the interview's language. */
+export interface Report { verdict: string; strengths: string[]; improve: string[]; recruiter: string; next: string[] }
 
 export interface Session {
   id: string; source: 'general' | 'offer' | 'bank' | 'exercise'; title: string; offerId: string | null; exerciseId: string | null;
@@ -53,11 +62,15 @@ export interface Session {
       /** A call: how long the candidate spoke, how long the AI did, and how long it took to answer. */
       seconds?: number; aiSeconds?: number; aiDelay?: number;
     };
+    report?: Report;
   } | null;
   createdAt: string; finishedAt: string | null; planned: number; questions: Question[];
+  /** Absent on sessions read before phase 4: guided. */
+  style?: Style;
 }
 export interface SessionItem {
   id: string; source: string; title: string; mode: string; status: string; createdAt: string; total: number; answered: number; score: number | null;
+  style?: Style; language?: SessionLang;
 }
 
 const decimal = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -116,9 +129,9 @@ export class PracticeTabs {}
         <hr class="divider">
         <div class="grid2">
           <div class="col" style="gap: 6px"><b class="t13">Points forts</b>
-            @for (s of f.strengths; track $index) { <span class="li"><svg nrIcon="check"></svg>{{ s }}</span> } @empty { <span class="c11 c-sec">—</span> }</div>
+            @for (s of f.strengths; track $index) { <span class="li" dir="auto"><svg nrIcon="check"></svg>{{ s }}</span> } @empty { <span class="c11 c-sec">—</span> }</div>
           <div class="col" style="gap: 6px"><b class="t13">À faire la prochaine fois</b>
-            @for (s of f.improve; track $index) { <span class="li"><svg nrIcon="arrow-right"></svg>{{ s }}</span> } @empty { <span class="c11 c-sec">—</span> }</div>
+            @for (s of f.improve; track $index) { <span class="li" dir="auto"><svg nrIcon="arrow-right"></svg>{{ s }}</span> } @empty { <span class="c11 c-sec">—</span> }</div>
         </div>
       }
     }

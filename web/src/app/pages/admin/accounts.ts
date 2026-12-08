@@ -42,7 +42,7 @@ const ROLE_LABEL: Record<Role, string> = { candidate: 'Candidat', coach: 'Coach'
         @if (error()) {
           <div class="callout danger" role="alert">{{ error() }}</div>
         } @else if (!page()) {
-          <div class="loading" aria-live="polite"><span class="spin"></span>Chargement…</div>
+          <div class="loading sk" aria-live="polite"><span class="spin"></span>Chargement…</div>
         } @else {
           @let p = page()!;
           <div class="card-h"><h2 class="h16">{{ plural(p.total, 'compte', 'comptes') }}</h2><span class="c11 c-sec">{{ counts() }}</span></div>

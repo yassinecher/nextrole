@@ -38,7 +38,7 @@ const month = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' 
       @if (loadError()) {
         <div class="callout danger" role="alert">{{ loadError() }} <button class="btn btn-secondary btn-sm" type="button" (click)="load()">Réessayer</button></div>
       } @else if (!data()) {
-        <div class="loading" aria-live="polite"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk" aria-live="polite"><span class="spin"></span>Chargement…</div>
       } @else {
         @let d = data()!;
         @if (!d.providers.length) {

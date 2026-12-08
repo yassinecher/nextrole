@@ -77,7 +77,7 @@ import { Detail } from './model';
       } @else if (error()) {
         <p class="callout danger" role="alert">{{ error() }}</p>
       } @else {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       }
     </main>
   `,

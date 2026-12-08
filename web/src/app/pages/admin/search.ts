@@ -87,7 +87,7 @@ const STATUS: Record<Run['status'], string> = { queued: 'En attente', running: '
           </div>
         </div>
       } @else if (!error()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       }
     </main>
     <nr-confirm [(ask)]="ask" />

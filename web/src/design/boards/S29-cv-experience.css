@@ -12,7 +12,7 @@
 .hl.on{background:#d7f968;border-color:#d7f968;color:#182c25}
 .zoom{background:#fff;border:1px solid #e2e8e3;border-radius:10px;box-shadow:0 6px 16px rgba(24,44,37,.08);padding:18px;display:flex;flex-direction:column;gap:4px;font-family:Inter,system-ui,sans-serif}
 .zoom h4{margin:0 0 4px;font:700 10px/12px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#2f7053;border-bottom:1px solid #e2e8e3;padding-bottom:4px}
-.zoom ul{margin:4px 0 0;padding-left:16px;font:400 12px/18px var(--font)}
+.zoom ul{margin:4px 0 0;padding-inline-start:16px;font:400 12px/18px var(--font)}
 .savebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-radius:12px;background:#fff;border:1px solid #cdd6cf;box-shadow:0 6px 16px rgba(24,44,37,.08)}
 .sug{border:1px solid #cdd6cf;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;background:#fff}
 .del{text-decoration:line-through;color:var(--text-secondary)}

@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import tn.nextrole.account.AccountProperties;
+import tn.nextrole.account.analytics.Analytics;
 import tn.nextrole.platform.db.Rls;
 import tn.nextrole.platform.security.Role;
 
@@ -37,7 +38,11 @@ public class SessionService {
     private final AccountProperties properties;
     private final SecureRandom random = new SecureRandom();
 
-    SessionService(JdbcClient jdbc, Rls rls, AccountProperties properties) {
+    /** §8 C: an account used today counts once among the day's active accounts. */
+    private final Analytics analytics;
+
+    SessionService(JdbcClient jdbc, Rls rls, AccountProperties properties, Analytics analytics) {
+        this.analytics = analytics;
         this.jdbc = jdbc;
         this.rls = rls;
         this.properties = properties;
@@ -82,6 +87,9 @@ public class SessionService {
                         .update();
             }
             return user;
+        }).map(u -> {
+            analytics.accountActive(u.userId());
+            return u;
         });
     }
 

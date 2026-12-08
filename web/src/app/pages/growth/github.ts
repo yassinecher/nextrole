@@ -21,7 +21,7 @@ interface Edit { title: string; text: string; dates: string; tools: string[] }
     .tools { display: flex; gap: 10px; flex-wrap: wrap }
     .tools label { flex-direction: row; align-items: center }
     textarea { height: auto; min-height: 64px; padding: 10px; font: inherit }
-    ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px }
+    ul { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px }
   `,
   template: `
     <main class="main">
@@ -30,7 +30,7 @@ interface Edit { title: string; text: string; dates: string; tools: string[] }
         <div class="callout danger" role="alert"><span class="grow">{{ error() }}</span>
           <button class="btn btn-secondary btn-sm" type="button" (click)="load()">Réessayer</button></div>
       } @else if (!account()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else if (!account()!.linked || changing()) {
         <form class="card" style="max-width: 560px; gap: 14px" (ngSubmit)="declare()">
           <h2 class="h16">Quel est votre compte GitHub ?</h2>

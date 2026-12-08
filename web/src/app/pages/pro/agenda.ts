@@ -64,7 +64,7 @@ function mondayOf(d: Date): Date {
               </div>
             }
           </div>
-          <div class="lgd"><span><i style="background: #e6f0ea; border-left: 3px solid #2f7053"></i>Confirmée</span>
+          <div class="lgd"><span><i style="background: #e6f0ea; border-inline-start: 3px solid #2f7053"></i>Confirmée</span>
             <span><i style="background: #fdf8ea; border: 1px dashed #d9a520"></i>À confirmer</span>
             <span><i style="background: repeating-linear-gradient(135deg,#f6f8f6 0,#f6f8f6 3px,#fff 3px,#fff 6px); border: 1px solid var(--border-default)"></i>Libre à la réservation</span></div>
         </div>

@@ -120,6 +120,14 @@ if (home.json?.pass || home.json?.freeLeft > 0) {
   }
 }
 
+// Phase 4: interview types and languages are checked without an AI call (a 400 comes before any question is written).
+check('candidat : type d’entretien inconnu refusé', (await candidate.call('POST', '/api/coach/practice/sessions',
+  { source: 'general', count: 1, language: 'de', style: 'zz' })).status, 400);
+check('candidat : langue inconnue refusée', (await candidate.call('POST', '/api/coach/practice/sessions',
+  { source: 'general', count: 1, language: 'pt', style: 'real' })).status, 400);
+const progress = await candidate.call('GET', '/api/coach/practice/progress');
+check('candidat : mes progrès', progress.status, 200);
+
 // Phase 2b: coaching. The E2E coach applies once and the admin approves (both only the first time);
 // a format and weekly hours exist; the candidate finds the coach and its free slots. Nothing is booked.
 const coachId = (await coach.call('GET', '/api/account/me')).json?.id;
@@ -198,11 +206,82 @@ const offers = await candidate.call('GET', '/api/career/search?zone=all&limit=5'
 check('candidat : offres de la recherche', offers.status, 200, `${offers.json?.total ?? '?'} offre(s)`);
 const radar = await candidate.call('GET', '/api/career/search/companies');
 check('candidat : radar des entreprises', radar.status, 200, `${radar.json?.total ?? '?'} entreprise(s)`);
+// Phase 3: filters read from what the offers state, the score explained, an employer's page
+const fa = offers.json?.facets ?? {};
+check('candidat : filtres des offres', offers.status === 200 && Array.isArray(fa.countries) && Array.isArray(fa.modes) && Array.isArray(fa.skills), true,
+  `${fa.countries?.length ?? '?'} pays, ${fa.modes?.length ?? '?'} mode(s), ${fa.skills?.length ?? '?'} compétence(s)`);
+const byCountry = await candidate.call('GET', '/api/career/search?zone=all&limit=5&country=mine&mode=remote');
+check('candidat : filtre pays et mode', byCountry.status, 200, `${byCountry.json?.total ?? '?'} offre(s)`);
+const firstCo = radar.json?.items?.find((c) => c.slug);
+if (firstCo) {
+  const coPage = await candidate.call('GET', `/api/career/search/companies/${encodeURIComponent(firstCo.slug)}`);
+  check('candidat : page entreprise', coPage.status === 200 && coPage.json?.offers >= 1, true, `${firstCo.name} : ${coPage.json?.offers ?? '?'} offre(s)`);
+}
+check('candidat : entreprise inconnue', (await candidate.call('GET', '/api/career/search/companies/zz-aucune-entreprise')).status, 404);
+check('sans session : page entreprise refusée', (await anonymous.call('GET', '/api/career/search/companies/zz')).status, 401);
+// Phase 4: the career assistant. Its history is read; a message is not sent (it would use the candidate's AI allowance).
+const threads = await candidate.call('GET', '/api/career/assistant/threads');
+check('candidat : conversations de l’assistant', threads.status === 200 && Array.isArray(threads.json), true, `${threads.json?.length ?? '?'} conversation(s)`);
+check('candidat : message vide refusé', (await candidate.call('POST', '/api/career/assistant/messages', { text: '  ' })).status, 400);
+check('candidat : conversation inconnue', (await candidate.call('GET', '/api/career/assistant/threads/00000000-0000-4000-8000-000000000000')).status, 404);
+check('sans session : assistant refusé', (await anonymous.call('GET', '/api/career/assistant/threads')).status, 401);
+// Phase 5: notifications, support and working abroad, read only (no request is opened, nothing is sent).
+const bell = await candidate.call('GET', '/api/account/notifications/unread');
+check('candidat : cloche des notifications', bell.status, 200, `${bell.json?.unread ?? '?'} non lue(s)`);
+check('candidat : choix des notifications', (await candidate.call('GET', '/api/account/notifications/preferences')).status, 200);
+check('sans session : notifications refusées', (await anonymous.call('GET', '/api/account/notifications')).status, 401);
+const helpInfo = await anonymous.call('GET', '/api/account/support/info');
+check('visiteur : page Aide', helpInfo.status, 200, `e-mail ${helpInfo.json?.emailActive ? 'actif' : 'non envoyé'}, SMS ${helpInfo.json?.smsActive ? 'actif' : 'non envoyé'}`);
+await anonymous.call('GET', '/api/csrf');
+check('visiteur : demande sans e-mail refusée', (await anonymous.call('POST', '/api/account/support/contact', { topic: 'other', subject: 'Test', text: 'x' })).status, 400);
+check('candidat : mes demandes', (await candidate.call('GET', '/api/account/support/requests')).status, 200);
+check('candidat : support admin refusé', (await candidate.call('GET', '/api/account/admin/support')).status, 403);
+const supportAdmin = await admin.call('GET', '/api/account/admin/support?status=open');
+check('admin : demandes de support', supportAdmin.status, 200, `${supportAdmin.json?.counts?.open ?? '?'} en attente`);
+const providers = await admin.call('GET', '/api/account/admin/notifications');
+check('admin : envoi des notifications', providers.status, 200, `e-mail ${providers.json?.email?.effective ?? '?'}, SMS ${providers.json?.sms?.effective ?? '?'}`);
+const abroad = await candidate.call('GET', '/api/career/abroad');
+check('candidat : travailler à l’étranger', abroad.status === 200 && (abroad.json?.countries ?? []).length >= 5, true,
+  `${abroad.json?.countries?.length ?? '?'} pays, sources du ${abroad.json?.checked ?? '?'}`);
+const france = await candidate.call('GET', '/api/career/abroad/FR');
+check('candidat : liste France (sources officielles)', france.status === 200
+  && (france.json?.country?.sources ?? []).every((x) => x.url.startsWith('https://')), true);
+check('candidat : pays inconnu', (await candidate.call('GET', '/api/career/abroad/ZZ')).status, 404);
 const searchAdmin = await admin.call('GET', '/api/career/admin/search');
 check('admin : recherche approfondie', searchAdmin.status, 200, `${searchAdmin.json?.counts?.jobs ?? '?'} offre(s), programmation ${searchAdmin.json?.cron ?? '?'}`);
 check('candidat : recherche admin refusée', (await candidate.call('GET', '/api/career/admin/search')).status, 403);
 const careerFigures = await admin.call('GET', '/api/career/admin/overview');
 check('admin : chiffres de career', careerFigures.status, 200, `${careerFigures.json?.cvs ?? '?'} CV, ${careerFigures.json?.applications ?? '?'} candidature(s)`);
+
+// « Mes 8 dernières semaines »: the candidate's own figures, counted by career
+const myStats = await candidate.call('GET', '/api/career/stats');
+check('candidat : mes chiffres', myStats.status === 200 && (myStats.json?.weeks ?? []).length === 8, true,
+  `${myStats.json?.total ?? '?'} candidature(s), ${myStats.json?.sent ?? '?'} envoyée(s)`);
+
+// Plans: billing off, everyone on Free; the limits are counted by ai, on the server.
+const plans = await candidate.call('GET', '/api/account/plans');
+check('candidat : forfaits', plans.status, 200, `forfait ${plans.json?.current ?? '?'}, paiement ${plans.json?.billingEnabled ? 'ACTIF' : 'désactivé'}`);
+check('candidat : forfait Gratuit, paiement désactivé', plans.json?.current === 'free' && plans.json?.billingEnabled === false, true);
+const usage = await candidate.call('GET', '/api/ai/usage/me');
+check('candidat : utilisation de l’IA', usage.status, 200,
+  (usage.json?.windows ?? []).map((w) => `${w.key === 'day' ? 'jour' : 'semaine'} ${w.percent} %`).join(', '));
+check('candidat : utilisation sans détail (budget en %)', !!usage.json && !('meters' in usage.json) && (usage.json.windows ?? []).length === 2, true);
+check('candidat : forfaits admin refusés', (await candidate.call('GET', '/api/account/admin/plans')).status, 403);
+const adminPlans = await admin.call('GET', '/api/account/admin/plans');
+check('admin : forfaits', adminPlans.status, 200, (adminPlans.json?.plans ?? []).map((p) => `${p.code} ${p.status}`).join(', '));
+// Only while billing is off: then the server refuses, and nothing changes.
+if (adminPlans.json?.billingEnabled === false) {
+  check('admin : Pro ne s’active pas (paiement désactivé)', (await admin.call('PUT', '/api/account/admin/plans/pro', { status: 'active' })).status, 409);
+}
+const planCosts = await admin.call('GET', '/api/ai/admin/usage/plans');
+check('admin : coût par forfait', planCosts.status, 200, `${planCosts.json?.plans?.length ?? '?'} forfait(s)`);
+const call = await candidate.call('POST', '/api/ai/voice/sessions', { mode: 'own' });
+check('candidat : appel vocal ouvert', [200, 429].includes(call.status), true, call.status === 200 ? `${Math.round(call.json.grantedSeconds / 60)} min accordées` : 'limite atteinte');
+if (call.status === 200) {
+  check('candidat : battement', (await candidate.call('POST', `/api/ai/voice/sessions/${call.json.id}/beat`, {})).status, 200);
+  const ended = await candidate.call('POST', `/api/ai/voice/sessions/${call.json.id}/end`, { reason: 'done' });
+  check('candidat : appel fermé', ended.status === 200 && ended.json?.stop === true, true, `${ended.json?.usedSeconds ?? '?'} s comptées`);
+}
 
 check('coach : déconnexion', (await coach.call('POST', '/api/account/auth/logout')).status, 204);
 check('coach : /me après déconnexion', (await coach.call('GET', '/api/account/me')).status, 401);

@@ -53,7 +53,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!data()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let d = data()!;
         <div class="grid4">
@@ -85,8 +85,8 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
               <div class="card-h"><h2 class="h16">Paiements de {{ monthShort(d.month) }}</h2><span class="c11m c-sec">{{ d.lines.length }}</span></div>
               @if (d.lines.length) {
                 <div class="tbl-box"><table class="tbl">
-                  <thead><tr><th scope="col">Date</th><th scope="col">Client</th><th scope="col" style="text-align: right">Payé</th>
-                    <th scope="col" style="text-align: right">Pour vous</th><th scope="col">Versement</th></tr></thead>
+                  <thead><tr><th scope="col">Date</th><th scope="col">Client</th><th scope="col" style="text-align: end">Payé</th>
+                    <th scope="col" style="text-align: end">Pour vous</th><th scope="col">Versement</th></tr></thead>
                   <tbody>
                     @for (l of pageOf(d.lines, pgLines(), 20); track l.id) {
                       <tr>

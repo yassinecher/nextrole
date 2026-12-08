@@ -86,7 +86,7 @@ const ROLES: Record<string, string> = { system: 'Système', anon: 'Visiteur', ca
         @if (error()) {
           <div class="callout danger" role="alert">{{ error() }}</div>
         } @else if (loading() && !entries().length) {
-          <div class="loading" aria-live="polite"><span class="spin"></span>Chargement…</div>
+          <div class="loading sk" aria-live="polite"><span class="spin"></span>Chargement…</div>
         } @else if (!entries().length) {
           <p class="b13 c-sec">Aucune entrée.</p>
         } @else {

@@ -25,5 +25,8 @@ class AccountEvents implements EventHandler {
     public void handle(Event event) {
         UUID user = UUID.fromString(event.payload().get("userId").asString());
         jdbc.sql("delete from ai.usage where user_id = ?").param(user).update();
+        jdbc.sql("delete from ai.interviews where user_id = ?").param(user).update();
+        jdbc.sql("delete from ai.voice_sessions where user_id = ?").param(user).update();
+        jdbc.sql("delete from ai.user_plans where user_id = ?").param(user).update();
     }
 }

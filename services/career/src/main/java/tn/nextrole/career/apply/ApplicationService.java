@@ -367,7 +367,8 @@ public class ApplicationService {
             }
         } catch (ApiException e) {
             log.warn("No CV plan from the AI: {} {}", e.status(), e.code());
-            aiError = CV_FALLBACK;
+            // The plan's limit: said as it is, the CV is still made from the main one.
+            aiError = "quota_reached".equals(e.code()) ? e.getMessage() : CV_FALLBACK;
         }
         OfferCv.Plan built = OfferCv.build(main.tree(), lang, offer, skillsOf(a, vocab), plan, vocab);
         tx.executeWithoutResult(s -> {

@@ -160,7 +160,10 @@ class AiFlowTest extends ServiceIntegrationTest {
         assertThat(answer.statusCode()).as(answer.body()).isEqualTo(200);
         assertThat(read(answer).get("text").asString()).isEqualTo("Bonjour, je suis développeuse.");
         assertThat(VOICE.getLast()).isEqualTo("lang=fr 10");
-        // A piece of a voice call: the words before it help the transcription
+        // A piece of a voice call: only inside an open call; the words before it help the transcription
+        assertThat(upload("/api/ai/voice?lang=fr&live=true", "audio", "p.webm", "OggS".getBytes(StandardCharsets.UTF_8), user)
+                .statusCode()).isEqualTo(429);
+        assertThat(post("/api/ai/voice/sessions", Map.of("mode", "own"), user).statusCode()).isEqualTo(200);
         var piece = read(upload("/api/ai/voice?lang=fr&live=true&context=" + java.net.URLEncoder.encode("Spring Boot & Angular", StandardCharsets.UTF_8),
                 "audio", "p.webm", "OggS".getBytes(StandardCharsets.UTF_8), user));
         assertThat(piece.get("spans").get(0).get(1).asDouble()).isEqualTo(3.9);
@@ -198,6 +201,9 @@ class AiFlowTest extends ServiceIntegrationTest {
     void callGetsShortLivedDoors() {
         String user = bearer(UUID.randomUUID(), "candidate", "ai");
         assertThat(read(get("/api/ai/live", user)).get("enabled").asBoolean()).isTrue();
+        // No door outside an open call (the plan's voice minutes)
+        assertThat(post("/api/ai/live", Map.of("lang", "fr"), user).statusCode()).isEqualTo(429);
+        assertThat(post("/api/ai/voice/sessions", Map.of("mode", "live"), user).statusCode()).isEqualTo(200);
 
         // The ear: text only, the names of the CV, the session's language (Arabic: Tunisian Arabic, for fusha and Derja)
         JsonNode ear = read(post("/api/ai/live", Map.of("lang", "fr", "words", List.of("Spring Boot", "ali@example.com")), user));

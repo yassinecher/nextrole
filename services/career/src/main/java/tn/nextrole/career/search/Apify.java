@@ -131,8 +131,36 @@ public class Apify {
         }
     }
 
-    /** Runs an actor and waits for its dataset (Apify answers within 300 s). */
+    /** §8: each run is counted in Admin › Consommation (Apify bills per result; its price is set there). */
+    private tn.nextrole.career.clients.UsageClient usage;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void usage(tn.nextrole.career.clients.UsageClient usage) {
+        this.usage = usage;
+    }
+
     private JsonNode run(String actor, ObjectNode input, int maxItems) throws IOException {
+        long started = System.currentTimeMillis();
+        try {
+            JsonNode items = runOnce(actor, input, maxItems);
+            count(actor, true, null, items.size(), started);
+            return items;
+        } catch (IOException e) {
+            count(actor, false, e.getMessage(), null, started);
+            throw e;
+        }
+    }
+
+    /** results null: unknown (a failed run may still have used paid time): the line stays incomplete. */
+    private void count(String actor, boolean ok, String error, Integer results, long started) {
+        if (usage != null) {
+            usage.record("search.apify", "Apify", actor, ok, error, results == null ? null : java.math.BigDecimal.valueOf(results), "result", null,
+                    System.currentTimeMillis() - started);
+        }
+    }
+
+    /** Runs an actor and waits for its dataset (Apify answers within 300 s). */
+    private JsonNode runOnce(String actor, ObjectNode input, int maxItems) throws IOException {
         URI uri = URI.create(API + actor + "/run-sync-get-dataset-items?format=json&clean=true&timeout=280&maxItems=" + maxItems);
         HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(320))
                 .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")

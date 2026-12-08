@@ -13,7 +13,7 @@
 .b>span{font:400 11px/14px var(--font);color:#5f6b65}
 .sys{border:1px solid #f0dcaa;background:#fdf8ea;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
 .cmp{border-top:1px solid var(--border-default);padding:14px 18px;display:flex;flex-direction:column;gap:10px}
-.kv{display:flex;justify-content:space-between;gap:12px;font:400 13px/18px var(--font);padding:6px 0}.kv span{color:#5f6b65}.kv b{text-align:right}
+.kv{display:flex;justify-content:space-between;gap:12px;font:400 13px/18px var(--font);padding:6px 0}.kv span{color:#5f6b65}.kv b{text-align: end}
 .sh{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--border-default)}
 .sh:first-of-type{border-top:0}
 .back-m{display:none}

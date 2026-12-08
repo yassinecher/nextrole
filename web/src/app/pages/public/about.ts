@@ -119,7 +119,7 @@ import { Icon } from '../../core/icons';
           <div style="display: flex; flex-direction: column; gap: 10px"><a class="brand" routerLink="/" style="display: inline-flex">nextrole<svg nrIcon="arrow-up-right"></svg></a>
             <span class="fn">Votre prochain poste. © 2026 nextrole</span></div>
           <div style="display: flex; flex-direction: column; gap: 14px; align-items: flex-end">
-            <nav aria-label="Pied de page"><a routerLink="/" fragment="parcours">Le parcours</a><a routerLink="/devenir-coach">Pour les coachs</a><a routerLink="/a-propos">À propos</a><a routerLink="/confidentialite">Confidentialité</a><a routerLink="/connexion">Se connecter</a></nav>
+            <nav aria-label="Pied de page"><a routerLink="/" fragment="parcours">Le parcours</a><a routerLink="/devenir-coach">Pour les coachs</a><a routerLink="/a-propos">À propos</a><a routerLink="/confidentialite">Confidentialité</a><a routerLink="/aide">Aide</a><a routerLink="/connexion">Se connecter</a></nav>
             <span class="fn">Noms, offres et chiffres donnés à titre d’exemple.</span></div>
         </footer>
       </div>

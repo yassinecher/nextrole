@@ -7,6 +7,9 @@ import { SpeechLang } from './speech';
 const FILLERS: Record<SpeechLang, string[]> = {
   fr: ['euh', 'heu', 'hum', 'bah', 'en fait', 'du coup', 'genre'],
   en: ['um', 'uh', 'er', 'erm', 'you know', 'basically'],
+  it: ['ehm', 'ehmm', 'cioè', 'tipo', 'allora', 'insomma'],
+  es: ['eh', 'em', 'este', 'o sea', 'pues', 'bueno'],
+  de: ['äh', 'ähm', 'hm', 'halt', 'sozusagen', 'also'],
   ar: ['يعني', 'أمم', 'أممم', 'ممم', 'إيه', 'هاكا', 'أه'],
 };
 

@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Api, ApiError, messageOf } from '../../core/api';
 import { fmtDayShort } from '../../core/format';
 import { Icon } from '../../core/icons';
@@ -16,7 +16,7 @@ interface Row { key: string; id: string; mine: boolean; kind: Kind; text: string
 /** S37: every question of the sessions and the candidate's own; pick some for a new session. */
 @Component({
   selector: 'nr-practice-bank',
-  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, PracticeTabs, Pager],
+  imports: [FormsModule, Icon, Modal, Confirm, PracticeTabs, Pager],
   template: `
     <main class="main">
       <nr-practice-tabs />
@@ -30,7 +30,7 @@ interface Row { key: string; id: string; mine: boolean; kind: Kind; text: string
         </div>
       </div>
       @if (error()) {
-        <div class="callout danger" role="alert">{{ error() }}@if (needsPass()) { <a class="c11s" routerLink="/app/pass"> Voir les pass</a> }</div>
+        <div class="callout danger" role="alert">{{ error() }}</div>
       }
       <div class="card">
         <div class="row wrap" role="group" aria-label="Type de question">
@@ -53,7 +53,7 @@ interface Row { key: string; id: string; mine: boolean; kind: Kind; text: string
       </div>
       <section class="card" aria-label="Questions">
         @if (!loaded()) {
-          <div class="loading"><span class="spin"></span>Chargement…</div>
+          <div class="loading sk"><span class="spin"></span>Chargement…</div>
         } @else if (!visible().length) {
           <p class="b13 c-sec">Aucune question ici. Faites une séance ou ajoutez vos propres questions.</p>
         } @else {

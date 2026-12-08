@@ -76,7 +76,10 @@ class AdminAiController {
     record ChainBody(@NotNull @Size(max = 8) List<UUID> modelIds) {
     }
 
-    record SettingsBody(@Min(1) @Max(10000) int dailyCallsPerUser, @DecimalMin("0") BigDecimal monthlyBudgetUsd) {
+    /** targetCostPerInterviewUsd is changed only when the field is sent (null then removes the target). */
+    record SettingsBody(@Min(1) @Max(10000) int dailyCallsPerUser, @DecimalMin("0") BigDecimal monthlyBudgetUsd,
+                        @DecimalMin("0") BigDecimal targetCostPerInterviewUsd, Boolean setTarget,
+                        @Min(1) @Max(720) Integer abandonAfterHours) {
     }
 
     record DayUsage(String day, long calls, long errors, BigDecimal usd) {
@@ -242,7 +245,8 @@ class AdminAiController {
     @PutMapping("/settings")
     @Transactional
     Catalog.Settings setSettings(@Valid @RequestBody SettingsBody body) {
-        catalog.setSettings(body.dailyCallsPerUser(), body.monthlyBudgetUsd());
+        catalog.setSettings(body.dailyCallsPerUser(), body.monthlyBudgetUsd(), body.targetCostPerInterviewUsd(),
+                Boolean.TRUE.equals(body.setTarget()), body.abandonAfterHours());
         outbox.audit("ai.settings_updated", "ai_settings", null, Map.of("dailyCallsPerUser", body.dailyCallsPerUser()));
         return catalog.settings();
     }

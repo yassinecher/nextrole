@@ -21,6 +21,10 @@ public final class ProfileDoc {
 
     public static final List<String> WORK_MODES = List.of("onsite", "hybrid", "remote");
     public static final List<String> CONTRACTS = List.of("cdi", "cdd", "sivp", "stage", "alternance", "freelance");
+    /** The countries a candidate may prefer (ISO 3166-1 alpha-2), at most {@link #MAX_COUNTRIES}. */
+    public static final List<String> COUNTRIES = List.of("TN", "FR", "DE", "BE", "CH", "LU", "NL", "IT", "ES", "PT", "GB", "IE",
+            "MT", "PL", "SE", "CA", "US", "MA", "DZ", "LY", "EG", "AE", "SA", "QA", "KW", "OM", "BH");
+    public static final int MAX_COUNTRIES = 5;
     public static final List<String> KINDS = List.of("education", "job", "project");
     public static final List<String> LEVELS = List.of("native", "fluent", "professional", "intermediate", "basic");
     private static final Pattern URL = Pattern.compile("https?://[^\\s<>\"]{3,200}");
@@ -43,6 +47,11 @@ public final class ProfileDoc {
         out.put("priorities", text(src, "priorities", 300));
         out.set("workModes", choices(src.get("workModes"), WORK_MODES));
         out.set("contracts", choices(src.get("contracts"), CONTRACTS));
+        ArrayNode countries = choices(src.get("countries"), COUNTRIES);
+        while (countries.size() > MAX_COUNTRIES) {
+            countries.remove(countries.size() - 1);
+        }
+        out.set("countries", countries);
         out.set("keywords", strings(src.get("keywords"), 15, 40));
         ArrayNode entries = out.putArray("entries");
         for (JsonNode e : list(src.get("entries"), 30)) {

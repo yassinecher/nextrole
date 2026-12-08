@@ -32,7 +32,7 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
     @if (error()) {
       <main class="main"><div class="callout danger" role="alert">{{ error() }}</div></main>
     } @else if (!iv()) {
-      <main class="main"><div class="loading"><span class="spin"></span>Chargement…</div></main>
+      <main class="main"><div class="loading sk"><span class="spin"></span>Chargement…</div></main>
     } @else if (mode() === 'ask') {
       <main class="vchoice">
         <div class="vc-card">
@@ -269,7 +269,7 @@ const FIELDS: { key: 'target' | 'alsoOpen' | 'city' | 'available' | 'priorities'
       .grid-iv > nav { padding: 14px !important; gap: 10px !important; }
       .iv-side { display: none !important; }
       .iv-acts { flex-direction: row; }
-      .iv-acts > * { flex: 1; min-width: 0; padding-left: 8px; padding-right: 8px; }
+      .iv-acts > * { flex: 1; min-width: 0; padding-inline-start: 8px; padding-inline-end: 8px; }
       .vchoice { padding-top: 40px; }
       .iv-log { padding: 14px; max-height: 52vh; min-height: 200px; }
       .iv-box { padding: 12px 14px 14px; }
@@ -362,6 +362,9 @@ export class CareerInterview {
     fr: 'Bonjour ! On commence quand vous voulez.',
     ar: 'مرحبًا! يمكننا أن نبدأ متى شئت.',
     en: 'Hello! We can start whenever you like.',
+    it: 'Buongiorno! Possiamo iniziare quando vuole.',
+    es: '¡Hola! Podemos empezar cuando quiera.',
+    de: 'Hallo! Wir können anfangen, wann Sie möchten.',
   };
 
   protected async tryVoice(): Promise<void> {

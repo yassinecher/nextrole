@@ -32,15 +32,15 @@ interface Form { from: From; sourceId: string; name: string; targetRole: string;
     .meta { display: flex; flex-direction: column; gap: 2px }
     .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto }
     .more { position: relative; display: inline-flex }
-    .drop { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; min-width: 220px; padding: 6px; display: flex; flex-direction: column;
+    .drop { position: absolute; top: calc(100% + 4px); inset-inline-end: 0; z-index: 30; min-width: 220px; padding: 6px; display: flex; flex-direction: column;
       background: #fff; border: 1px solid var(--border-default); border-radius: var(--r-md); box-shadow: var(--sh-overlay) }
     .drop > * { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: var(--r-sm); background: none;
-      font: 400 13px/18px var(--font); color: var(--text-primary); text-align: left; text-decoration: none; cursor: pointer }
+      font: 400 13px/18px var(--font); color: var(--text-primary); text-align: start; text-decoration: none; cursor: pointer }
     .drop > *:hover { background: var(--bg-muted) }
     .drop .del { color: var(--text-danger) }
     .pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
     .pick a { color: inherit; text-decoration: none }
-    .pick button, .pick a { text-align: left; border: 1px solid var(--border-strong); background: #fff; border-radius: 10px; padding: 10px; cursor: pointer;
+    .pick button, .pick a { text-align: start; border: 1px solid var(--border-strong); background: #fff; border-radius: 10px; padding: 10px; cursor: pointer;
       display: flex; flex-direction: column; gap: 4px }
     .pick button.is-on { border-color: #2f7053; background: var(--bg-brand-soft) }
     @media (max-width: 560px) { .pick { grid-template-columns: 1fr } }
@@ -62,7 +62,7 @@ interface Form { from: From; sourceId: string; name: string; targetRole: string;
         <div class="callout danger" role="alert"><span class="grow">{{ error() }}</span>
           <button class="btn btn-secondary btn-sm" type="button" (click)="load()">Réessayer</button></div>
       } @else if (list() === null) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else if (!list()!.length) {
         <div class="empty">
           <b>Pas encore de CV</b>
@@ -320,7 +320,7 @@ const STATUS: Record<Part['status'], { label: string; cls: string }> = {
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (versions() === null) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else if (!versions()!.length) {
         <div class="empty"><b>Pas encore de version</b><span>Enregistrez votre CV : chaque enregistrement garde une version.</span></div>
       } @else {

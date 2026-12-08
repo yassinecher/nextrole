@@ -44,13 +44,13 @@ type For = 'goal' | 'application' | 'text' | 'job';
   imports: [FormsModule, RouterLink, Icon],
   styles: `
     .pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px }
-    .pick button { text-align: left; border: 1px solid var(--border-strong); background: #fff; border-radius: 10px; padding: 10px; cursor: pointer;
+    .pick button { text-align: start; border: 1px solid var(--border-strong); background: #fff; border-radius: 10px; padding: 10px; cursor: pointer;
       display: flex; flex-direction: column; gap: 4px; font: inherit; color: inherit }
     .pick button.is-on { border-color: #2f7053; background: var(--bg-brand-soft) }
     .pick button:disabled { opacity: .55; cursor: not-allowed }
     .part { display: flex; flex-direction: column; gap: 12px }
     .num { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; align-items: center; justify-content: center;
-      background: var(--bg-brand-soft); color: var(--text-brand); font: 600 12px/1 var(--font); margin-right: 6px }
+      background: var(--bg-brand-soft); color: var(--text-brand); font: 600 12px/1 var(--font); margin-inline-end: 6px }
   `,
   template: `
     <main class="main" style="max-width: 860px">
@@ -66,7 +66,7 @@ type For = 'goal' | 'application' | 'text' | 'job';
         <div class="callout danger" role="alert"><span class="grow">{{ error() }}</span>
           <button class="btn btn-secondary btn-sm" type="button" (click)="load()">Réessayer</button></div>
       } @else if (options() === null || cvs() === null) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         <section class="card part">
           <h2 class="h16"><span class="num">1</span>À partir de</h2>
@@ -222,7 +222,7 @@ export class CvTargetNew {
     dl { display: grid; grid-template-columns: minmax(120px, auto) 1fr; gap: 6px 12px; margin: 0 }
     dt { font: 600 12px/18px var(--font); color: var(--text-secondary) }
     dd { margin: 0; font: 400 13px/19px var(--font); overflow-wrap: anywhere }
-    ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font: 400 13px/19px var(--font) }
+    ul { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px; font: 400 13px/19px var(--font) }
     .chips { display: flex; flex-wrap: wrap; gap: 6px }
     .q { font: 600 15px/22px var(--font); margin: 0 }
     @media (max-width: 860px) { .cols { grid-template-columns: 1fr } }
@@ -242,7 +242,7 @@ export class CvTargetNew {
         <div class="callout danger" role="alert"><span class="grow">{{ error() }}</span>
           <button class="btn btn-secondary btn-sm" type="button" (click)="load()">Réessayer</button></div>
       } @else if (t() === null) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let v = t()!;
         <div class="ph">

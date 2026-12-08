@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { NavigationError, PreloadingStrategy, Route, Router } from '@angular/router';
+import { NavigationError, NavigationStart, PreloadingStrategy, Route, Router } from '@angular/router';
 import { EMPTY, Observable, catchError, of, switchMap, timer } from 'rxjs';
 import { Auth } from './auth';
 
@@ -51,4 +51,40 @@ export function reloadOnOldCode(e: NavigationError): void {
     return; // no storage: no way to tell a loop from a first try
   }
   location.assign(e.url);
+}
+
+/** The name of the app's main script in a page (« main-AB12CD.js »); null in development. */
+function mainScript(html: string): string | null {
+  return /<script[^>]+src="([^"]*main-[^"]+\.js)"/.exec(html)?.[1] ?? null;
+}
+
+/**
+ * A deploy shows at once: when the tab comes back to the front, or at a click on a link (at most every 30 s), the
+ * page asks the server which version is live. When it changed, the next page opened is loaded in full from the
+ * server, so the candidate sees the new version without having to refresh. Data is never kept: the API answers
+ * « no-store » and every page asks for it again when it opens.
+ */
+export function watchNewVersion(router: Router): void {
+  const mine = mainScript(document.documentElement.outerHTML);
+  if (!mine) return;
+  let stale = false;
+  let last = 0;
+  const check = async () => {
+    if (stale || Date.now() - last < 30_000) return;
+    last = Date.now();
+    try {
+      const res = await fetch('/index.html', { cache: 'no-store', credentials: 'same-origin' });
+      const live = res.ok ? mainScript(await res.text()) : null;
+      if (live && live !== mine) stale = true;
+    } catch {
+      // Offline: try again later.
+    }
+  };
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void check(); });
+  addEventListener('focus', () => void check());
+  router.events.subscribe((e) => {
+    if (!(e instanceof NavigationStart)) return;
+    if (stale) location.assign(e.url);
+    else void check();
+  });
 }

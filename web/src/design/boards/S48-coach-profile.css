@@ -1,7 +1,7 @@
 .stars{color:#d99a1e;letter-spacing:1px}
 .of{display:grid;grid-template-columns:1fr auto;gap:2px 16px;align-items:center;padding:12px 0;border-top:1px solid var(--border-default)}
 .of:first-of-type{border-top:0}
-.of .p{font:600 15px/20px var(--font);color:#122b26;text-align:right}
+.of .p{font:600 15px/20px var(--font);color:#122b26;text-align: end}
 .rv{display:flex;flex-direction:column;gap:6px;padding:14px 0;border-top:1px solid var(--border-default)}
 .rv:first-of-type{border-top:0}
 .pick{display:flex;flex-direction:column;gap:8px}

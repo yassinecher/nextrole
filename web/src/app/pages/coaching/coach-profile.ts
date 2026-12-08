@@ -23,7 +23,7 @@ import { SlotPicker } from './slot-picker';
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!coach()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let c = coach()!;
         @if (preview) {
@@ -73,7 +73,7 @@ import { SlotPicker } from './slot-picker';
                   <div class="row between wrap"><span class="b13"><span class="stars" aria-label="{{ r.stars }} sur 5">{{ stars(r.stars) }}</span>&ngsp;<b>{{ r.author }}</b> · {{ r.formatTitle }}</span>
                     <span class="c11 c-sec">{{ day(r.createdAt) }}</span></div>
                   @if (r.text) { <p class="b13">{{ r.text }}</p> }
-                  @if (r.reply) { <p class="b12 c-sec" style="padding-left: 12px; border-left: 3px solid #a9cdb7"><b>Réponse du coach :</b> {{ r.reply }}</p> }
+                  @if (r.reply) { <p class="b12 c-sec" style="padding-inline-start: 12px; border-inline-start: 3px solid #a9cdb7"><b>Réponse du coach :</b> {{ r.reply }}</p> }
                 </div>
               } @empty {
                 <p class="b13 c-sec">Pas encore d’avis. Les avis viennent des clients, après une séance terminée.</p>

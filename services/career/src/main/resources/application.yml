@@ -68,6 +68,7 @@ nextrole:
   career:
     ai-url: ${AI_URL:http://ai:8080}
     account-url: ${ACCOUNT_URL:http://account:8080}
+    coach-url: ${COACH_URL:http://coach:8080}
 
 # The deep search: off unless a schedule is given (« - »: only an admin starts it, S19).
 career:

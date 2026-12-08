@@ -348,7 +348,7 @@ public class CvService {
             items.addObject().put("id", "t" + i).put("text", batch.get(i).source());
         }
         String direction = "en".equals(to) ? "du français vers l’anglais" : "de l’anglais vers le français";
-        AiClient.Result result = ai.chat("cv.write", List.of(
+        AiClient.Result result = ai.chat("cv.translate", List.of(
                         new AiClient.Message("system", TRANSLATE_SYSTEM.formatted(direction)),
                         new AiClient.Message("user", json.writeValueAsString(json.createObjectNode().set("items", items)))),
                 4000, 0.2, true, account.nameParts(userId));

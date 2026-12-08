@@ -60,7 +60,7 @@ public class PracticeService {
 
     record SessionView(UUID id, String source, String title, UUID offerId, UUID exerciseId, String language,
                        int thinkSeconds, String mode, String status, JsonNode summary, OffsetDateTime createdAt,
-                       OffsetDateTime finishedAt, int planned, List<QuestionView> questions) {
+                       OffsetDateTime finishedAt, int planned, List<QuestionView> questions, String style) {
     }
 
     record QuestionView(UUID id, int position, String kind, String text, String expects, String answer,
@@ -73,12 +73,22 @@ public class PracticeService {
         }
     }
 
-    record Allowance(PracticeRepository.PassRow pass, int freePerWeek, Integer freeLeft) {
+    /**
+     * @param freePerWeek the limit of the period (the name stays for the pages that read it)
+     * @param period      month: the plan's interviews (ai); week: the former rule, when ai does not answer
+     * @param open        sessions started this month and not finished: they keep their place
+     */
+    record Allowance(PracticeRepository.PassRow pass, int freePerWeek, Integer freeLeft, String period, int open) {
     }
 
     /** What the candidate asked for (S14, S34, S37). */
     record NewSession(String source, Integer count, String language, Integer thinkSeconds, UUID offerId,
-                      List<UUID> questionIds, List<UUID> bankIds, String mode, String focus) {
+                      List<UUID> questionIds, List<UUID> bankIds, String mode, String focus, String style) {
+
+        NewSession(String source, Integer count, String language, Integer thinkSeconds, UUID offerId, List<UUID> questionIds,
+                   List<UUID> bankIds, String mode, String focus) {
+            this(source, count, language, thinkSeconds, offerId, questionIds, bankIds, mode, focus, "guided");
+        }
     }
 
     /** done: the answer sounds over; say: a short sentence that picks up what was said (may be empty). */
@@ -169,10 +179,26 @@ public class PracticeService {
         Optional<PracticeRepository.PassRow> pass = repo.activePass(userId);
         int free = properties.freeSessionsPerWeek();
         if (pass.isPresent()) {
-            return new Allowance(pass.get(), free, null);
+            return new Allowance(pass.get(), free, null, "week", 0);
         }
+        // The plan's interviews per month (ai): a completed one counts, and one started and not finished keeps its place.
+        Optional<AiClient.InterviewQuota> quota = ai.interviewQuota();
+        if (quota.isPresent()) {
+            AiClient.InterviewQuota q = quota.get();
+            if (q.limit() == null) {
+                return new Allowance(null, 0, null, "month", 0);
+            }
+            int open = repo.openSessionsSince(userId, monthStart());
+            return new Allowance(null, q.limit(), (int) Math.max(0, q.limit() - q.completed() - open), "month", open);
+        }
+        // ai does not answer: the former rule, sessions started in 7 days.
         int used = repo.freeSessionsSince(userId, OffsetDateTime.now().minusDays(7));
-        return new Allowance(null, free, Math.max(0, free - used));
+        return new Allowance(null, free, Math.max(0, free - used), "week", 0);
+    }
+
+    private static OffsetDateTime monthStart() {
+        return java.time.ZonedDateTime.now(java.time.ZoneId.of("Africa/Tunis")).truncatedTo(java.time.temporal.ChronoUnit.DAYS)
+                .withDayOfMonth(1).toOffsetDateTime();
     }
 
     SessionView create(UUID userId, NewSession request) {
@@ -180,14 +206,18 @@ public class PracticeService {
         String language = Prompts.language(request.language());
         int think = request.thinkSeconds() == null ? 0 : request.thinkSeconds();
         String mode = request.mode() == null ? "text" : request.mode();
+        String style = "real".equals(request.style()) ? "real" : "guided";
         if ("bank".equals(request.source())) {
             List<NewQuestion> questions = repo.picked(nullToEmpty(request.questionIds()), nullToEmpty(request.bankIds()));
             if (questions.isEmpty()) {
                 throw ApiException.badRequest("nothing_picked", "Choisissez au moins une question.");
             }
             List<NewQuestion> picked = questions.stream().limit(12).toList();
-            UUID id = tx.execute(status -> repo.createSession(userId, "bank", "Mes questions", null, null, language, think,
-                    mode, picked));
+            UUID id = tx.execute(status -> {
+                UUID created = repo.createSession(userId, "bank", "Mes questions", null, null, language, think, mode, picked);
+                repo.setStyle(created, style);
+                return created;
+            });
             return view(id);
         }
         String title;
@@ -216,11 +246,16 @@ public class PracticeService {
                 request.focus() != null);
         // In a call the next question comes from the answer just given: only the first one is written now.
         int now = "audio".equals(mode) ? 1 : FIRST;
-        List<NewQuestion> first = write(userId, language, offerText, List.of(), weak, plan.subList(0, Math.min(now, count)));
+        // The id is chosen first: the AI's work on the first questions already counts for this session (§8).
+        UUID sessionId = UUID.randomUUID();
+        String finalOfferText = offerText;
+        List<NewQuestion> first = ai.tagged(sessionId, language,
+                () -> write(userId, language, finalOfferText, List.of(), weak, plan.subList(0, Math.min(now, count)), false));
         UUID id = tx.execute(status -> {
-            UUID created = repo.createSession(userId, request.source(), title, request.offerId(), null, language, think,
+            UUID created = repo.createSession(sessionId, userId, request.source(), title, request.offerId(), null, language, think,
                     mode, first, count);
             repo.setPlan(created, plan);
+            repo.setStyle(created, style);
             return created;
         });
         return view(id);
@@ -244,10 +279,26 @@ public class PracticeService {
 
     SessionView view(UUID sessionId) {
         SessionRow s = repo.session(sessionId).orElseThrow(ApiException::notFound);
-        List<QuestionView> questions = repo.questions(sessionId).stream().map(q -> QuestionView.of(q, null)).toList();
+        List<QuestionView> questions = repo.questions(sessionId).stream().map(q -> hidden(s, QuestionView.of(q, null))).toList();
         return new SessionView(s.id(), s.source(), s.title(), s.offerId(), s.exerciseId(), s.language(), s.thinkSeconds(),
                 s.mode(), s.status(), s.summary(), s.createdAt(), s.finishedAt(), Math.max(s.planned(), questions.size()),
-                questions);
+                questions, s.style());
+    }
+
+    /**
+     * A real interview gives no hint while it runs: what the recruiter expects and the feedback stay on the server until
+     * the end, then they are in the report.
+     */
+    private static QuestionView hidden(SessionRow s, QuestionView q) {
+        if (!"real".equals(s.style()) || "done".equals(s.status())) {
+            return q;
+        }
+        return new QuestionView(q.id(), q.position(), q.kind(), q.text(), null, q.answer(), q.answeredAt(), null, null,
+                q.feedbackError(), q.metrics(), q.takes());
+    }
+
+    private QuestionView hidden(UUID sessionId, QuestionView q) {
+        return repo.session(sessionId).map(s -> hidden(s, q)).orElse(q);
     }
 
     /**
@@ -267,7 +318,9 @@ public class PracticeService {
             }
             String kind = kind(s, questions);
             // Two candidates of the kind wanted: the first one never asked goes in.
-            List<NewQuestion> written = write(userId, s.language(), offerOf(s), exchanges(questions), weak(userId), List.of(kind, kind));
+            List<NewQuestion> written = ai.tagged(sessionId, s.language(),
+                    () -> write(userId, s.language(), offerOf(s), exchanges(questions), weak(userId), List.of(kind, kind),
+                            "real".equals(s.style())));
             int position = questions.isEmpty() ? 1 : questions.getLast().position() + 1;
             if (!repo.addQuestion(sessionId, userId, position, written.getFirst())) {
                 log.debug("Question {} of session {} already there", position, sessionId);
@@ -295,8 +348,8 @@ public class PracticeService {
         SessionRow s = repo.session(sessionId).orElseThrow(ApiException::notFound);
         List<QuestionRow> questions = repo.questions(sessionId);
         List<String> plan = s.plan().isEmpty() ? plan(s.source(), s.planned(), null, false) : s.plan();
-        return ai.live(s.language(), Prompts.callSystem(career.context(s.language()), offerOf(s), repo.askedTexts(userId, 30),
-                exchanges(questions), weak(userId).text(), plan, s.language()), account.nameParts(userId));
+        return ai.tagged(sessionId, s.language(), () -> ai.live(s.language(), Prompts.callSystem(career.context(s.language()), offerOf(s),
+                repo.askedTexts(userId, 30), exchanges(questions), weak(userId).text(), plan, s.language()), account.nameParts(userId)));
     }
 
     /** The kind of the next question, from the plan of the session. */
@@ -327,7 +380,7 @@ public class PracticeService {
         repo.question(sessionId, questionId).orElseThrow(ApiException::notFound);
         repo.saveAnswer(questionId, answer.strip(), Spoken.clean(metrics, json), more);
         return wait ? feedback(userId, sessionId, questionId, true)
-                : QuestionView.of(repo.question(sessionId, questionId).orElseThrow(), null);
+                : hidden(sessionId, QuestionView.of(repo.question(sessionId, questionId).orElseThrow(), null));
     }
 
     /**
@@ -338,10 +391,10 @@ public class PracticeService {
         limits.check("listen:" + userId, 300, Duration.ofHours(1));
         SessionRow s = repo.session(sessionId).orElseThrow(ApiException::notFound);
         QuestionRow q = repo.question(sessionId, questionId).orElseThrow(ApiException::notFound);
-        JsonNode data = ai.chat("practice.listen", List.of(
+        JsonNode data = ai.tagged(sessionId, s.language(), () -> ai.chat("practice.listen", List.of(
                         new AiClient.Message("system", Prompts.listenSystem(s.language(), q.position())),
                         new AiClient.Message("user", Prompts.listenUser(q.text(), text))),
-                140, 0.3, true, account.nameParts(userId)).data();
+                140, 0.3, true, account.nameParts(userId))).data();
         if (data == null || !data.path("done").isBoolean()) {
             return new Heard(null, "");
         }
@@ -363,7 +416,7 @@ public class PracticeService {
             throw ApiException.badRequest("no_answer", "Répondez d’abord à la question.");
         }
         if (q.feedback() != null && !again) {
-            return QuestionView.of(q, null);
+            return hidden(sessionId, QuestionView.of(q, null));
         }
         try {
             String[] error = {null};
@@ -377,7 +430,7 @@ public class PracticeService {
                     error[0] = "L’avis n’a pas pu être fait. Redemandez l’avis dans un instant.";
                 }
             });
-            return QuestionView.of(repo.question(sessionId, questionId).orElseThrow(), error[0]);
+            return hidden(sessionId, QuestionView.of(repo.question(sessionId, questionId).orElseThrow(), error[0]));
         } catch (ApiException e) {
             if (e.status() == HttpStatus.TOO_MANY_REQUESTS || e.status().is5xxServerError()) {
                 return QuestionView.of(q, e.getMessage());
@@ -398,8 +451,8 @@ public class PracticeService {
         JsonNode best = null;
         for (int attempt = 1; attempt <= 2; attempt++) {
             try {
-                JsonNode next = normalizeFeedback(ai.chat("practice.feedback", messages, 1800, 0.2, true, Prompts.FEEDBACK_SHAPE,
-                        account.nameParts(userId)).data());
+                JsonNode next = normalizeFeedback(ai.tagged(q.sessionId(), language, () -> ai.chat("practice.feedback", messages, 1800,
+                        0.2, true, Prompts.FEEDBACK_SHAPE, account.nameParts(userId))).data());
                 if (Prompts.honest(next, q.kind())) {
                     return next;
                 }
@@ -423,9 +476,29 @@ public class PracticeService {
 
     /** The session's figures: answers with feedback, mean of each criterion. */
     SessionView finish(UUID sessionId) {
+        return finish(null, sessionId);
+    }
+
+    /**
+     * The session's figures: answers with feedback, mean of each criterion; then the detailed report, written by the AI in
+     * the interview's language. A real interview first gets the feedback of every answer it does not have yet. Without the
+     * AI, the figures are there and the report is not.
+     */
+    SessionView finish(UUID userId, UUID sessionId) {
         SessionRow session = repo.session(sessionId).orElseThrow(ApiException::notFound);
         if (session.exerciseId() != null) {
             repo.exerciseDone(session.exerciseId());
+        }
+        if (userId != null && "real".equals(session.style())) {
+            for (QuestionRow q : repo.questions(sessionId)) {
+                if (q.answer() != null && !q.answer().isBlank() && q.feedback() == null) {
+                    try {
+                        feedback(userId, sessionId, q.id(), false);
+                    } catch (ApiException e) {
+                        log.info("No feedback for question {} at the end: {}", q.id(), e.code());
+                    }
+                }
+            }
         }
         List<QuestionRow> questions = repo.questions(sessionId);
         ObjectNode summary = json.createObjectNode();
@@ -456,8 +529,50 @@ public class PracticeService {
         if (spoken != null) {
             summary.set("spoken", spoken);
         }
+        summary.put("style", session.style());
+        // The report once every answer has its feedback; kept while they stay the same (the report page counts again).
+        long answers = questions.stream().filter(q -> q.answer() != null && !q.answer().isBlank()).count();
+        long read = questions.stream().filter(q -> q.answer() != null && !q.answer().isBlank() && q.feedback() != null).count();
+        JsonNode before = session.summary() == null ? null : session.summary().get("report");
+        if (before != null && session.summary().path("reportFor").asLong(-1) == read) {
+            summary.set("report", before);
+            summary.put("reportFor", read);
+        } else if (userId != null && answers > 0 && read == answers) {
+            JsonNode report = report(userId, session, questions);
+            if (report != null) {
+                summary.set("report", report);
+                summary.put("reportFor", read);
+            }
+        }
         repo.finish(sessionId, summary);
         return view(sessionId);
+    }
+
+    static final java.util.Set<String> REPORT_LISTS = java.util.Set.of("strengths", "improve", "next");
+
+    /** The detailed report: verdict, strengths, what to work on, what the recruiter expected, the next trainings. */
+    private JsonNode report(UUID userId, SessionRow s, List<QuestionRow> questions) {
+        try {
+            JsonNode data = ai.tagged(s.id(), s.language(), () -> ai.chat("practice.report", List.of(
+                    new AiClient.Message("system", Prompts.reportSystem(s.language())),
+                    new AiClient.Message("user", Prompts.reportUser(exchanges(questions)))), 1200, 0.3, true,
+                    account.nameParts(userId))).data();
+            if (data == null || data.path("verdict").asString("").isBlank()) {
+                return null;
+            }
+            ObjectNode out = json.createObjectNode();
+            out.put("verdict", cut(data.path("verdict").asString("").strip(), 800));
+            out.put("recruiter", cut(data.path("recruiter").asString("").strip(), 600));
+            for (String list : REPORT_LISTS) {
+                ArrayNode items = out.putArray(list);
+                data.path(list).valueStream().map(v -> v.asString("").strip()).filter(v -> !v.isEmpty()).limit(4)
+                        .forEach(v -> items.add(cut(v, 300)));
+            }
+            return out;
+        } catch (ApiException | IllegalArgumentException e) {
+            log.info("No report for session {}: {}", s.id(), e.getMessage());
+            return null;
+        }
     }
 
     /** The same questions again, in a new session. */
@@ -468,8 +583,12 @@ public class PracticeService {
         }
         List<NewQuestion> questions = repo.questions(sessionId).stream()
                 .map(q -> new NewQuestion(q.kind(), q.text(), q.expects())).toList();
-        UUID id = tx.execute(status -> repo.createSession(userId, s.source(), s.title(), s.offerId(), s.exerciseId(),
-                s.language(), s.thinkSeconds(), s.mode(), questions));
+        UUID id = tx.execute(status -> {
+            UUID created = repo.createSession(userId, s.source(), s.title(), s.offerId(), s.exerciseId(), s.language(),
+                    s.thinkSeconds(), s.mode(), questions);
+            repo.setStyle(created, s.style());
+            return created;
+        });
         return view(id);
     }
 
@@ -600,9 +719,15 @@ public class PracticeService {
     private void requireAllowance(UUID userId) {
         Allowance allowance = allowance(userId);
         if (allowance.freeLeft() != null && allowance.freeLeft() <= 0) {
+            if ("month".equals(allowance.period())) {
+                throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "quota_reached", allowance.open() > 0
+                        ? "Terminez ou supprimez la séance déjà commencée : votre forfait permet " + allowance.freePerWeek()
+                        + " entretiens par mois."
+                        : "Vous avez fait vos " + allowance.freePerWeek() + " entretiens du mois. Ils reviennent le 1er du mois.");
+            }
             throw new ApiException(HttpStatus.PAYMENT_REQUIRED, "pass_required",
-                    "Vous avez fait vos " + allowance.freePerWeek() + " séances gratuites de la semaine. "
-                            + "Un Pass Coach permet de s’entraîner sans limite.");
+                    "Vous avez fait vos " + allowance.freePerWeek() + " séances de la semaine. "
+                            + "Revenez dans quelques jours pour une nouvelle séance.");
         }
     }
 
@@ -614,11 +739,16 @@ public class PracticeService {
      */
     List<NewQuestion> write(UUID userId, String language, String offerText, List<Prompts.Exchange> exchanges, Weak weak,
                             List<String> kinds) {
+        return write(userId, language, offerText, exchanges, weak, kinds, false);
+    }
+
+    List<NewQuestion> write(UUID userId, String language, String offerText, List<Prompts.Exchange> exchanges, Weak weak,
+                            List<String> kinds, boolean real) {
         List<String> asked = repo.askedTexts(userId, 300);
         String context = career.context(language);
         List<AiClient.Message> messages = List.of(
                 new AiClient.Message("system", Prompts.questionsSystem(kinds.size(), language)),
-                new AiClient.Message("user", Prompts.questionsUser(context, offerText, asked, exchanges, weak.text(), kinds, language)));
+                new AiClient.Message("user", Prompts.questionsUser(context, offerText, asked, exchanges, weak.text(), kinds, language, real)));
         List<NewQuestion> proposed = List.of();
         for (int attempt = 0; attempt < 2 && proposed.isEmpty(); attempt++) {
             AiClient.Result result = ai.chat("practice.questions", messages, 250 * kinds.size() + 300, attempt == 0 ? 0.7 : 0.9, true,

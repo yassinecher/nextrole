@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prompteur entretien nextrole</title>
+<meta name="claude:search" content="Un prompteur pour téléphone qui affiche le script d’un entretien d’embauche filmé : les étapes de préparation, puis chaque question avec la réponse à lire en grand. On peut grossir le texte et lancer un défilement automatique. Ressemble à un téléprompteur de tournage, en vert sombre et vert citron.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, practical, a tool used while filming.
+   IDEA: a studio teleprompter: big lines, one cue at a time.
+   PICTURE: the prompter itself, question cue then the answer in large type.
+   COLOUR and TYPE: nextrole deep green, lime accent; DM Sans.
+   LAYOUT: one column, sticky control bar, steps then script then tips. */
+:root{color-scheme:light dark;--bg:light-dark(#F6F8F1,#0E1F17);--ink:light-dark(#12291F,#EEF3EC);--soft:light-dark(#3E4F45,#B9C9BE);--card:light-dark(#FFFFFF,#163126);--line:light-dark(#DCE5D2,#2A4A3A);--lime:#D7F968;--deep:#12291F;--fs:30px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 'DM Sans',system-ui,sans-serif;overflow-x:clip}
+.top{background:var(--deep);color:#F6F8F1;padding:28px max(5vw,18px) 22px}
+.top h1{font-size:clamp(30px,6vw,44px);line-height:1.05;margin:0 0 8px;text-wrap:balance}
+.top p{margin:0;color:#C9D8CE;max-width:60ch}
+.bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px max(5vw,18px);background:var(--deep);border-top:1px solid #2E5440}
+.bar button{min-height:44px;min-width:44px;padding:0 14px;border-radius:12px;border:1px solid #2E5440;background:#1D3A2C;color:#F6F8F1;font:600 16px 'DM Sans',sans-serif;cursor:pointer}
+.bar button:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+.bar button.on{background:var(--lime);color:var(--deep);border-color:var(--lime)}
+.bar .sp{flex:1}
+.bar label{color:#C9D8CE;font-size:14px;display:flex;align-items:center;gap:6px}
+.bar input{width:110px;accent-color:var(--lime)}
+.band{padding:24px max(5vw,18px);max-width:900px;margin:0 auto}
+h2{font-size:26px;line-height:1.1;margin:8px 0 14px}
+ol.steps{margin:0;padding-left:22px;display:grid;gap:10px}
+ol.steps li{color:var(--soft)}
+ol.steps b{color:var(--ink)}
+.qbox{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:12px}
+.qbox p{margin:4px 0;font-weight:600}
+.qbox button{margin-top:8px;min-height:44px;padding:0 14px;border-radius:10px;border:0;background:var(--deep);color:#F6F8F1;font:600 15px 'DM Sans',sans-serif;cursor:pointer}
+.cue{margin:34px 0 10px;display:inline-block;background:var(--lime);color:var(--deep);font-weight:700;font-size:15px;padding:6px 14px;border-radius:999px}
+.ask{font-size:calc(var(--fs) * .72);line-height:1.25;font-weight:700;margin:0 0 14px;color:var(--soft)}
+.say{font-size:var(--fs);line-height:1.45;margin:0 0 18px}
+.say .p{display:block;height:.5em}
+.say em{font-style:normal;color:light-dark(#3F6B2A,var(--lime));font-weight:700}
+.time{font-size:14px;color:var(--soft)}
+.tips{display:grid;gap:10px;padding:0;margin:0;list-style:none}
+.tips li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.end{height:60vh}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="top">
+<h1>Script de l’entretien filmé</h1>
+<p>Deux questions, deux réponses d’environ 40 secondes. Lis à voix naturelle, comme si tu racontais.</p>
+</header>
+<nav class="bar" aria-label="Réglages du prompteur">
+<button id="minus" aria-label="Texte plus petit">A−</button>
+<button id="plus" aria-label="Texte plus grand">A+</button>
+<button id="roll">Défiler</button>
+<label>Vitesse <input id="speed" type="range" min="1" max="10" value="4"></label>
+<span class="sp"></span>
+<button id="toScript">Au script</button>
+</nav>
+
+<section class="band">
+<h2>Avant de filmer</h2>
+<ol class="steps">
+<li>Dans nextrole, va dans <b>Salle d’entraînement → Mes questions</b>. Avec <b>Ajouter une question</b>, ajoute ces deux questions, exactement :
+<div class="qbox"><p id="q1t">Présentez-vous en quelques mots.</p><button data-copy="q1t">Copier</button></div>
+<div class="qbox"><p id="q2t">Parlez-moi d’un projet dont vous êtes fier : le problème, ce que vous avez fait, et le résultat.</p><button data-copy="q2t">Copier</button></div></li>
+<li>Coche les deux questions, puis clique sur <b>S’entraîner sur la sélection (2)</b>. Sur la page de la séance, choisis le mode audio.</li>
+<li>Casque sur les oreilles. Téléphone posé sous l’écran, pour que tes yeux restent près de la caméra.</li>
+<li>Lance l’enregistrement (<b>Win + Alt + R</b>), puis clique sur <b>Appel vocal</b>.</li>
+<li>Après la 2ᵉ réponse, laisse le rapport s’ouvrir, attends 5 secondes, arrête l’enregistrement.</li>
+</ol>
+</section>
+
+<section class="band" id="script">
+<h2>Le script</h2>
+
+<span class="cue">Question 1</span>
+<p class="ask">« Présentez-vous en quelques mots. »</p>
+<p class="say">Bonjour. Je m’appelle Yassine Cherni. Je suis ingénieur logiciel full-stack, diplômé d’ESPRIT en 2026.<span class="p"></span>
+Je travaille surtout avec <em>Spring Boot</em> et <em>Angular</em>, et je déploie mes applications sur <em>Kubernetes</em>.<span class="p"></span>
+Ce qui me motive, c’est de construire des produits utiles de bout en bout : de la base de données jusqu’à l’écran de l’utilisateur.<span class="p"></span>
+Mon dernier projet, <em>nextrole</em>, est une plateforme de carrière avec l’IA, que j’ai conçue et développée seul.<span class="p"></span>
+Aujourd’hui, je cherche un poste où je peux apporter cette autonomie à une équipe produit.</p>
+<p class="time">Environ 35 secondes</p>
+
+<span class="cue">Question 2</span>
+<p class="ask">« Parlez-moi d’un projet dont vous êtes fier : le problème, ce que vous avez fait, et le résultat. »</p>
+<p class="say"><em>Le problème</em> : en Tunisie, les jeunes diplômés cherchent sur beaucoup de sites, envoient le même CV partout, et arrivent en entretien sans s’être entraînés.<span class="p"></span>
+<em>Ce que j’ai fait</em> : j’ai construit nextrole, avec cinq microservices sur Kubernetes, en Spring Boot et Angular.<span class="p"></span>
+J’ai ajouté un moteur de recherche qui rassemble les offres toutes les six heures, un CV adapté à chaque offre, et un entretien vocal avec l’IA, en français, en anglais et en derja.<span class="p"></span>
+<em>Le résultat</em> : la plateforme est en ligne. Elle indexe aujourd’hui plus de trois cents offres ouvertes, et chaque candidat reçoit un rapport après son entretien.</p>
+<p class="time">Environ 40 secondes</p>
+
+<span class="cue">Si l’IA relance</span>
+<p class="ask">« Quelle a été la plus grande difficulté ? »</p>
+<p class="say">L’appel vocal. Au début, l’IA s’arrêtait de parler toute seule : elle entendait l’écho de sa propre voix.<span class="p"></span>
+J’ai mesuré le niveau du son en direct, et maintenant seule une vraie voix humaine peut l’interrompre.</p>
+<p class="time">Environ 15 secondes</p>
+</section>
+
+<section class="band">
+<h2>Pour que ça sonne vrai</h2>
+<ul class="tips">
+<li>Attends une seconde après la question, puis commence. Ça paraît réfléchi, pas récité.</li>
+<li>Lis une phrase, lève les yeux, dis-la. Ne lis pas mot à mot en regardant le téléphone.</li>
+<li>Souris sur « Bonjour » et sur « Le résultat ». La voix change quand on sourit.</li>
+<li>Si l’IA reformule la question, garde la même réponse.</li>
+<li>Une erreur ? Continue. Un petit « euh » rend la démo crédible, et le rapport le montrera.</li>
+</ul>
+</section>
+<div class="end"></div>
+
+<script>
+{
+const root = document.documentElement;
+let fs = 30;
+try { fs = Number(localStorage.getItem('nr-fs')) || 30; } catch (e) {}
+const setFs = (v) => { fs = Math.max(20, Math.min(56, v)); root.style.setProperty('--fs', fs + 'px'); try { localStorage.setItem('nr-fs', fs); } catch (e) {} };
+setFs(fs);
+document.getElementById('minus').addEventListener('click', () => setFs(fs - 3));
+document.getElementById('plus').addEventListener('click', () => setFs(fs + 3));
+document.getElementById('toScript').addEventListener('click', () => document.getElementById('script').scrollIntoView({ behavior: 'smooth' }));
+const roll = document.getElementById('roll');
+const speed = document.getElementById('speed');
+let on = false, last = 0, acc = 0;
+const step = (t) => {
+  if (!on) return;
+  if (last) { acc += (t - last) / 1000 * speed.value * 9; const px = Math.floor(acc); if (px) { window.scrollBy(0, px); acc -= px; } }
+  last = t;
+  if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 2) { toggle(); return; }
+  requestAnimationFrame(step);
+};
+const toggle = () => { on = !on; last = 0; roll.classList.toggle('on', on); roll.textContent = on ? 'Pause' : 'Défiler'; if (on) requestAnimationFrame(step); };
+roll.addEventListener('click', toggle);
+for (const b of document.querySelectorAll('[data-copy]')) {
+  b.addEventListener('click', async () => {
+    const text = document.getElementById(b.dataset.copy).textContent;
+    try { await navigator.clipboard.writeText(text); b.textContent = 'Copié'; }
+    catch (e) { b.textContent = 'Copie refusée : sélectionne le texte'; }
+    setTimeout(() => { b.textContent = 'Copier'; }, 2000);
+  });
+}
+}
+</script>
+</body>
+</html>

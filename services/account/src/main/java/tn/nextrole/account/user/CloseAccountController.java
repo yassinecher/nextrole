@@ -55,9 +55,11 @@ class CloseAccountController {
         private final AuditLog audit;
         private final Outbox outbox;
         private final Rls rls;
+        private final tn.nextrole.account.analytics.Analytics analytics;
 
         Closer(UserRepository users, SessionService sessions, PasswordEncoder encoder, AuditLog audit, Outbox outbox,
-               Rls rls) {
+               Rls rls, tn.nextrole.account.analytics.Analytics analytics) {
+            this.analytics = analytics;
             this.users = users;
             this.sessions = sessions;
             this.encoder = encoder;
@@ -94,6 +96,8 @@ class CloseAccountController {
             if (!rls.asSystem(() -> users.delete(me))) {
                 throw ApiException.notFound();
             }
+            // A deleted account leaves no visit behind (§8 C).
+            analytics.forget(me);
             outbox.add(Event.Types.USER_DELETED, Map.of("userId", me));
         }
     }

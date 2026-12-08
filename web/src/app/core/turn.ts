@@ -26,6 +26,9 @@ export const WAIT = {
 const CLOSED: Record<SpeechLang, RegExp> = {
   fr: /(?:^|[\s,.])(?:voil[aà]|c['’]est tout|c['’]est bon|j['’]ai (?:fini|termin[eé])|rien d['’]autre|merci(?: beaucoup)?|question suivante|je passe)$/,
   en: /(?:^|[\s,.])(?:that['’]?s (?:it|all)|that is (?:it|all)|i['’]?m done|i am done|i have finished|nothing else|thank you|thanks|next question)$/,
+  it: /(?:^|[\s,.])(?:ecco|è tutto|ho finito|nient['’]altro|grazie(?: mille)?|prossima domanda)$/,
+  es: /(?:^|[\s,.])(?:eso es todo|es todo|he terminado|nada más|gracias|siguiente pregunta)$/,
+  de: /(?:^|[\s,.])(?:das war['’]?s|das ist alles|ich bin fertig|nichts weiter|danke(?: schön)?|nächste frage)$/,
   ar: /(?:^|[\s،.])(?:هذا كل شيء|هذا كل شي|انتهيت|وبس|يكفي|شكرا|شكرًا|هاذاكا هو|هاكا هو|صافي)$/,
 };
 
@@ -33,6 +36,9 @@ const CLOSED: Record<SpeechLang, RegExp> = {
 const UNSURE: Record<SpeechLang, RegExp> = {
   fr: /(?:je (?:ne )?sais pas(?: trop)?|aucune id[eé]e|je (?:ne )?vois pas)$/,
   en: /(?:i (?:do not|don['’]?t) know|no idea)$/,
+  it: /(?:non (?:lo )?so|nessuna idea)$/,
+  es: /(?:no (?:lo )?sé|ni idea)$/,
+  de: /(?:weiß (?:ich )?nicht|keine ahnung)$/,
   ar: /(?:لا أعرف|لا أدري|ما نعرفش|منعرفش)$/,
 };
 
@@ -42,6 +48,9 @@ const REPEAT: Record<SpeechLang, RegExp> = {
     + '|(?:pas|rien) (?:bien )?(?:compris|entendu)(?: (?:la|votre) question)?$|quelle (?:est|[eé]tait) la question'),
   en: new RegExp('(?:can|could) you (?:please )?(?:repeat|rephrase|say (?:it|that) again)|^(?:repeat|say (?:it|that) again)'
     + '|did(?: not|n[\'’]t) (?:understand|hear|catch)(?: (?:it|that|the question|your question))?$|what (?:is|was) the question'),
+  it: /(?:può|potrebbe|puoi) (?:ripetere|riformulare)|^ripet|non ho (?:capito|sentito)(?: la domanda)?$|qual (?:è|era) la domanda/,
+  es: /(?:puede|podría|puedes) (?:repetir|reformular)|^repit|no (?:he )?(?:entendido|oído)(?: la pregunta)?$|cuál (?:es|era) la pregunta/,
+  de: /(?:können|könnten|kannst) sie (?:das )?(?:wiederholen|umformulieren)|^wiederhol|nicht (?:verstanden|gehört)$|was (?:ist|war) die frage/,
   ar: /(?:يمكنك|ممكن) (?:أن )?(?:تعيد|تكرر)|^(?:أعد|كرر|عاود)|(?:لم أفهم|ما فهمتش|لم أسمع|ما سمعتش)(?: السؤال)?$/,
 };
 
@@ -52,6 +61,9 @@ const OPEN: Record<SpeechLang, RegExp> = {
     + '|en fait|du coup|par exemple|c[\'’]est[- ]à[- ]dire|grâce)$'),
   en: new RegExp('(?:^|[\\s\'’])(?:and|or|but|because|with|without|for|of|the|a|an|to|at|from|which|who|where|when|if|like|my|our|their|these|his|its|very|i|we|they'
     + '|um|uh|er|erm|for example|you know|basically)$'),
+  it: /(?:^|[\s'’])(?:e|o|ma|perché|quindi|allora|con|senza|per|di|del|della|il|la|lo|le|un|una|a|al|in|che|chi|dove|quando|se|come|mio|nostro|molto|ehm|cioè|tipo|per esempio)$/,
+  es: /(?:^|\s)(?:y|o|pero|porque|entonces|con|sin|para|por|de|del|el|la|los|las|un|una|a|al|en|que|quien|donde|cuando|si|como|mi|nuestro|muy|eh|este|o sea|por ejemplo)$/,
+  de: /(?:^|\s)(?:und|oder|aber|weil|dass|also|mit|ohne|für|von|der|die|das|den|dem|ein|eine|zu|zum|zur|in|im|wer|wo|wann|wenn|wie|mein|unser|sehr|äh|ähm|zum beispiel)$/,
   ar: /(?:^|\s)(?:و|أو|لكن|لأن|ثم|مع|بدون|من|إلى|في|على|عن|أن|التي|الذي|الذين|إذا|مثل|كان|كانت|هذه|يعني|أمم|أممم|ممم|إيه|أه|باش|خاطر|أما|كيما|مثلا)$/,
 };
 

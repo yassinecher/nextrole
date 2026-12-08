@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Icon } from '../../core/icons';
 
@@ -97,6 +97,23 @@ import { Icon } from '../../core/icons';
           </div>
         </section>
 
+        <section class="sec" id="mesure" aria-labelledby="h-count">
+          <span class="slb">Mesure d’audience</span>
+          <h2 class="h2" id="h-count">Compter les visites. <span class="srf">Pas les personnes.</span></h2>
+          <div class="k2">
+            <div class="card"><h3 class="h16">Ce que nous comptons</h3>
+              <ul>
+                <li class="li"><svg nrIcon="check"></svg>Connecté : une visite par jour, avec votre compte</li>
+                <li class="li"><svg nrIcon="check"></svg>Sans compte : une visite par jour, sans rien garder dans votre navigateur</li>
+                <li class="li"><svg nrIcon="check"></svg>Les pages vues, sans ce qu’elles contiennent, et le site d’où vous venez</li>
+              </ul>
+              <p class="c11 c-sec" style="margin: 0">Pas de publicité, pas d’outil d’un autre site. Les pages vues sont effacées après 13 mois.</p></div>
+            <div class="card"><h3 class="h16">Comment</h3>
+              <p class="b13" style="margin: 0">Sans compte, le serveur fait chaque jour un code à partir de votre adresse et de votre navigateur.
+                Ce code change tous les jours et l’adresse n’est pas gardée : on ne peut pas vous suivre d’un jour à l’autre.</p></div>
+          </div>
+        </section>
+
         <section class="sec" aria-labelledby="h-never">
           <span class="slb">Jamais</span>
           <h2 class="h2" id="h-never">Ce que nous ne ferons pas.</h2>
@@ -124,7 +141,7 @@ import { Icon } from '../../core/icons';
           <div style="display: flex; flex-direction: column; gap: 10px"><a class="brand" routerLink="/" style="display: inline-flex">nextrole<svg nrIcon="arrow-up-right"></svg></a>
             <span class="fn">Votre prochain poste. © 2026 nextrole</span></div>
           <div style="display: flex; flex-direction: column; gap: 14px; align-items: flex-end">
-            <nav aria-label="Pied de page"><a routerLink="/" fragment="parcours">Le parcours</a><a routerLink="/devenir-coach">Pour les coachs</a><a routerLink="/a-propos">À propos</a><a class="on" routerLink="/confidentialite" aria-current="page">Confidentialité</a><a routerLink="/connexion">Se connecter</a></nav>
+            <nav aria-label="Pied de page"><a routerLink="/" fragment="parcours">Le parcours</a><a routerLink="/devenir-coach">Pour les coachs</a><a routerLink="/a-propos">À propos</a><a class="on" routerLink="/confidentialite" aria-current="page">Confidentialité</a><a routerLink="/aide">Aide</a><a routerLink="/connexion">Se connecter</a></nav>
             <span class="fn">Noms, offres et chiffres donnés à titre d’exemple.</span></div>
         </footer>
       </div>

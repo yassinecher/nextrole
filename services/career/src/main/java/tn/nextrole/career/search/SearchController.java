@@ -37,6 +37,14 @@ class SearchController {
                                        @RequestParam(defaultValue = "false") boolean hideApplied,
                                        @RequestParam(defaultValue = "") String city,
                                        @RequestParam(defaultValue = "") String where,
+                                       @RequestParam(defaultValue = "") String country,
+                                       @RequestParam(defaultValue = "") String mode,
+                                       @RequestParam(defaultValue = "") String exp,
+                                       @RequestParam(defaultValue = "false") boolean salary,
+                                       @RequestParam(defaultValue = "") String lang,
+                                       @RequestParam(defaultValue = "false") boolean relocation,
+                                       @RequestParam(defaultValue = "false") boolean sponsorship,
+                                       @RequestParam(defaultValue = "") String skill,
                                        @RequestParam(defaultValue = "60") int limit,
                                        @RequestParam(defaultValue = "0") int page) {
         UUID me = ActorContext.current().userId();
@@ -44,7 +52,12 @@ class SearchController {
         int offset = Math.max(0, Math.min(page, 1000)) * size;
         var filters = new SearchService.Filters(zone, contract, q.length() > 120 ? q.substring(0, 120) : q, sort,
                 Math.max(0, Math.min(days, 90)), remote, source.length() > 60 ? "" : source, hideApplied,
-                city.length() > 60 ? "" : city, where.length() > 120 ? where.substring(0, 120) : where);
+                city.length() > 60 ? "" : city, where.length() > 120 ? where.substring(0, 120) : where,
+                new SearchService.More(country.matches("[A-Z]{2}|mine") ? country : "",
+                        java.util.List.of("remote", "hybrid", "onsite").contains(mode) ? mode : "",
+                        SearchService.EXPERIENCE.contains(exp) ? exp : "", salary,
+                        java.util.List.of("fr", "en", "ar").contains(lang) ? lang : "", relocation, sponsorship,
+                        skill.length() > 40 ? "" : skill.strip()));
         return search.forCandidate(me, filters, offset, size, applications.appliedJobs(me));
     }
 
@@ -58,6 +71,13 @@ class SearchController {
     SearchService.CompaniesView companies() {
         UUID me = ActorContext.current().userId();
         return search.companies(me, applications.appliedJobs(me));
+    }
+
+    /** An employer's page: its public offers only (404 when no offer of the last weeks names it). */
+    @GetMapping("/api/career/search/companies/{slug}")
+    SearchService.CompanyPage company(@PathVariable String slug) {
+        UUID me = ActorContext.current().userId();
+        return search.company(me, slug, applications.appliedJobs(me)).orElseThrow(tn.nextrole.platform.web.ApiException::notFound);
     }
 
     @GetMapping("/api/career/admin/search")

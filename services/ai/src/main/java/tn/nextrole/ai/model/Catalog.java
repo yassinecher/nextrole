@@ -30,13 +30,32 @@ public class Catalog {
         }
     }
 
-    public record Settings(int dailyCallsPerUser, BigDecimal monthlyBudgetUsd) {
+    /**
+     * @param targetCostPerInterviewUsd what one interview should cost at most; the dashboard warns above it (null: none)
+     * @param abandonAfterHours         an open interview without activity for this long counts as abandoned
+     */
+    public record Settings(int dailyCallsPerUser, BigDecimal monthlyBudgetUsd, BigDecimal targetCostPerInterviewUsd,
+                           int abandonAfterHours) {
     }
 
     private final JdbcClient jdbc;
+    private final Prices prices;
 
-    Catalog(JdbcClient jdbc) {
+    Catalog(JdbcClient jdbc, Prices prices) {
         this.jdbc = jdbc;
+        this.prices = prices;
+    }
+
+    /** The price typed with a model is also its price version (§8): a call is costed with the version of its time. */
+    private void versionPrice(UUID modelId) {
+        jdbc.sql("""
+                        select p.name, m.model, m.input_per_1m, m.output_per_1m from ai.models m join ai.providers p on p.id = m.provider_id
+                        where m.id = ?""")
+                .param(modelId)
+                .query((rs, n) -> new Prices.NewPrice(rs.getString(1), rs.getString(2), "token", rs.getBigDecimal(3), rs.getBigDecimal(4),
+                        null, null, "Saisi dans Admin › IA"))
+                .optional()
+                .ifPresent(p -> prices.set(p, null));
     }
 
     public List<Provider> providers() {
@@ -53,11 +72,16 @@ public class Catalog {
     }
 
     public void updateProvider(UUID id, String name, String baseUrl, Boolean enabled) {
+        String before = provider(id).map(Provider::name).orElse(null);
         jdbc.sql("""
                         update ai.providers set name = coalesce(?, name), base_url = coalesce(?, base_url),
                         enabled = coalesce(?, enabled), updated_at = now() where id = ?""")
                 .params(name, baseUrl, enabled, id)
                 .update();
+        // Prices follow the provider's name: a new name gets the same prices from now on.
+        if (name != null && before != null && !before.equals(name)) {
+            jdbc.sql("select id from ai.models where provider_id = ?").param(id).query(UUID.class).list().forEach(this::versionPrice);
+        }
     }
 
     public void setKey(UUID id, byte[] sealed, String hint) {
@@ -75,20 +99,26 @@ public class Catalog {
     }
 
     public UUID insertModel(UUID providerId, String model, BigDecimal in, BigDecimal out) {
-        return jdbc.sql("""
+        UUID id = jdbc.sql("""
                         insert into ai.models (provider_id, model, input_per_1m, output_per_1m)
                         values (?, ?, ?, ?) returning id""")
                 .params(providerId, model, in, out)
                 .query(UUID.class)
                 .single();
+        versionPrice(id);
+        return id;
     }
 
     public int updateModel(UUID id, Boolean enabled, BigDecimal in, BigDecimal out) {
-        return jdbc.sql("""
+        int updated = jdbc.sql("""
                         update ai.models set enabled = coalesce(?, enabled), input_per_1m = coalesce(?, input_per_1m),
                         output_per_1m = coalesce(?, output_per_1m) where id = ?""")
                 .params(enabled, in, out, id)
                 .update();
+        if (updated > 0 && (in != null || out != null)) {
+            versionPrice(id);
+        }
+        return updated;
     }
 
     public int deleteModel(UUID id) {
@@ -118,14 +148,19 @@ public class Catalog {
     }
 
     public Settings settings() {
-        return jdbc.sql("select daily_calls_per_user, monthly_budget_usd from ai.settings")
-                .query((rs, n) -> new Settings(rs.getInt(1), rs.getBigDecimal(2)))
+        return jdbc.sql("select daily_calls_per_user, monthly_budget_usd, target_cost_per_interview_usd, abandon_after_hours from ai.settings")
+                .query((rs, n) -> new Settings(rs.getInt(1), rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getInt(4)))
                 .single();
     }
 
-    public void setSettings(int dailyCalls, BigDecimal monthlyBudget) {
-        jdbc.sql("update ai.settings set daily_calls_per_user = ?, monthly_budget_usd = ?, updated_at = now()")
-                .params(dailyCalls, monthlyBudget)
+    /** Null target or delay: kept as they are. */
+    public void setSettings(int dailyCalls, BigDecimal monthlyBudget, BigDecimal targetPerInterview, boolean setTarget,
+                            Integer abandonAfterHours) {
+        jdbc.sql("""
+                        update ai.settings set daily_calls_per_user = ?, monthly_budget_usd = ?,
+                               target_cost_per_interview_usd = case when ? then ? else target_cost_per_interview_usd end,
+                               abandon_after_hours = coalesce(?, abandon_after_hours), updated_at = now()""")
+                .params(dailyCalls, monthlyBudget, setTarget, targetPerInterview, abandonAfterHours)
                 .update();
     }
 

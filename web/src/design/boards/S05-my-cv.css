@@ -15,4 +15,4 @@
 .a4s>h4{margin:0;font:700 6.5px/8px Inter,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#2f7053;border-bottom:1px solid #e2e8e3;padding-bottom:2px}
 .a4s p,.a4s li,.a4s span{font:400 5.6px/7.6px Inter,system-ui,sans-serif}
 .a4s b{font:600 6px/8px Inter,system-ui,sans-serif}
-.a4s ul{margin:0;padding-left:8px}
+.a4s ul{margin:0;padding-inline-start:8px}

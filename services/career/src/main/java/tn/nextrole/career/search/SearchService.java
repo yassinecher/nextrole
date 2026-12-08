@@ -53,7 +53,8 @@ public class SearchService {
     record Ranked(UUID id, String title, String company, String location, String zone, String source, String url,
                   boolean remote, String employmentType, String postedAt, String foundAt, int score, List<String> matched,
                   List<String> missing, UUID applicationId, boolean fits, List<String> contracts, Boolean contractFits,
-                  List<Link> links, String validThrough, String summary, String why) {
+                  List<Link> links, String validThrough, String summary, String why, OfferFacts.Facts facts,
+                  List<String> explain, Boolean inCountries) {
     }
 
     /** How many offers each site gives, for the source filter. */
@@ -68,11 +69,13 @@ public class SearchService {
      * The filters' menus (lot F): each value that has offers, with how many, counted in the same pass
      * as the list. A menu's counts keep every other filter, not its own (as job sites do).
      */
-    record Facets(List<Facet> days, List<Facet> contracts, int remote, List<Facet> cities, List<Facet> sources) {
+    record Facets(List<Facet> days, List<Facet> contracts, int remote, List<Facet> cities, List<Facet> sources,
+                  List<Facet> countries, List<Facet> modes, List<Facet> experience, List<Facet> languages, List<Facet> skills,
+                  int salary, int relocation, int sponsorship) {
     }
 
     record CandidateView(List<Ranked> items, int total, List<String> keywords, String lastRun, List<SourceCount> sources,
-                         Facets facets) {
+                         Facets facets, List<String> countries) {
     }
 
     /**
@@ -80,10 +83,27 @@ public class SearchService {
      * days: published in the last days (0: all); source: one site; hideApplied: not those already added.
      */
     record Filters(String zone, String contract, String q, String sort, int days, boolean remote, String source,
-                   boolean hideApplied, String city, String where) {
+                   boolean hideApplied, String city, String where, More more) {
         static Filters of(String zone, String contract, String q) {
-            return new Filters(zone, contract, q, "best", 0, false, "", false, "", "");
+            return new Filters(zone, contract, q, "best", 0, false, "", false, "", "", More.NONE);
         }
+    }
+
+    /**
+     * The filters read from what the offers state (sprint phase 3, {@link OfferFacts}). country: an ISO code, or « mine »
+     * for the profile's countries; mode: remote, hybrid, onsite; exp: 0-1, 2-4 or 5+ years asked; lang: fr, en, ar;
+     * salary, relocation, sponsorship: only the offers that state them; skill: one skill the offer names.
+     */
+    record More(String country, String mode, String exp, boolean salary, String lang, boolean relocation, boolean sponsorship,
+                String skill) {
+        static final More NONE = new More("", "", "", false, "", false, false, "");
+    }
+
+    /** The experience filter's choices: the years an offer asks for. */
+    static final List<String> EXPERIENCE = List.of("0-1", "2-4", "5+");
+
+    static String expBucket(Integer years) {
+        return years == null ? null : years <= 1 ? "0-1" : years <= 4 ? "2-4" : "5+";
     }
 
     /** The date filter's choices, in days. */
@@ -92,7 +112,15 @@ public class SearchService {
     private static final Set<String> REMOTE_WORDS = Set.of("teletravail", "remote", "distance", "domicile", "full-remote");
 
     /** The radar (S11): one employer seen in the offers found, with its offers ranked for this candidate. */
-    record Company(String name, String location, String zone, int offers, int bestScore, List<Ranked> top) {
+    record Company(String name, String location, String zone, int offers, int bestScore, List<Ranked> top, String slug) {
+    }
+
+    /**
+     * An employer's page (sprint phase 3): only what its public offers, found on the sites we may read, say about it. No
+     * crawling of its own site or of social networks, no person's name or e-mail, nothing behind a login.
+     */
+    record CompanyPage(String name, String slug, int offers, List<String> places, List<String> countries, List<String> sources,
+                       List<String> contracts, List<String> modes, String firstSeen, String lastSeen, List<Ranked> items) {
     }
 
     record CompaniesView(List<Company> items, int total, String lastRun) {
@@ -368,10 +396,37 @@ public class SearchService {
             Ranked best = offers.getFirst();
             String location = offers.stream().map(Ranked::location).filter(l -> l != null && !l.isBlank()).findFirst().orElse(null);
             items.add(new Company(names.get(key), location, best.zone(), offers.size(), best.score(),
-                    offers.stream().limit(3).toList()));
+                    offers.stream().limit(3).toList(), slug(key)));
         });
         items.sort(Comparator.comparingInt(Company::bestScore).reversed().thenComparing(Comparator.comparingInt(Company::offers).reversed()));
         return new CompaniesView(items.stream().limit(60).toList(), items.size(), all.lastRun());
+    }
+
+    static String slug(String companyKey) {
+        return companyKey.strip().replace(' ', '-');
+    }
+
+    /** One employer's page, from the offers of the last weeks; empty when none of them names it. */
+    java.util.Optional<CompanyPage> company(UUID userId, String slug, Map<UUID, UUID> applied) {
+        String key = slug == null ? "" : slug.replace('-', ' ').strip();
+        if (key.isEmpty() || key.length() > 120) {
+            return java.util.Optional.empty();
+        }
+        List<Ranked> offers = forCandidate(userId, "all", 1500, applied).items().stream()
+                .filter(r -> r.company() != null && companyKey(r.company()).equals(key)).toList();
+        if (offers.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        java.util.function.Function<java.util.function.Function<Ranked, java.util.stream.Stream<String>>, List<String>> values =
+                fn -> offers.stream().flatMap(fn).filter(v -> v != null && !v.isBlank()).map(String::strip).distinct().sorted().toList();
+        List<String> days = offers.stream().map(SearchService::day).sorted().toList();
+        return java.util.Optional.of(new CompanyPage(offers.getFirst().company().strip(), slug(key), offers.size(),
+                values.apply(r -> java.util.stream.Stream.of(r.location())),
+                values.apply(r -> java.util.stream.Stream.of(r.facts() == null ? null : r.facts().country())),
+                values.apply(r -> r.links().stream().map(Link::source)),
+                values.apply(r -> r.contracts().stream()),
+                values.apply(r -> java.util.stream.Stream.of(r.facts() == null ? null : r.facts().mode())),
+                days.getFirst(), days.getLast(), offers.stream().limit(30).toList()));
     }
 
     private static String nz(String s) {
@@ -384,6 +439,28 @@ public class SearchService {
                 .toLowerCase(java.util.Locale.ROOT)
                 .replaceAll("\\b(sarl|suarl|sa|sas|ltd|llc|inc|gmbh|group|groupe)\\b", " ")
                 .replaceAll("[^a-z0-9]+", " ").strip();
+    }
+
+    /** One offer as the career assistant reads it: what the search shows, nothing more. */
+    public record Found(UUID id, String title, String company, String location, String url, int score, List<String> matched,
+                        List<String> missing, List<String> explain, List<String> contracts, String mode, String country,
+                        String salary, boolean applied) {
+    }
+
+    /** The search for the career assistant: the same ranking and filters as the offers page, best first. */
+    public List<Found> forAssistant(UUID userId, String q, String country, String mode, boolean remote, int limit,
+                                    Map<UUID, UUID> applied) {
+        String c = country == null ? "" : country.strip();
+        String m = mode == null ? "" : mode.strip();
+        More more = new More(c.matches("[A-Z]{2}|mine") ? c : "", m.matches("remote|hybrid|onsite") ? m : "", "", false, "", false,
+                false, "");
+        Filters f = new Filters("all", "all", q == null ? "" : q.strip(), "best", 0, remote, "", false, "", "", more);
+        return forCandidate(userId, f, 0, Math.max(1, Math.min(limit, 8)), applied).items().stream()
+                .map(r -> new Found(r.id(), r.title(), r.company(), r.location(), r.url(), r.score(), r.matched(), r.missing(),
+                        r.explain(), r.contracts(), r.facts() == null ? null : r.facts().mode(),
+                        r.facts() == null ? null : r.facts().country(), r.facts() == null ? null : r.facts().salary(),
+                        r.applicationId() != null))
+                .toList();
     }
 
     /** The offers of the last weeks, ranked against the candidate's CV and profile (S02, S25). */
@@ -445,6 +522,15 @@ public class SearchService {
         List<String> wantedContracts = new ArrayList<>();
         profile.path("contracts").forEach(c -> wantedContracts.add(c.asString("")));
         Set<String> kinds = Text.wantedKinds(wantedContracts, targets);
+        Set<String> countries = new java.util.LinkedHashSet<>();
+        profile.path("countries").forEach(c -> countries.add(c.asString("")));
+        More more = f.more() == null ? More.NONE : f.more();
+        Map<String, Integer> perCountry = new TreeMap<>();
+        Map<String, Integer> perMode = new HashMap<>();
+        Map<String, Integer> perExp = new HashMap<>();
+        Map<String, Integer> perLang = new HashMap<>();
+        Map<String, Integer> perSkill = new HashMap<>();
+        int[] stated = new int[3];
         List<String> vocab = Facts.vocabulary(own);
         LocalDate today = LocalDate.now(TUNIS);
         String source = f.source() == null ? "" : f.source().strip();
@@ -490,6 +576,52 @@ public class SearchService {
             boolean okRemote = !(f.remote() || whereRemote) || p.remote();
             boolean okCity = city.isEmpty() || city.equalsIgnoreCase(nz(p.city()));
             boolean okSource = source.isEmpty() || p.links().stream().anyMatch(l -> l.source().equalsIgnoreCase(source));
+            // What the offer states (phase 3): an offer that does not state it never passes that filter
+            OfferFacts.Facts of = p.facts();
+            boolean[] ok = {
+                    more.country().isEmpty() || ("mine".equals(more.country()) ? countries.contains(of.country())
+                            : more.country().equals(of.country())),
+                    more.mode().isEmpty() || more.mode().equals(of.mode()),
+                    more.exp().isEmpty() || more.exp().equals(expBucket(of.minYears())),
+                    !more.salary() || of.salary() != null,
+                    more.lang().isEmpty() || more.lang().equals(of.language()),
+                    !more.relocation() || of.relocation(),
+                    !more.sponsorship() || Boolean.TRUE.equals(of.sponsorship()),
+                    more.skill().isEmpty() || p.offer().named().contains(Facts.norm(more.skill()))};
+            boolean okMore = true;
+            for (boolean b : ok) {
+                okMore &= b;
+            }
+            boolean okBase = okDays && okContract && okRemote && okCity && okSource;
+            if (okBase) {
+                if (of.country() != null && allBut(ok, 0)) {
+                    perCountry.merge(of.country(), 1, Integer::sum);
+                }
+                if (of.mode() != null && allBut(ok, 1)) {
+                    perMode.merge(of.mode(), 1, Integer::sum);
+                }
+                if (of.minYears() != null && allBut(ok, 2)) {
+                    perExp.merge(expBucket(of.minYears()), 1, Integer::sum);
+                }
+                if (of.salary() != null && allBut(ok, 3)) {
+                    stated[0]++;
+                }
+                if (of.language() != null && allBut(ok, 4)) {
+                    perLang.merge(of.language(), 1, Integer::sum);
+                }
+                if (of.relocation() && allBut(ok, 5)) {
+                    stated[1]++;
+                }
+                if (Boolean.TRUE.equals(of.sponsorship()) && allBut(ok, 6)) {
+                    stated[2]++;
+                }
+                if (allBut(ok, 7)) {
+                    p.offer().named().forEach(n -> perSkill.merge(n, 1, Integer::sum));
+                }
+            }
+            if (!okMore) {
+                continue;
+            }
             if (okContract && okRemote && okCity && okSource) {
                 for (int i = 0; i < DAYS.size(); i++) {
                     if (!p.published().isBefore(today.minusDays(DAYS.get(i)))) {
@@ -518,10 +650,13 @@ public class SearchService {
             // Every offer stays visible (user, 2026-11-25): those close to the wanted jobs come first.
             boolean fits = targets.isEmpty() || Text.relevant(j.title(), targets);
             Facts.Match m = Facts.match(p.offer(), j.title(), candidate, targets, terms);
+            Boolean contractFits = Text.kindFits(kinds, contracts);
+            Boolean inCountries = countries.isEmpty() || of.country() == null ? null : countries.contains(of.country());
             ranked.add(new Ranked(j.id(), j.title(), j.company(), j.location(), j.zone(), j.source(), j.url(), p.remote(),
                     j.employmentType(), j.postedAt() == null ? null : j.postedAt().toString(), j.foundAt().toString(), m.score(),
                     m.matched().stream().limit(4).toList(), m.missing().stream().limit(3).toList(), applicationId, fits, contracts,
-                    Text.kindFits(kinds, contracts), p.links(), p.until() == null ? null : p.until().toString(), null, null));
+                    contractFits, p.links(), p.until() == null ? null : p.until().toString(), null, null, of,
+                    explain(m, j.title(), targets, contracts, contractFits, inCountries, of), inCountries));
             if (p.copies().size() > 1) {
                 copies.put(j.id(), p.copies().stream().map(JobRepository.Job::id).toList());
             }
@@ -545,8 +680,12 @@ public class SearchService {
         if (perContract.containsKey("autre")) {
             contractFacets.add(new Facet("autre", perContract.get("autre")));
         }
-        Facets facets = new Facets(days, contractFacets, remoteCount, byCount(perCity), byCount(perSource));
-        return new CandidateView(page, ranked.size(), targets, lastRun, sources, facets);
+        List<Facet> expFacets = EXPERIENCE.stream().filter(perExp::containsKey).map(e -> new Facet(e, perExp.get(e))).toList();
+        List<Facet> skillFacets = byCount(perSkill).stream().limit(20)
+                .map(x -> new Facet(Facts.SKILL_NAMES.getOrDefault(x.value(), x.value()), x.offers())).toList();
+        Facets facets = new Facets(days, contractFacets, remoteCount, byCount(perCity), byCount(perSource), byCount(perCountry),
+                byCount(perMode), expFacets, byCount(perLang), skillFacets, stated[0], stated[1], stated[2]);
+        return new CandidateView(page, ranked.size(), targets, lastRun, sources, facets, List.copyOf(countries));
     }
 
     /**
@@ -555,7 +694,7 @@ public class SearchService {
      */
     record Prepared(JobRepository.Job lead, List<JobRepository.Job> copies, Facts.Offer offer, List<String> contracts,
                     boolean remote, LocalDate published, List<Link> links, LocalDate until, String head, String words,
-                    String city, String place) {
+                    String city, String place, OfferFacts.Facts facts) {
     }
 
     /** At startup, in the background: the first candidate after a restart does not wait for it. */
@@ -619,12 +758,56 @@ public class SearchService {
                         published, List.copyOf(links), until, Text.searchable(head),
                         Text.searchable(head + " " + Text.words(d.length() > 8000 ? d.substring(0, 8000) : d)),
                         g.stream().map(x -> Duplicates.cityName(x.location())).filter(c -> !c.isEmpty()).findFirst().orElse(null),
-                        Text.searchable(Text.words(String.join(" ", g.stream().map(x -> nz(x.location())).toList())))));
+                        Text.searchable(Text.words(String.join(" ", g.stream().map(x -> nz(x.location())).toList()))),
+                        OfferFacts.read(j.title(), j.description(),
+                                g.stream().map(x -> nz(x.location())).filter(l -> !l.isBlank()).findFirst().orElse(""), j.zone(),
+                                g.stream().anyMatch(JobRepository.Job::remote))));
             }
             List<Prepared> offers = List.copyOf(out);
             snapshot = new Snapshot(state, offers);
             return offers;
         }
+    }
+
+    /** Every filter but the one at {@code skip} lets the offer through (a menu counts with the others kept). */
+    private static boolean allBut(boolean[] ok, int skip) {
+        for (int i = 0; i < ok.length; i++) {
+            if (i != skip && !ok[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static final Map<String, String> CONTRACT_LABELS = Map.of("cdi", "CDI", "cdd", "CDD", "sivp", "SIVP", "stage", "stage",
+            "alternance", "alternance", "freelance", "freelance");
+
+    /**
+     * Why the score is what it is, in short lines (sprint phase 3): the skills (80 % of the score), the title (20 %),
+     * then what the profile asks for: the contract and the countries. Only what was counted; nothing else.
+     */
+    static List<String> explain(Facts.Match m, String title, List<String> targets, List<String> contracts, Boolean contractFits,
+                                Boolean inCountries, OfferFacts.Facts of) {
+        List<String> out = new ArrayList<>();
+        int asked = m.matched().size() + m.missing().size();
+        out.add(asked == 0 ? "L’offre ne cite aucune compétence de votre profil."
+                : "Compétences : vous en montrez " + m.matched().size() + " sur " + asked + " citées.");
+        double t = Facts.titleCloseness(title, targets);
+        if (!targets.isEmpty()) {
+            out.add(t >= 0.99 ? "Le titre correspond au poste que vous visez."
+                    : t > 0 ? "Le titre est proche du poste que vous visez." : "Le titre est loin du poste que vous visez.");
+        }
+        if (contractFits != null && !contracts.isEmpty()) {
+            String c = contracts.stream().map(x -> CONTRACT_LABELS.getOrDefault(x, x)).collect(java.util.stream.Collectors.joining(", "));
+            out.add(contractFits ? "Contrat voulu : " + c + "." : "Contrat différent de vos choix : " + c + ".");
+        }
+        if (inCountries != null) {
+            out.add(inCountries ? "Dans un de vos pays." : "Hors de vos pays.");
+        }
+        if (of.minYears() != null) {
+            out.add("L’offre demande " + of.minYears() + (of.minYears() > 1 ? " ans" : " an") + " d’expérience.");
+        }
+        return out;
     }
 
     /** The most offers first, then by name. */
@@ -651,6 +834,7 @@ public class SearchService {
             // A stage for someone who looks for a job (or the reverse) comes last (user, 2026-11-25), then the job, then the CV.
             default -> Comparator.comparing((Ranked r) -> !query.isEmpty() && !inTitle.contains(r.id()))
                     .thenComparing((Ranked r) -> Boolean.FALSE.equals(r.contractFits()))
+                    .thenComparing((Ranked r) -> Boolean.FALSE.equals(r.inCountries()))
                     .thenComparing(Comparator.comparing(Ranked::fits).reversed()).thenComparing(bestScore)
                     .thenComparing(Ranked::foundAt, Comparator.reverseOrder());
         };
@@ -675,7 +859,8 @@ public class SearchService {
             String why = all.stream().map(fits::get).filter(Objects::nonNull).findFirst().orElse(null);
             out.add(new Ranked(r.id(), r.title(), r.company(), r.location(), r.zone(), r.source(), r.url(), r.remote(),
                     r.employmentType(), r.postedAt(), r.foundAt(), r.score(), r.matched(), r.missing(), r.applicationId(),
-                    r.fits(), r.contracts(), r.contractFits(), r.links(), r.validThrough(), summary, why));
+                    r.fits(), r.contracts(), r.contractFits(), r.links(), r.validThrough(), summary, why, r.facts(), r.explain(),
+                    r.inCountries()));
         }
         return out;
     }

@@ -40,7 +40,7 @@ interface AdminCoupon {
         <div class="callout danger" role="alert"><span class="grow">Impossible de charger les codes : {{ loadError() }}</span>
           <button class="btn btn-ghost btn-sm" type="button" (click)="load()">Réessayer</button></div>
       } @else if (!list()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         <div class="tbl-box">
           <table class="tbl">

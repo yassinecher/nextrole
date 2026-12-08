@@ -8,6 +8,9 @@ import { Toaster } from '../../core/toast';
 import { Card, Detail, ListView, NEXT_LABEL, Ranked, STAGE_LABEL, Stage, scored } from '../apply/model';
 import { Booking, bookingTitle } from '../coaching/common';
 import { offerDate } from '../apply/dates';
+import { score } from '../practice/common';
+import { AiUsage } from './ai-usage';
+import { MyStatsCard } from './my-stats';
 
 /** GET /api/career/home: the offers since the last visit, the best for the CV, the last things done. */
 interface HomeView {
@@ -17,6 +20,12 @@ interface HomeView {
 
 /** One line of « À venir »: an interview, a follow-up or a coach session. */
 interface Upcoming { at: string; title: string; sub: string; link: string[]; icon: IconName; late: boolean }
+
+/** GET /api/coach/practice: the training room's allowance and sessions. */
+interface PracticeHome { freePerWeek: number; freeLeft: number | null; period?: 'month' | 'week'; sessions: { id: string; status: string; createdAt: string; score: number | null }[] }
+
+/** One step of « Mon parcours », done or not, from what the candidate really did. */
+interface JourneyStep { label: string; done: boolean; link: string[]; hint: string }
 
 /** The one thing to do now. */
 interface NextStep { title: string; text: string; label: string; link?: string[]; offer?: Ranked; figure: string; figureText: string }
@@ -30,12 +39,12 @@ const VISIT_GAP = 30 * 60_000;
 /** S01: the candidate's home after login: the offers first, then the applications and what comes next. */
 @Component({
   selector: 'nr-candidate-home',
-  imports: [RouterLink, Icon],
+  imports: [RouterLink, Icon, AiUsage, MyStatsCard],
   styles: `
     .nx-step { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: center }
     .nx-step h2 { margin: 0; font: 600 20px/28px var(--font); color: #fff }
     .nx-step p { margin: 4px 0 0; color: #dce9e2; font: 400 13px/19px var(--font) }
-    .nx-fig { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right }
+    .nx-fig { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: end }
     .nx-fig b { font: 600 26px/30px var(--font); color: #d7f968 }
     .nx-fig span { font: 400 12px/16px var(--font); color: #dce9e2 }
     .stages { display: flex; flex-direction: column }
@@ -57,9 +66,20 @@ const VISIT_GAP = 30 * 60_000;
     .up .d span { font: 500 10px/13px var(--font); text-transform: uppercase }
     .up.late .d { background: var(--bg-warning); color: var(--text-warning) }
     .card-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap }
+    .jr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; list-style: none; margin: 0; padding: 0; counter-reset: jr }
+    .jr a { display: flex; flex-direction: column; gap: 6px; height: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--border-default);
+      color: var(--text-primary); text-decoration: none; transition: border-color .18s ease, background-color .18s ease }
+    .jr a:hover { border-color: var(--border-brand); background: var(--bg-brand-soft) }
+    .jr .n { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--bg-muted); font: 600 12px/1 var(--font) }
+    .jr .done .n { background: var(--bg-accent); color: var(--text-primary) }
+    .jr b { font: 600 13px/18px var(--font) }
+    .jr span.h { font: 400 11px/15px var(--font); color: var(--text-secondary) }
+    .pr { display: flex; align-items: center; gap: 12px }
+    .pr .prog { flex: 1 }
+    @media (max-width: 900px) { .jr { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
     @media (max-width: 700px) {
       .nx-step { grid-template-columns: 1fr }
-      .nx-fig { align-items: flex-start; text-align: left }
+      .nx-fig { align-items: flex-start; text-align: start }
     }
   `,
   template: `
@@ -74,7 +94,11 @@ const VISIT_GAP = 30 * 60_000;
 
       @if (error()) { <p class="callout danger" role="alert">{{ error() }}</p> }
       @if (loading()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="col" style="gap: 16px" aria-busy="true" aria-label="Chargement">
+          <span class="skel" style="height: 150px; border-radius: 16px"></span>
+          <div class="grid4">@for (i of [1, 2, 3, 4]; track i) { <span class="skel" style="height: 104px"></span> }</div>
+          <span class="skel" style="height: 260px"></span>
+        </div>
       } @else {
         @if (next(); as n) {
           <section class="hero nx-step" aria-labelledby="h-next">
@@ -96,6 +120,18 @@ const VISIT_GAP = 30 * 60_000;
           </section>
         }
 
+        <section class="card" aria-labelledby="h-jr">
+          <div class="card-h"><h2 class="h16" id="h-jr">Mon parcours</h2>
+            <span class="pr c11 c-sec" style="min-width: 180px"><span class="prog" role="progressbar" [attr.aria-valuenow]="journeyPct()" aria-valuemin="0" aria-valuemax="100"><span [style.width.%]="journeyPct()"></span></span>{{ journeyDone() }}/5</span></div>
+          <ol class="jr">
+            @for (st of journey(); track st.label; let i = $index) {
+              <li [class.done]="st.done"><a [routerLink]="st.link">
+                <span class="n">@if (st.done) { <svg nrIcon="check" class="ic-14"></svg> } @else { {{ i + 1 }} }</span>
+                <b>{{ st.label }}</b><span class="h">{{ st.hint }}</span></a></li>
+            }
+          </ol>
+        </section>
+
         <div class="grid4">
           <a class="metric" routerLink="/app/offres" style="text-decoration: none; color: inherit">
             <span class="c11 c-sec">Nouvelles offres</span><b class="d28">{{ home()?.fresh ?? 0 }}</b>
@@ -108,6 +144,8 @@ const VISIT_GAP = 30 * 60_000;
           <div class="metric"><span class="c11 c-sec">Réponses reçues</span><b class="d28">{{ answerRate() }}</b>
             <span class="c11 c-sec">{{ plural(stats()?.answers ?? 0, 'réponse', 'réponses') }} sur {{ plural(stats()?.sentTotal ?? 0, 'envoi', 'envois') }}</span></div>
         </div>
+
+        <nr-my-stats [scores]="practiceScores()" />
 
         <div class="cols">
           <div class="mc">
@@ -176,6 +214,23 @@ const VISIT_GAP = 30 * 60_000;
               }
             </section>
 
+            <section class="card" aria-labelledby="h-tr">
+              <div class="card-h"><h2 class="h16" id="h-tr">Salle d’entraînement</h2><a class="t13" routerLink="/app/entrainement">Ouvrir</a></div>
+              @if (practice(); as p) {
+                <p class="b13" style="margin: 0">{{ plural(p.sessions.length, 'séance faite', 'séances faites') }}@if (lastScore() !== null) { · dernière note {{ score(lastScore()) }}/5 }</p>
+                @if (p.freeLeft !== null) {
+                  <div class="pr"><span class="prog" role="progressbar" [attr.aria-valuenow]="p.freePerWeek - p.freeLeft" aria-valuemin="0" [attr.aria-valuemax]="p.freePerWeek">
+                    <span [style.width.%]="((p.freePerWeek - p.freeLeft) / (p.freePerWeek || 1)) * 100"></span></span>
+                    <span class="c11 c-sec">{{ p.freeLeft }}/{{ p.freePerWeek }} {{ p.period === 'month' ? 'ce mois-ci' : 'cette semaine' }}</span></div>
+                }
+                <a class="btn btn-secondary btn-sm" routerLink="/app/entrainement" style="align-self: flex-start"><svg nrIcon="mic"></svg>{{ p.sessions.length ? 'S’entraîner encore' : 'Première séance' }}</a>
+              } @else {
+                <p class="b13 c-sec" style="margin: 0">Entraînez-vous à l’oral ou à l’écrit, avec un avis sur chaque réponse.</p>
+              }
+            </section>
+
+            <nr-ai-usage />
+
             <section class="card" aria-labelledby="h-up">
               <h2 class="h16" id="h-up">À venir</h2>
               @for (u of upcoming(); track u.link.join('/') + u.at) {
@@ -216,6 +271,8 @@ export class CandidateHome {
   protected readonly home = signal<HomeView | null>(null);
   protected readonly list = signal<ListView | null>(null);
   protected readonly bookings = signal<Booking[]>([]);
+  protected readonly practice = signal<PracticeHome | null>(null);
+  protected readonly profileDone = signal(false);
   protected readonly loading = signal(true);
   protected readonly error = signal('');
   protected readonly adding = signal('');
@@ -226,6 +283,7 @@ export class CandidateHome {
   protected readonly plural = plural;
   protected readonly ago = ago;
   protected readonly offerDate = offerDate;
+  protected readonly score = score;
 
   protected readonly firstName = computed(() => (this.auth.user()?.displayName ?? '').split(' ')[0]);
   protected readonly stats = computed(() => this.list()?.stats ?? null);
@@ -259,6 +317,30 @@ export class CandidateHome {
   protected readonly activeCards = computed(() =>
     (this.list()?.items ?? []).filter((c) => ACTIVE.includes(c.stage))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5));
+
+  /** The training room's notes, newest first, for « Mes 8 dernières semaines ». */
+  protected readonly practiceScores = computed(() => (this.practice()?.sessions ?? []).map((x) => x.score));
+
+  protected readonly lastScore = computed(() => {
+    const scored = (this.practice()?.sessions ?? []).filter((x) => x.score !== null);
+    return scored.length ? scored[0].score : null;
+  });
+
+  /** The five steps of the landing page, each checked from real data. */
+  protected readonly journey = computed<JourneyStep[]>(() => {
+    const l = this.list();
+    const h = this.home();
+    const s = l?.stats;
+    return [
+      { label: 'Profil', done: this.profileDone(), link: ['/app/profil'], hint: this.profileDone() ? 'Prêt' : 'Le court entretien' },
+      { label: 'CV', done: (l?.cvVersion ?? null) !== null, link: ['/app/profil/cv'], hint: (l?.cvVersion ?? null) !== null ? 'Écrit' : 'Écrit avec vos mots' },
+      { label: 'Offres', done: !!h?.keywords.length, link: ['/app/offres'], hint: h ? plural(h.total, 'offre', 'offres') : 'Classées pour vous' },
+      { label: 'Candidature', done: (s?.sentTotal ?? 0) > 0, link: ['/app/candidatures'], hint: (s?.sentTotal ?? 0) > 0 ? plural(s!.sentTotal, 'envoyée', 'envoyées') : 'Un CV par offre' },
+      { label: 'Entraînement', done: (this.practice()?.sessions.length ?? 0) > 0, link: ['/app/entrainement'], hint: 'Avant l’entretien' },
+    ];
+  });
+  protected readonly journeyDone = computed(() => this.journey().filter((x) => x.done).length);
+  protected readonly journeyPct = computed(() => this.journeyDone() * 20);
 
   /** Interviews and follow-ups of the active applications, then the coach sessions; the late ones first. */
   protected readonly upcoming = computed<Upcoming[]>(() => {
@@ -345,11 +427,15 @@ export class CandidateHome {
 
   private async load(): Promise<void> {
     const since = this.since();
-    const [home, list, bookings] = await Promise.allSettled([
+    const [home, list, bookings, practice, profile] = await Promise.allSettled([
       this.api.get<HomeView>('/api/career/home', since ? { since } : {}),
       this.api.get<ListView>('/api/career/applications'),
       this.api.get<Booking[]>('/api/coach/bookings'),
+      this.api.get<PracticeHome>('/api/coach/practice'),
+      this.api.get<{ completion: number; onboardingDoneAt: string | null }>('/api/career/profile'),
     ]);
+    if (practice.status === 'fulfilled') this.practice.set(practice.value);
+    if (profile.status === 'fulfilled') this.profileDone.set(!!profile.value.onboardingDoneAt || profile.value.completion >= 60);
     if (home.status === 'fulfilled') this.home.set(home.value);
     if (list.status === 'fulfilled') this.list.set(list.value);
     if (bookings.status === 'fulfilled') this.bookings.set(bookings.value);

@@ -19,8 +19,8 @@
 .down{display:inline-flex;align-items:center;gap:8px;color:#fff;font:600 14px/20px var(--font);text-decoration:none;border-bottom:1px solid rgba(215,249,104,.6);padding-bottom:2px}
 .down:hover{color:#d7f968}
 .stage{position:relative;height:470px}
-.glow{position:absolute;left:40px;top:30px;width:420px;height:420px;border-radius:50%;background:radial-gradient(closest-side,rgba(215,249,104,.16),rgba(215,249,104,0))}
-.sheet{position:absolute;left:84px;top:6px;width:290px;height:430px;background:#fff;border-radius:6px;transform:rotate(-4deg);box-shadow:0 40px 80px rgba(0,0,0,.45);padding:32px 28px;display:flex;flex-direction:column;gap:10px;-webkit-mask-image:linear-gradient(to bottom,#000 52%,transparent 96%);mask-image:linear-gradient(to bottom,#000 52%,transparent 96%)}
+.glow{position:absolute;inset-inline-start: 40px;top:30px;width:420px;height:420px;border-radius:50%;background:radial-gradient(closest-side,rgba(215,249,104,.16),rgba(215,249,104,0))}
+.sheet{position:absolute;inset-inline-start: 84px;top:6px;width:290px;height:430px;background:#fff;border-radius:6px;transform:rotate(-4deg);box-shadow:0 40px 80px rgba(0,0,0,.45);padding:32px 28px;display:flex;flex-direction:column;gap:10px;-webkit-mask-image:linear-gradient(to bottom,#000 52%,transparent 96%);mask-image:linear-gradient(to bottom,#000 52%,transparent 96%)}
 .sheet i{display:block;height:6px;border-radius:3px;background:#e4e9e5}
 .sheet i.t{height:13px;width:58%;background:#173a2c}
 .sheet i.s{height:5px;width:32%;background:#2f7053;margin-top:12px}
@@ -65,7 +65,7 @@
 .prm{padding-top:20px;padding-bottom:110px}
 .r3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:22px;border-top:1px solid #dfe6e1}
 .r3>div{padding:34px 28px 0 0}
-.r3>div+div{padding-left:28px;border-left:1px solid #dfe6e1}
+.r3>div+div{padding-inline-start:28px;border-inline-start:1px solid #dfe6e1}
 .r3 p{margin:0;font-family:'Instrument Serif',Georgia,serif;font-style:italic;font-size:42px;line-height:46px;color:#122b26}
 .cb{border-radius:22px;background:#e6f0ea;padding:44px 52px;display:flex;align-items:center;justify-content:space-between;gap:32px}
 .cb h3{margin:0;font:600 26px/32px var(--font);letter-spacing:-.015em;color:#122b26}

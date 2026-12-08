@@ -10,3 +10,4 @@ env:
   JWKS_URI: http://account.nextrole.svc.cluster.local:8080/internal/jwks
   AI_URL: http://ai.nextrole.svc.cluster.local:8080
   ACCOUNT_URL: http://account.nextrole.svc.cluster.local:8080
+  COACH_URL: http://coach.nextrole.svc.cluster.local:8080

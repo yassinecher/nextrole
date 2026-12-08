@@ -34,7 +34,8 @@ public class CareerApplication {
 
     /** @param aiTimeout a CV in two languages may take a while on the free models */
     @ConfigurationProperties("nextrole.career")
-    public record CareerProperties(String aiUrl, String accountUrl, @DefaultValue("120s") Duration aiTimeout) {
+    public record CareerProperties(String aiUrl, String accountUrl, @DefaultValue("120s") Duration aiTimeout,
+                                   @DefaultValue("http://coach:8080") String coachUrl) {
     }
 
     @Configuration

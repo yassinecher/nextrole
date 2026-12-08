@@ -1,1 +1,1 @@
-.tbl.compact th,.tbl.compact td{padding-left:12px;padding-right:12px}.tbl.compact td{padding-top:8px;padding-bottom:8px}.tbl .code{display:block;font:500 11px/16px ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--text-secondary)}
+.tbl.compact th,.tbl.compact td{padding-inline-start:12px;padding-inline-end:12px}.tbl.compact td{padding-top:8px;padding-bottom:8px}.tbl .code{display:block;font:500 11px/16px ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--text-secondary)}

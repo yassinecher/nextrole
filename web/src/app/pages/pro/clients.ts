@@ -45,7 +45,7 @@ interface SharedOffer {
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!clients()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else if (!shown().length) {
         <div class="empty card"><b>Pas encore de client</b><span class="b13 c-sec">Vos clients s’affichent ici dès leur première réservation payée.</span></div>
       } @else {
@@ -116,7 +116,7 @@ export class ProClientsPage {
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!file()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let f = file()!;
         <div class="ph">
@@ -136,7 +136,7 @@ export class ProClientsPage {
                 @for (o of f.offers; track o.id) {
                   <details class="b13" style="border-top: 1px solid var(--border-subtle, #e2e8e3); padding-top: 10px">
                     <summary style="cursor: pointer"><b>{{ o.title }}</b>@if (o.company) { · {{ o.company }} }@if (o.city) { · {{ o.city }} }
-                      <span class="badge bd-n" style="margin-left: 6px">{{ o.stageLabel }}</span></summary>
+                      <span class="badge bd-n" style="margin-inline-start: 6px">{{ o.stageLabel }}</span></summary>
                     <p class="c11 c-sec" style="margin: 8px 0 0">
                       @if (o.sentAt) { Envoyée le {{ day(o.sentAt) }}. }
                       @if (o.nextAt) { {{ o.nextLabel }} : {{ dateTime(o.nextAt) }}. }

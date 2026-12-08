@@ -140,6 +140,10 @@ public final class Facts {
     public record Offer(String text, Set<String> named) {
     }
 
+    /** The fixed vocabulary's skills as written (« Node.js »), by their normalized form: for the skill filter. */
+    public static final java.util.Map<String, String> SKILL_NAMES = VOCABULARY.stream()
+            .collect(java.util.stream.Collectors.toUnmodifiableMap(Facts::norm, t -> t, (a, b) -> a));
+
     private static final Set<String> VOCABULARY_NORMS = VOCABULARY.stream().map(Facts::norm)
             .collect(java.util.stream.Collectors.toUnmodifiableSet());
 

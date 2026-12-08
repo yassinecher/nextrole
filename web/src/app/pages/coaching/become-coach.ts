@@ -34,9 +34,9 @@ interface Application { status: 'pending' | 'approved' | 'rejected' | 'suspended
               <a class="lk" routerLink="/devenir-coach" fragment="espace">Découvrir l’espace coach ↓</a></div>
           </div>
           <div class="stg" aria-hidden="true">
-            <div class="gl" style="left: 0; top: 8px; width: 300px"><span class="k">Nouvelle demande</span><b>Simulation d’entretien</b><span>Jeudi, 18:00 · 75 min</span></div>
-            <div class="gl" style="right: 0; top: 128px; width: 250px"><span class="k">Partagé avec vous</span><b>L’offre visée</b><span>Et la date de l’entretien</span></div>
-            <div class="gl" style="left: 48px; top: 250px; width: 230px"><span class="stars">★★★★★</span><b>Des avis vérifiés</b><span>Laissés après chaque séance</span></div>
+            <div class="gl" style="inset-inline-start: 0; top: 8px; width: 300px"><span class="k">Nouvelle demande</span><b>Simulation d’entretien</b><span>Jeudi, 18:00 · 75 min</span></div>
+            <div class="gl" style="inset-inline-end: 0; top: 128px; width: 250px"><span class="k">Partagé avec vous</span><b>L’offre visée</b><span>Et la date de l’entretien</span></div>
+            <div class="gl" style="inset-inline-start: 48px; top: 250px; width: 230px"><span class="stars">★★★★★</span><b>Des avis vérifiés</b><span>Laissés après chaque séance</span></div>
           </div>
         </section>
       </div>

@@ -150,11 +150,41 @@ public class GithubClient {
         return answer;
     }
 
+    /** §8: each request to GitHub is counted in Admin › Consommation (free, limited per hour). */
+    private tn.nextrole.career.clients.UsageClient usage;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void usage(tn.nextrole.career.clients.UsageClient usage) {
+        this.usage = usage;
+    }
+
     private Answer send(String url, String accept) {
         if (blockedUntil.isAfter(Instant.now())) {
             throw new Busy(blockedUntil);
         }
         throttle();
+        long started = System.currentTimeMillis();
+        try {
+            Answer answer = exchange(url, accept);
+            count(answer.status() < 400, answer.status() < 400 ? null : "http_" + answer.status(), started);
+            return answer;
+        } catch (Busy e) {
+            count(false, "rate_limited", started);
+            throw e;
+        } catch (ApiException e) {
+            count(false, "network", started);
+            throw e;
+        }
+    }
+
+    private void count(boolean ok, String error, long started) {
+        if (usage != null) {
+            usage.record("github.read", "GitHub", "REST API", ok, error, java.math.BigDecimal.ONE, "request", null,
+                    System.currentTimeMillis() - started);
+        }
+    }
+
+    private Answer exchange(String url, String accept) {
         try {
             RestClient.RequestHeadersSpec<?> request = http.get().uri(URI.create(url))
                     .header(HttpHeaders.ACCEPT, accept)

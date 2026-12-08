@@ -548,6 +548,12 @@ public class CoachingRepository {
                 .params(coachId, candidateId, reader).update();
     }
 
+    /** The other side already has a message from this sender that they have not read. */
+    boolean unreadFrom(UUID coachId, UUID candidateId, UUID senderId) {
+        return jdbc.sql("select exists (select 1 from coach.messages where coach_id = ? and candidate_id = ? and sender_id = ? and read_at is null)")
+                .params(coachId, candidateId, senderId).query(Boolean.class).single();
+    }
+
     UUID send(UUID coachId, UUID candidateId, UUID senderId, String body) {
         return jdbc.sql("insert into coach.messages (coach_id, candidate_id, sender_id, body) values (?, ?, ?, ?) returning id")
                 .params(coachId, candidateId, senderId, body).query(UUID.class).single();

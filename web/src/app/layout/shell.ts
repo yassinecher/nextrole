@@ -31,15 +31,17 @@ const SPACES: Record<Space['id'], Space> = {
     home: '/app',
     main: [
       { label: 'Accueil', link: '/app', icon: 'home', exact: true },
-      { label: 'Offres', link: '/app/offres', icon: 'search' },
+      { label: 'Assistant', link: '/app/assistant', icon: 'sparkle' },
+      { label: 'Offres', link: '/app/offres', icon: 'search', also: ['/app/entreprises'] },
       { label: 'Candidatures', link: '/app/candidatures', icon: 'briefcase' },
       { label: 'Profil et CV', link: '/app/profil', icon: 'user', also: ['/app/mes-cv', '/app/cv', '/app/premiers-pas', '/app/entretien-de-depart'] },
       { label: 'Progresser', link: '/app/progresser', icon: 'trend' },
-      { label: 'Entraînement', link: '/app/entrainement', icon: 'mic', also: ['/app/pass'] },
+      { label: 'Entraînement', link: '/app/entrainement', icon: 'mic' },
       { label: 'Coachs', link: '/app/coachs', icon: 'users', also: ['/app/reservations'] },
       { label: 'Messages', link: '/app/messages', icon: 'message' },
+      { label: 'Partir à l’étranger', link: '/app/etranger', icon: 'globe' },
     ],
-    account: [{ label: 'Paramètres', link: '/app/parametres', icon: 'sliders' }],
+    account: [{ label: 'Paramètres', link: '/app/parametres', icon: 'sliders' }, { label: 'Aide', link: '/app/aide', icon: 'help' }],
   },
   coach: {
     id: 'coach',
@@ -58,6 +60,7 @@ const SPACES: Record<Space['id'], Space> = {
       { label: 'Avis', link: '/pro/avis', icon: 'star' },
       { label: 'Mon profil public', link: '/pro/profil', icon: 'eye' },
       { label: 'Paramètres', link: '/pro/parametres', icon: 'sliders' },
+      { label: 'Aide', link: '/pro/aide', icon: 'help' },
     ],
   },
   admin: {
@@ -67,11 +70,15 @@ const SPACES: Record<Space['id'], Space> = {
     main: [
       { label: 'Vue d’ensemble', link: '/admin', icon: 'grid', exact: true },
       { label: 'IA', link: '/admin/ia', icon: 'sparkle' },
+      { label: 'Consommation', link: '/admin/consommation', icon: 'chart' },
+      { label: 'Visiteurs', link: '/admin/visiteurs', icon: 'users' },
+      { label: 'Forfaits', link: '/admin/forfaits', icon: 'wallet' },
       { label: 'Recherche', link: '/admin/recherche', icon: 'search' },
       { label: 'Comptes', link: '/admin/comptes', icon: 'accounts' },
       { label: 'Coachs', link: '/admin/coachs', icon: 'user-check' },
-      { label: 'Codes promo', link: '/admin/codes', icon: 'card' },
+      // Billing is off: « Codes promo » (/admin/codes) stays in the code, out of the menu.
       { label: 'Journal', link: '/admin/journal', icon: 'list' },
+      { label: 'Support', link: '/admin/support', icon: 'help' },
     ],
     account: [{ label: 'Paramètres', link: '/admin/parametres', icon: 'sliders' }],
   },
@@ -88,11 +95,19 @@ const OTHER_SPACES: Record<Role, Space['id'][]> = {
 @Component({
   selector: 'nr-shell',
   imports: [RouterOutlet, RouterLink, Icon],
+  styles: `
+    .bell { position: relative; }
+    .bell-n { position: absolute; top: -2px; inset-inline-end: -2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+      background: var(--text-danger, #b3261e); color: #fff; font: 600 10px/16px var(--font); text-align: center; }
+  `,
   template: `
+    <a class="skip" href="#" (click)="toContent($event)">Aller au contenu</a>
     <div class="ds app" [class.menu-open]="menuOpen()">
       <div class="mbar">
         <a class="brand" [routerLink]="space().home">nextrole<svg nrIcon="arrow-up-right"></svg></a>
         <div class="row" style="gap: 6px">
+          <a class="ib ib-ghost bell" [routerLink]="space().home + '/notifications'" [attr.aria-label]="bells() ? plural(bells(), 'notification non lue', 'notifications non lues') : 'Notifications'"><svg nrIcon="bell"></svg>
+            @if (bells()) { <span class="bell-n" aria-hidden="true">{{ bells() > 9 ? '9+' : bells() }}</span> }</a>
           <a class="umenu" [routerLink]="space().home + (space().home.endsWith('/') ? '' : '/') + 'parametres'" aria-label="Paramètres du compte"><span class="av">{{ userInitials() }}</span></a>
           <button class="ib ib-ghost mburger" type="button" aria-label="Ouvrir le menu" [attr.aria-expanded]="menuOpen()" (click)="menuOpen.set(true)"><svg nrIcon="menu"></svg>
             @if (unread()) { <i class="dot" [attr.aria-label]="plural(unread(), 'message non lu', 'messages non lus')"></i> }</button>
@@ -110,7 +125,7 @@ const OTHER_SPACES: Record<Role, Space['id'][]> = {
           <nav class="nav" aria-label="Navigation principale">
             @for (item of space().main; track item.link) {
               <a [routerLink]="item.link" [class.is-active]="active(item)" [attr.aria-current]="active(item) ? 'page' : null"><svg [nrIcon]="item.icon"></svg>{{ item.label }}
-                @if (item.icon === 'message' && unread()) { <span class="badge bd-a" style="margin-left: auto" [attr.aria-label]="plural(unread(), 'message non lu', 'messages non lus')">{{ unread() }}</span> }</a>
+                @if (item.icon === 'message' && unread()) { <span class="badge bd-a" style="margin-inline-start: auto" [attr.aria-label]="plural(unread(), 'message non lu', 'messages non lus')">{{ unread() }}</span> }</a>
             }
           </nav>
         </div>
@@ -125,9 +140,8 @@ const OTHER_SPACES: Record<Role, Space['id'][]> = {
           }
           @switch (space().id) {
             @case ('candidate') {
-              <div class="promo"><span class="badge bd-a">Pass Coach</span>
-                <p class="p12 c-onbm">Entraînement illimité pendant 7, 30 ou 90 jours.</p>
-                <a class="c11s" routerLink="/app/pass" style="color: #d7f968">Voir les pass</a></div>
+              <div class="promo"><span class="badge bd-a">Gratuit</span>
+                <p class="p12 c-onbm">Tout nextrole est gratuit pour le moment.</p></div>
             }
             @case ('coach') {
               <div class="promo"><span class="badge bd-a">Votre profil</span>
@@ -151,6 +165,8 @@ const OTHER_SPACES: Record<Role, Space['id'][]> = {
             @if (others().length) {
               <span class="vsep hide-m" aria-hidden="true"></span>
             }
+            <a class="ib ib-ghost bell" [routerLink]="space().home + '/notifications'" [attr.aria-label]="bells() ? plural(bells(), 'notification non lue', 'notifications non lues') : 'Notifications'"><svg nrIcon="bell"></svg>
+              @if (bells()) { <span class="bell-n" aria-hidden="true">{{ bells() > 9 ? '9+' : bells() }}</span> }</a>
             <a class="umenu" [routerLink]="space().home + (space().home.endsWith('/') ? '' : '/') + 'parametres'"><span class="av">{{ userInitials() }}</span><span class="hide-m">{{ auth.user()?.displayName }}</span></a>
             <button class="btn btn-ghost btn-sm" type="button" (click)="logout()" aria-label="Déconnexion"><svg nrIcon="logout" class="ic-14"></svg><span class="hide-m">Déconnexion</span></button>
           </div>
@@ -174,6 +190,8 @@ export class Shell {
   protected readonly userInitials = computed(() => initials(this.auth.user()?.displayName));
   /** Unread messages, for the menu: every 15 seconds while the tab is visible. */
   protected readonly unread = signal(0);
+  /** Unread notifications (§7), for the bell: every minute, and at once when a page reads them. */
+  protected readonly bells = signal(0);
   /** The menu as a drawer, on phones. Closes on every navigation. */
   protected readonly menuOpen = signal(false);
   private readonly api = inject(Api);
@@ -195,6 +213,23 @@ export class Shell {
   constructor() {
     this.router.events.pipe(filter((e) => e instanceof NavigationEnd), takeUntilDestroyed()).subscribe(() => this.menuOpen.set(false));
     labelTables(inject(ElementRef).nativeElement as HTMLElement);
+    const ring = async () => {
+      if (document.hidden) return;
+      try {
+        this.bells.set((await this.api.get<{ unread: number }>('/api/account/notifications/unread')).unread);
+      } catch {
+        // the bell waits for the next try
+      }
+    };
+    void ring();
+    const bellTimer = setInterval(ring, 60000);
+    const onRead = () => void ring();
+    window.addEventListener('nr-notifications', onRead);
+    const destroy = inject(DestroyRef);
+    destroy.onDestroy(() => {
+      clearInterval(bellTimer);
+      window.removeEventListener('nr-notifications', onRead);
+    });
     const base = this.space().id === 'coach' ? '/api/coach/pro/messages' : this.space().id === 'candidate' ? '/api/coach/messages' : null;
     if (!base) return;
     const count = async () => {
@@ -221,6 +256,15 @@ export class Shell {
   protected async logout(): Promise<void> {
     await this.auth.logout();
     await this.router.navigateByUrl('/connexion');
+  }
+
+  /** The keyboard's first stop: jump over the menu to the page's main block. */
+  protected toContent(e: Event): void {
+    e.preventDefault();
+    const main = document.querySelector<HTMLElement>('main');
+    if (!main) return;
+    main.setAttribute('tabindex', '-1');
+    main.focus();
   }
 }
 

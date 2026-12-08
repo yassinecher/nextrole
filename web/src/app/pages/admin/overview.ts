@@ -56,7 +56,7 @@ const ROLE: Record<string, string> = { candidate: 'Candidat', coach: 'Coach', ad
               @for (t of a.byTask.slice(0, 6); track t.task) {
                 <div class="row between b13"><span>{{ t.label }}</span><span class="c-sec">{{ plural(t.calls, 'appel', 'appels') }} · {{ usd(t.usd) }}</span></div>
               } @empty { <p class="b13 c-sec">Aucun appel ce mois-ci.</p> }
-            } @else if (failed().has('ai')) { <p class="callout danger" role="alert">Le service IA ne répond pas.</p> } @else { <div class="loading"><span class="spin"></span>Chargement…</div> }
+            } @else if (failed().has('ai')) { <p class="callout danger" role="alert">Le service IA ne répond pas.</p> } @else { <div class="loading sk"><span class="spin"></span>Chargement…</div> }
           </section>
 
           <section class="card" aria-labelledby="h-acc">
@@ -84,7 +84,7 @@ const ROLE: Record<string, string> = { candidate: 'Candidat', coach: 'Coach', ad
             @if (search(); as s) {
               <p class="b13">@if (s.nextRun) { Prochaine recherche le {{ fmtDateTime(s.nextRun) }} } @else { Lancée à la main (pas de programmation) }</p>
               <p class="c11 c-sec">@if (s.runs[0]; as r) { Dernière : {{ fmtDateTime(r.startedAt) }} · {{ r.status === 'done' ? 'terminée' : r.status === 'failed' ? 'échouée' : 'en cours' }} } @else { Aucune recherche pour l’instant }</p>
-            } @else if (failed().has('search')) { <p class="callout danger" role="alert">Le service career ne répond pas.</p> } @else { <div class="loading"><span class="spin"></span>Chargement…</div> }
+            } @else if (failed().has('search')) { <p class="callout danger" role="alert">Le service career ne répond pas.</p> } @else { <div class="loading sk"><span class="spin"></span>Chargement…</div> }
           </section>
         </aside>
       </div>

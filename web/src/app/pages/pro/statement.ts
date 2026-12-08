@@ -68,7 +68,7 @@ const dayUtc = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short'
         <footer class="muted">Édité le {{ today }} depuis nextrole.</footer>
       </article>
     } @else {
-      <div class="loading"><span class="spin"></span>Chargement…</div>
+      <div class="loading sk"><span class="spin"></span>Chargement…</div>
     }
   `,
   styles: `
@@ -79,7 +79,7 @@ const dayUtc = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short'
       box-shadow: 0 6px 16px rgba(24, 44, 37, .12); color: #182c25; font: 400 12px/18px var(--font); }
     .top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #173a2c; padding-bottom: 14px; }
     .top p { margin: 2px 0 0; }
-    .right { text-align: right; }
+    .right { text-align: end; }
     .brand { font: 700 20px/24px var(--font); color: #173a2c; }
     .muted { color: #5f6b65; }
     .demo { margin: 14px 0 0; padding: 8px 12px; background: #fff4e5; border-radius: 8px; font-weight: 600; }
@@ -89,9 +89,9 @@ const dayUtc = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short'
     h2 { font: 600 14px/20px var(--font); margin: 22px 0 8px; }
     table { width: 100%; border-collapse: collapse; }
     td.d { white-space: nowrap; }
-    th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid #e9eeea; vertical-align: top; }
+    th, td { text-align: start; padding: 7px 6px; border-bottom: 1px solid #e9eeea; vertical-align: top; }
     th { font-weight: 600; color: #5f6b65; font-size: 11px; }
-    .n { text-align: right; white-space: nowrap; }
+    .n { text-align: end; white-space: nowrap; }
     tfoot td { font-weight: 700; border-top: 2px solid #182c25; }
     tr.refund td { color: #8a948f; text-decoration: line-through; }
     footer { margin-top: 28px; font-size: 11px; }

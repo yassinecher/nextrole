@@ -37,7 +37,7 @@ const COPY: Record<number, { title: string; line: string }> = {
       <nr-coupon [(applied)]="coupon" />
       @if (error()) { <div class="callout danger" role="alert">{{ error() }}</div> }
       @if (!data()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         <div class="grid3" style="gap: 20px; align-items: stretch">
           @for (p of data()!.passes; track p.days) {

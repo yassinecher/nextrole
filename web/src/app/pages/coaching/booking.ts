@@ -19,7 +19,7 @@ import { SlotPicker } from './slot-picker';
     .rate button{border:0;background:none;font-size:26px;line-height:30px;color:var(--border-strong);cursor:pointer;padding:0 2px}
     .rate button.on{color:#d99a1e}
     .gt{width:100%;border-collapse:collapse;font:400 13px/18px var(--font)}
-    .gt th{font:600 11px/14px var(--font);color:#5f6b65;text-align:left;padding:8px 10px;border-bottom:1px solid var(--border-default)}
+    .gt th{font:600 11px/14px var(--font);color:#5f6b65;text-align: start;padding:8px 10px;border-bottom:1px solid var(--border-default)}
     .gt td{padding:10px;border-bottom:1px solid var(--border-default);vertical-align:top}
     .gt td.n,.gt th.n{text-align:center;width:74px}
   `,
@@ -29,7 +29,7 @@ import { SlotPicker } from './slot-picker';
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!booking()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let b = booking()!;
         <div class="ph">

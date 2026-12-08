@@ -30,6 +30,11 @@ class AccountSecurityConfig {
                 .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/error").permitAll()
                 .requestMatchers(HttpMethod.POST,
                         "/api/account/auth/register", "/api/account/auth/login", "/api/account/auth/logout").permitAll()
+                // A page seen: counted for a visitor only with consent (§8 C)
+                .requestMatchers(HttpMethod.POST, "/api/account/analytics/hit").permitAll()
+                // Help: the contact form and the support e-mail are open to visitors (rate limited by address)
+                .requestMatchers(HttpMethod.POST, "/api/account/support/contact").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/account/support/info").permitAll()
                 // Checked with the internal key in the controller
                 .requestMatchers(HttpMethod.POST, "/internal/sessions/exchange", "/internal/users/names",
                         "/internal/users/github").permitAll()

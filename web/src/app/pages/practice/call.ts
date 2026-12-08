@@ -1,6 +1,8 @@
 import { Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
-import { Api } from '../../core/api';
+import { Api, ApiError } from '../../core/api';
+import { VoiceMeter, voiceTime } from '../../core/voice-meter';
+import { langTag } from '../../core/bidi';
 import { guardAudio, holdRequest } from '../../core/audio';
 import { Ear, Events, Listener, softSignal } from '../../core/ear';
 import { Icon } from '../../core/icons';
@@ -28,6 +30,12 @@ const WORDS: Record<SpeechLang | 'tn', { thanks: string[]; again: string; wait: 
     wait: 'Un instant, je prépare la question suivante.', end: 'Merci, voici votre rapport.' },
   en: { thanks: ['Thank you.', 'Okay.', 'Very good.'], again: 'Sorry, I did not catch that. Could you say it again?',
     wait: 'One moment, I am preparing the next question.', end: 'Thank you, here is your report.' },
+  it: { thanks: ['Grazie.', 'D’accordo.', 'Molto bene.'], again: 'Non ho sentito bene. Può ripetere?',
+    wait: 'Un momento, preparo la prossima domanda.', end: 'Grazie, ecco il suo rapporto.' },
+  es: { thanks: ['Gracias.', 'De acuerdo.', 'Muy bien.'], again: 'No le he oído bien. ¿Puede repetir?',
+    wait: 'Un momento, preparo la siguiente pregunta.', end: 'Gracias, aquí tiene su informe.' },
+  de: { thanks: ['Danke.', 'In Ordnung.', 'Sehr gut.'], again: 'Ich habe Sie nicht gut verstanden. Können Sie das wiederholen?',
+    wait: 'Einen Moment, ich bereite die nächste Frage vor.', end: 'Danke, hier ist Ihr Bericht.' },
   ar: { thanks: ['شكرًا.', 'حسنًا.', 'جيّد جدًّا.'], again: 'لم أسمعك جيدًا. هل يمكنك أن تعيد؟',
     wait: 'لحظة من فضلك، أُحضّر السؤال التالي.', end: 'شكرًا، هذا تقريرك.' },
   tn: { thanks: ['يعيشك.', 'باهي.', 'مريقل.'], again: 'ما سمعتكش مليح. تنجم تعاود؟',
@@ -67,15 +75,27 @@ const questionOf = (said: string): string => {
     <div class="call" role="dialog" aria-modal="true" aria-label="Appel d’entraînement">
       <header class="top">
         <button class="ghost" type="button" (click)="toText()" aria-label="Passer à l’écrit"><svg nrIcon="pen"></svg><span>Écrit</span></button>
-        <div class="title"><b>{{ session().title }}</b><span>{{ step() }} · <span class="clock" aria-label="Durée de l’appel">{{ mmss(seconds()) }}</span></span></div>
-        <span class="lang">{{ lang() === 'en' ? 'EN' : lang() === 'ar' ? 'ع' : 'FR' }}</span>
+        <div class="title"><b>{{ session().title }}</b><span>{{ step() }} · <span class="clock" aria-label="Durée de l’appel">{{ mmss(seconds()) }}</span>
+          @if (voiceLeft() !== null && state() !== 'ready') { · <span class="clock" [class.low]="voiceLeft()! <= 60" aria-label="Temps de voix restant">reste {{ mmss(voiceLeft()!) }}</span> }</span></div>
+        <span class="lang">{{ lang() === 'ar' ? 'ع' : lang().toUpperCase() }}</span>
       </header>
       <div class="bar" role="progressbar" [attr.aria-valuenow]="answered()" aria-valuemin="0" [attr.aria-valuemax]="session().planned">
         <span [style.width.%]="(answered() / session().planned) * 100"></span></div>
 
       <main class="mid">
         @if (state() === 'ready') {
-          <nr-call-ready [lang]="session().language" [door]="earDoor" (chosen)="prepare($event)" (ready)="begin($event)" (closed)="toText()" />
+          @if (meterState() === 'ok') {
+            <p class="vt" role="status">Temps de voix pour cet appel : {{ time(voiceLeft() ?? 0) }}. Le compteur tourne seulement quand l’appel est connecté.</p>
+            <nr-call-ready [lang]="session().language" [door]="earDoor" (chosen)="prepare($event)" (ready)="begin($event)" (closed)="toText()" />
+          } @else if (meterState() === 'refused') {
+            <p class="err" role="alert">{{ meterText() }}</p>
+            <div class="row">
+              <button class="act lead" type="button" (click)="toText()">Continuer à l’écrit</button>
+              <button class="act" type="button" (click)="openMeter()">Réessayer</button>
+            </div>
+          } @else {
+            <p class="vt" role="status">Connexion…</p>
+          }
         } @else {
         <button type="button" class="avatar" [class]="'avatar ' + state()" [style.--lv]="level()" (click)="tapAvatar()" [attr.aria-label]="avatarLabel()">
           <span class="ring r1"></span><span class="ring r2"></span><span class="face">IA</span>
@@ -90,10 +110,10 @@ const questionOf = (said: string): string => {
           </div>
         } @else {
           @if (saying()) {
-            <p class="q" [attr.lang]="lang() === 'ar' ? 'ar' : null" [attr.dir]="lang() === 'ar' ? 'rtl' : null">{{ saying() }}</p>
+            <p class="q" [attr.lang]="tag(lang())" dir="auto">{{ saying() }}</p>
           } @else if (current(); as q) {
             <span class="kind">{{ kindLabel[q.kind] }}</span>
-            <p class="q" [attr.lang]="lang() === 'ar' ? 'ar' : null" [attr.dir]="lang() === 'ar' ? 'rtl' : null">{{ q.text }}</p>
+            <p class="q" [attr.lang]="tag(lang())" dir="auto">{{ q.text }}</p>
           }
           @if (state() === 'speaking' && aiTalk()) { <p class="mine">IA <span class="clock">{{ mmss(aiTalk()) }}</span></p> }
           @if (state() === 'listening' && !muted()) {
@@ -101,7 +121,7 @@ const questionOf = (said: string): string => {
               <p class="mine">Vous <span class="clock">{{ mmss(talk()) }}</span>
                 @if (long()) { <span class="soft" role="status">{{ long() }}</span> }</p>
             }
-            @if (live()) { <p class="live" [attr.dir]="lang() === 'ar' ? 'rtl' : null">{{ live() }}</p> }
+            @if (live()) { <p class="live" [attr.lang]="tag(lang())" dir="auto">{{ live() }}</p> }
             <button class="act lead" type="button" (click)="endAnswer(true)"><svg nrIcon="check"></svg>J’ai fini de répondre</button>
           }
           @if (canAdd()) { <button class="act" type="button" (click)="more()">J’ai encore quelque chose à dire</button> }
@@ -181,7 +201,7 @@ const questionOf = (said: string): string => {
       background: transparent; color: inherit; font: 600 14px/1 var(--font); cursor: pointer; }
     .act.lead { background: var(--bg-accent); color: var(--bg-brand-strong); border-color: transparent; }
     .act svg { width: 16px; height: 16px; }
-    .tr { width: 100%; box-sizing: border-box; text-align: left; background: rgba(255,255,255,.08); border-radius: var(--r-lg); padding: 12px 14px; }
+    .tr { width: 100%; box-sizing: border-box; text-align: start; background: rgba(255,255,255,.08); border-radius: var(--r-lg); padding: 12px 14px; }
     .tr summary { cursor: pointer; font-size: 13px; font-weight: 600; }
     .tr p { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-on-brand-subtle); }
     .keys { display: flex; justify-content: center; gap: clamp(12px, 5vw, 28px); padding-top: 10px; }
@@ -194,12 +214,23 @@ const questionOf = (said: string): string => {
     .key svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     @media (max-height: 760px) { .avatar { width: 108px; height: 108px; margin-top: 0; } .avatar .face, .avatar .ring { inset: 14px; } .avatar .face { font-size: 24px; }
       .mid { padding: 12px 0 8px; gap: 10px; } .key .disc { width: 48px; height: 48px; } }
+    .vt { margin: 0 0 6px; max-width: 520px; font-size: 13px; line-height: 1.5; color: var(--text-on-brand-subtle); text-align: center; }
+    .clock.low { color: #ffd7a8; font-weight: 600; }
     @media (prefers-reduced-motion: reduce) { .avatar .ring, .avatar .face { animation: none !important; transition: none; } }
   `,
 })
 export class PracticeCall {
   private readonly api = inject(Api);
   readonly session = input.required<Session>();
+  /** The minutes of voice of the plan, counted by the server (ai.voice_sessions). */
+  private readonly meter = new VoiceMeter(this.api, () => this.session().id, () => (this.voice ? 'live' : 'own'), (r) => this.timeUp(r));
+  protected readonly meterState = signal<'wait' | 'ok' | 'refused'>('wait');
+  protected readonly meterText = signal('');
+  /** Seconds of voice left in this call. */
+  protected readonly voiceLeft = signal<number | null>(null);
+  protected readonly time = voiceTime;
+  /** The call stopped at the plan's limit: « Réessayer » asks the server again. */
+  private outOfTime = false;
   /** The question to start from (the first one without an answer from there). */
   readonly start0 = input(0);
   /** Saves an answer; a function, not an event: the last answer is saved even if the call just closed. */
@@ -252,6 +283,7 @@ export class PracticeCall {
   private wholeAt = 0;
 
   protected readonly lang = computed<SpeechLang>(() => speechLang(this.session().language));
+  protected readonly tag = langTag;
   /** The few fixed words of the call (« Merci. »), in Derja for a Derja session. */
   private readonly phrases = computed(() => WORDS[this.session().language === 'tn' ? 'tn' : this.lang()]);
   protected readonly current = computed(() => this.session().questions[this.index()] ?? null);
@@ -317,11 +349,17 @@ export class PracticeCall {
       page.overflow = overflow;
       this.shutdown();
     });
+    // The page closes or reloads: the call ends on the server too (the time stays counted).
+    const gone = () => void this.meter.end('left');
+    addEventListener('pagehide', gone);
+    inject(DestroyRef).onDestroy(() => removeEventListener('pagehide', gone));
     void this.names.then((all) => {
       for (const w of all) if (this.hint.length + w.length < 210) this.hint += `${this.hint ? ', ' : ''}${w}`;
     });
-    // The first question without an answer.
+    // The first question without an answer. The inputs (session) are only set after the constructor: the meter opens
+    // here, not above, or its first call fails and only « Réessayer » worked.
     queueMicrotask(() => {
+      void this.openMeter();
       const qs = this.session().questions;
       const first = qs.findIndex((q, i) => i >= this.start0() && !q.answer);
       this.go(first >= 0 ? first : qs.length < this.session().planned ? qs.length : Math.max(0, qs.length - 1));
@@ -363,7 +401,7 @@ export class PracticeCall {
     const s = this.state();
     if (s === 'speaking') this.skip();
     else if (s === 'listening') this.endAnswer(true);
-    else if (s === 'paused') this.resume();
+    else if (s === 'paused') void this.resume();
   }
 
   /** Gemini's speech recognition: the server gives an address that works once. */
@@ -393,6 +431,7 @@ export class PracticeCall {
     this.state.set('starting');
     this.clockTimer ??= setInterval(() => {
       if (this.state() !== 'paused' && this.state() !== 'blocked' && this.state() !== 'ready') this.seconds.update((s) => s + 1);
+      if (this.meter.open) this.voiceLeft.set(this.meter.left());
     }, 1000);
     this.loop ??= setInterval(() => this.follow(), 100);
     void this.openTurn();
@@ -414,6 +453,7 @@ export class PracticeCall {
 
   protected retry(): void {
     unlockSpeech();
+    if (this.outOfTime) return void this.moreTime();
     this.blocked.set('');
     if (this.canGoOn && this.mic?.live) return void this.openTurn();
     this.dropEars();
@@ -877,9 +917,18 @@ export class PracticeCall {
     this.left.set(null);
     this.pausedFrom = s;
     this.state.set('paused');
+    // The time paused is not counted: the call closes on the server, « Reprendre » opens another with what is left.
+    void this.meter.end('left');
   }
 
-  protected resume(): void {
+  protected async resume(): Promise<void> {
+    if (!this.meter.open) {
+      try {
+        this.voiceLeft.set((await this.meter.start()).grantedSeconds);
+      } catch (e) {
+        return this.timeUp('refused', e);
+      }
+    }
     const from = this.pausedFrom;
     this.pausedFrom = null;
     if (from === 'speaking') {
@@ -924,6 +973,55 @@ export class PracticeCall {
     await this.leave();
   }
 
+  /** Opens the call's meter: its grant is the time left today, this week, this month and for this session. */
+  protected async openMeter(): Promise<void> {
+    this.meterState.set('wait');
+    try {
+      this.voiceLeft.set((await this.meter.start()).grantedSeconds);
+      this.meterState.set('ok');
+    } catch (e) {
+      this.meterText.set(e instanceof ApiError && e.status === 429 ? `${e.message} Vous pouvez continuer à l’écrit.`
+        : 'Le temps de voix ne répond pas. Réessayez, ou continuez à l’écrit.');
+      this.meterState.set('refused');
+    }
+  }
+
+  /**
+   * The server stopped the call (the plan's limit, or another call opened elsewhere): the voice stops, the answer in
+   * progress is kept, the candidate goes on in writing or comes back later.
+   */
+  private timeUp(reason: string, error?: unknown): void {
+    const q = this.current();
+    const ear = this.ear;
+    this.turn++;
+    hush();
+    this.voice?.stop();
+    if (q && ear) void this.keep(q, ear, true);
+    this.dropEars();
+    this.mic?.mute(true);
+    this.outOfTime = true;
+    this.voiceLeft.set(0);
+    const text = error instanceof ApiError && error.status === 429 ? error.message
+      : reason === 'limit' ? 'Le temps de voix de votre forfait est écoulé pour le moment. Vos réponses sont gardées.'
+        : 'L’appel s’est arrêté (il a été ouvert ailleurs, ou la connexion a été perdue). Vos réponses sont gardées.';
+    this.block(`${text} Continuez à l’écrit, ou réessayez plus tard.`);
+  }
+
+  /** « Réessayer » after the limit: the server says whether time is left. */
+  private async moreTime(): Promise<void> {
+    try {
+      this.voiceLeft.set((await this.meter.start()).grantedSeconds);
+    } catch (e) {
+      return this.timeUp('refused', e);
+    }
+    this.outOfTime = false;
+    this.blocked.set('');
+    this.mic?.mute(this.muted());
+    if (this.mic?.live) return void this.openTurn();
+    this.state.set('ready');
+    this.meterState.set('ok');
+  }
+
   protected toText(): void {
     this.shutdown();
     this.closed.emit();
@@ -940,6 +1038,7 @@ export class PracticeCall {
   /** Every answer is saved, then the page opens the report. */
   private async leave(): Promise<void> {
     this.state.set('ending');
+    void this.meter.end('done');
     this.releaseMic();
     await Promise.allSettled([...this.saving]);
     this.dropEars();
@@ -963,6 +1062,7 @@ export class PracticeCall {
   }
 
   private shutdown(): void {
+    void this.meter.end('left');
     this.turn++;
     hush();
     this.voice?.close();

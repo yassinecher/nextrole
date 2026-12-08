@@ -26,7 +26,7 @@ import { CvView, Lang, pick } from './model';
     } @else if (cv(); as c) {
       <div class="page"><nr-cv-sheet [tree]="c.tree" [lang]="lang" [photo]="photo()" /></div>
     } @else {
-      <div class="loading"><span class="spin"></span>Chargement…</div>
+      <div class="loading sk"><span class="spin"></span>Chargement…</div>
     }
   `,
   styles: `

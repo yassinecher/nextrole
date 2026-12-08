@@ -23,7 +23,7 @@ function read(node: Node, bold = false): string {
     :host { display: block; position: relative; flex: 1; min-width: 0 }
     .t { min-height: 40px; outline: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 13px/20px var(--font); color: var(--text-primary); cursor: text }
     .t:empty::before { content: attr(data-hint); color: var(--text-secondary) }
-    .g { display: none; position: absolute; right: -4px; top: -40px; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--border-strong);
+    .g { display: none; position: absolute; inset-inline-end: -4px; top: -40px; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--border-strong);
       border-radius: 6px; background: #fff; color: var(--text-primary); font: 600 12px/1 var(--font); cursor: pointer }
     :host(:focus-within) .g { display: inline-flex }
     .g:hover { background: var(--bg-brand-soft) }

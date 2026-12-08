@@ -5,9 +5,9 @@
 .wk .c.now i{background:repeating-linear-gradient(135deg,#a9cdb7 0 4px,#cfe3d7 4px 8px)}
 .xl{display:flex;gap:24px;padding:0 8px}
 .xl span{flex:1;text-align:center;font:400 11px/14px var(--font);color:var(--text-secondary)}
-.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.num{font-variant-numeric:tabular-nums;text-align: end;white-space:nowrap}
 .po{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:10px 0;border-top:1px solid var(--border-default)}
 .po:first-of-type{border-top:0}
 /* The card adds its own gap between two rows: without this, there is twice as much space under a row as above it. */
 .po+.po{margin-top:-12px}
-@media (max-width:600px){.num{text-align:left}}
+@media (max-width:600px){.num{text-align: start}}

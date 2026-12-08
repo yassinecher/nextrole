@@ -1,0 +1,92 @@
+{
+  "checked": "2026-12-08",
+  "centres": "Certains pays confient le dépôt des visas à un prestataire (TLScontact, VFS Global…). Prenez rendez-vous uniquement par le lien donné sur le site officiel du pays ou de son ambassade. Un intermédiaire qui vend des rendez-vous n’est pas officiel.",
+  "countries": [
+    {
+      "code": "FR", "name": "France",
+      "sources": [
+        { "id": "france-visas", "kind": "portal", "label": "France-Visas, le site officiel des visas pour la France", "url": "https://france-visas.gouv.fr/",
+          "note": "Demande en ligne en 5 étapes et un assistant « Vérifier ma situation »." },
+        { "id": "ambassade-visa", "kind": "embassy", "label": "Ambassade de France en Tunisie : demander un visa", "url": "https://tn.diplomatie.gouv.fr/fr/demander-un-visa",
+          "note": "Le dossier se dépose au centre des visas indiqué par France-Visas. Demande possible jusqu’à 6 mois avant le départ." }
+      ],
+      "steps": [
+        { "id": "situation", "group": "visa", "text": "Faites le test « Vérifier ma situation » sur France-Visas pour savoir quel visa demander.", "source": "france-visas" },
+        { "id": "pieces", "group": "documents", "text": "Notez la liste des justificatifs que France-Visas donne pour votre visa.", "source": "france-visas" },
+        { "id": "en-ligne", "group": "visa", "text": "Remplissez votre demande en ligne sur France-Visas.", "source": "france-visas" },
+        { "id": "rendez-vous", "group": "visa", "text": "Prenez rendez-vous au centre des visas indiqué par France-Visas et déposez le dossier complet.", "source": "ambassade-visa" },
+        { "id": "delais", "group": "visa", "text": "Anticipez : vous pouvez déposer la demande jusqu’à 6 mois avant le départ.", "source": "ambassade-visa" }
+      ],
+      "missing": ["diploma"]
+    },
+    {
+      "code": "DE", "name": "Allemagne",
+      "sources": [
+        { "id": "ambassade", "kind": "embassy", "label": "Ambassade d’Allemagne à Tunis", "url": "https://tunis.diplo.de/tn-fr",
+          "note": "Un rendez-vous est requis pour la plupart des démarches consulaires. Appareils électroniques interdits dans la section visas." },
+        { "id": "anabin", "kind": "diploma", "label": "anabin : évaluation des diplômes étrangers (en allemand)", "url": "https://anabin.kmk.org/",
+          "note": "Portail officiel pour savoir comment un diplôme étranger est évalué en Allemagne." }
+      ],
+      "steps": [
+        { "id": "rendez-vous", "group": "visa", "text": "Prenez rendez-vous à l’ambassade d’Allemagne à Tunis : il est requis pour la plupart des démarches.", "source": "ambassade" },
+        { "id": "jour-j", "group": "documents", "text": "Le jour du rendez-vous, laissez téléphone et ordinateur : ils sont interdits dans la section visas.", "source": "ambassade" },
+        { "id": "diplome", "group": "diploma", "text": "Cherchez votre diplôme et votre établissement sur anabin pour voir comment ils sont évalués.", "source": "anabin" }
+      ],
+      "missing": ["route"]
+    },
+    {
+      "code": "CA", "name": "Canada",
+      "sources": [
+        { "id": "travailler", "kind": "portal", "label": "Canada.ca : travailler au Canada (en anglais)", "url": "https://www.canada.ca/en/immigration-refugees-citizenship/services/work-canada.html",
+          "note": "Permis lié à un employeur : offre d’emploi requise. Permis ouvert : pas d’offre requise. Un questionnaire indique le permis qu’il vous faut." },
+        { "id": "entree-express", "kind": "route", "label": "Canada.ca : Entrée express (en anglais)", "url": "https://www.canada.ca/en/immigration-refugees-citizenship/services/immigrate-canada/express-entry.html",
+          "note": "Système en ligne pour les travailleurs qualifiés, avec 3 programmes." },
+        { "id": "ede", "kind": "diploma", "label": "Canada.ca : évaluation des diplômes (ECA, en anglais)", "url": "https://www.canada.ca/en/immigration-refugees-citizenship/services/immigrate-canada/express-entry/documents/education-assessment.html",
+          "note": "L’ECA vérifie que votre diplôme étranger est valide et équivalent à un diplôme canadien." }
+      ],
+      "steps": [
+        { "id": "questionnaire", "group": "visa", "text": "Répondez au questionnaire de Canada.ca pour savoir quel permis de travail il vous faut.", "source": "travailler" },
+        { "id": "offre", "group": "visa", "text": "Permis lié à un employeur : il faut une offre d’emploi. Permis ouvert : pas besoin d’offre.", "source": "travailler" },
+        { "id": "profil", "group": "visa", "text": "Pour vous installer comme travailleur qualifié : créez un profil Entrée express.", "source": "entree-express" },
+        { "id": "ede", "group": "diploma", "text": "Pour Entrée express, faites évaluer votre diplôme (ECA) et ajoutez la référence à votre profil.", "source": "ede" }
+      ],
+      "missing": ["centre"]
+    },
+    {
+      "code": "IT", "name": "Italie",
+      "sources": [
+        { "id": "visto", "kind": "portal", "label": "Il visto per l’Italia, le site officiel des visas (Farnesina)", "url": "https://vistoperitalia.esteri.it/",
+          "note": "Liste les types de visa, dont le travail salarié (« lavoro subordinato ») et le travail indépendant (« lavoro autonomo »)." },
+        { "id": "ambassade", "kind": "embassy", "label": "Ambassade d’Italie à Tunis", "url": "https://ambtunisi.esteri.it/it/", "note": "Site officiel de l’ambassade." }
+      ],
+      "steps": [
+        { "id": "type", "group": "visa", "text": "Sur « Il visto per l’Italia », trouvez votre visa : travail salarié = « lavoro subordinato ».", "source": "visto" },
+        { "id": "ambassade", "group": "visa", "text": "Suivez les démarches et les rendez-vous indiqués par l’ambassade d’Italie à Tunis.", "source": "ambassade" }
+      ],
+      "missing": ["diploma", "centre"]
+    },
+    {
+      "code": "ES", "name": "Espagne",
+      "sources": [
+        { "id": "ambassade", "kind": "embassy", "label": "Ambassade d’Espagne à Tunis", "url": "https://www.exteriores.gob.es/Embajadas/tunez",
+          "note": "Ses services consulaires citent le visa pour travailleur très qualifié et le visa de travail salarié (« por cuenta ajena »)." }
+      ],
+      "steps": [
+        { "id": "fiche", "group": "visa", "text": "Sur le site de l’ambassade d’Espagne à Tunis, lisez la fiche de votre visa : travailleur très qualifié ou travail salarié.", "source": "ambassade" }
+      ],
+      "missing": ["diploma", "centre"]
+    },
+    {
+      "code": "BE", "name": "Belgique",
+      "sources": [],
+      "steps": [],
+      "missing": ["visa", "documents", "diploma", "centre"]
+    }
+  ],
+  "advice": [
+    { "id": "copies", "text": "Gardez une copie numérique de votre passeport, de vos diplômes et de vos contrats." },
+    { "id": "budget", "text": "Prévoyez un budget pour les premiers mois : logement, transport, caution." },
+    { "id": "logement", "text": "Cherchez un logement, même temporaire, avant de partir." },
+    { "id": "cv", "text": "Adaptez votre CV au pays : langue, format et diplômes expliqués." }
+  ]
+}

@@ -1,8 +1,12 @@
 package tn.nextrole.coach.practice;
 
+import tn.nextrole.platform.events.Event;
+import tn.nextrole.platform.events.Outbox;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.Map;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,7 +21,7 @@ class PracticeRepository {
 
     record SessionRow(UUID id, UUID userId, String source, String title, UUID offerId, UUID exerciseId, String language,
                       int thinkSeconds, String mode, String status, JsonNode summary, OffsetDateTime createdAt,
-                      OffsetDateTime finishedAt, int planned, List<String> plan) {
+                      OffsetDateTime finishedAt, int planned, List<String> plan, String style) {
     }
 
     record QuestionRow(UUID id, UUID sessionId, int position, String kind, String text, String expects, String answer,
@@ -26,7 +30,7 @@ class PracticeRepository {
 
     /** A line of « Mes séances »: score is the mean of the three criteria over the answers with feedback. */
     record SessionItem(UUID id, String source, String title, String mode, String status, OffsetDateTime createdAt,
-                       int total, int answered, Double score) {
+                       int total, int answered, Double score, String style, String language) {
     }
 
     record BankRow(UUID id, String kind, String text, String expects, OffsetDateTime createdAt) {
@@ -39,7 +43,7 @@ class PracticeRepository {
     }
 
     private static final String SESSION = "id, user_id, source, title, offer_id, exercise_id, language, think_seconds, mode,"
-            + " status, summary::text as summary, created_at, finished_at, planned, plan";
+            + " status, summary::text as summary, created_at, finished_at, planned, plan, style";
     private static final String QUESTION = "id, session_id, position, kind, text, expects, answer, answered_at,"
             + " feedback::text as feedback, feedback_at, metrics::text as metrics, takes";
     /** Mean of the three criteria of one feedback. */
@@ -48,10 +52,37 @@ class PracticeRepository {
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
+    private final Outbox outbox;
 
-    PracticeRepository(JdbcClient jdbc, JsonMapper json) {
+    PracticeRepository(JdbcClient jdbc, JsonMapper json, Outbox outbox) {
         this.jdbc = jdbc;
         this.json = json;
+        this.outbox = outbox;
+    }
+
+    /**
+     * ai counts the interviews and their cost (§8): opened, report written, deleted. Ids and facts only. In the caller's
+     * transaction: the event leaves only if the session is saved.
+     */
+    private void practiceEvent(String type, UUID sessionId) {
+        jdbc.sql("select user_id, source, mode, language, created_at, finished_at from coach.sessions where id = ?")
+                .param(sessionId)
+                .query((rs, n) -> {
+                    Map<String, Object> payload = new java.util.LinkedHashMap<>();
+                    payload.put("sessionId", sessionId);
+                    payload.put("userId", rs.getObject("user_id", UUID.class));
+                    payload.put("source", rs.getString("source"));
+                    payload.put("mode", rs.getString("mode"));
+                    payload.put("language", rs.getString("language"));
+                    payload.put("startedAt", rs.getObject("created_at", OffsetDateTime.class).toString());
+                    OffsetDateTime finished = rs.getObject("finished_at", OffsetDateTime.class);
+                    if (finished != null) {
+                        payload.put("finishedAt", finished.toString());
+                    }
+                    return payload;
+                })
+                .optional()
+                .ifPresent(payload -> outbox.add(type, payload));
     }
 
     UUID createSession(UUID userId, String source, String title, UUID offerId, UUID exerciseId, String language,
@@ -62,12 +93,19 @@ class PracticeRepository {
     /** A session of {@code planned} questions; the ones not given yet are written while the candidate answers. */
     UUID createSession(UUID userId, String source, String title, UUID offerId, UUID exerciseId, String language,
                        int thinkSeconds, String mode, List<NewQuestion> questions, int planned) {
+        return createSession(UUID.randomUUID(), userId, source, title, offerId, exerciseId, language, thinkSeconds, mode, questions, planned);
+    }
+
+    /** With its id chosen before: the AI's work for it is already tagged with it. */
+    UUID createSession(UUID sessionId, UUID userId, String source, String title, UUID offerId, UUID exerciseId, String language,
+                       int thinkSeconds, String mode, List<NewQuestion> questions, int planned) {
         UUID id = jdbc.sql("""
-                        insert into coach.sessions (user_id, source, title, offer_id, exercise_id, language, think_seconds, mode, planned)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?) returning id""")
-                .params(userId, source, title, offerId, exerciseId, language, thinkSeconds, mode,
+                        insert into coach.sessions (id, user_id, source, title, offer_id, exercise_id, language, think_seconds, mode, planned)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning id""")
+                .params(sessionId, userId, source, title, offerId, exerciseId, language, thinkSeconds, mode,
                         Math.min(12, Math.max(1, Math.max(planned, questions.size()))))
                 .query(UUID.class).single();
+        practiceEvent(Event.Types.PRACTICE_STARTED, id);
         int position = 1;
         for (NewQuestion q : questions) {
             if (addQuestion(id, userId, position, q)) {
@@ -114,7 +152,7 @@ class PracticeRepository {
 
     List<SessionItem> sessions(UUID userId) {
         return jdbc.sql("""
-                        select s.id, s.source, s.title, s.mode, s.status, s.created_at,
+                        select s.id, s.source, s.title, s.mode, s.status, s.created_at, s.style, s.language,
                                greatest(s.planned, count(q.id)) as total, count(q.answered_at) as answered,
                                avg(%s) as score
                         from coach.sessions s
@@ -127,7 +165,8 @@ class PracticeRepository {
                 .query((rs, n) -> new SessionItem(rs.getObject("id", UUID.class), rs.getString("source"),
                         rs.getString("title"), rs.getString("mode"), rs.getString("status"),
                         rs.getObject("created_at", OffsetDateTime.class), rs.getInt("total"), rs.getInt("answered"),
-                        rs.getObject("score") == null ? null : rs.getDouble("score")))
+                        rs.getObject("score") == null ? null : rs.getDouble("score"), rs.getString("style"),
+                        rs.getString("language")))
                 .list();
     }
 
@@ -137,6 +176,10 @@ class PracticeRepository {
                         update coach.questions set answer = ?, answered_at = now(), feedback = null, feedback_at = null,
                                metrics = cast(? as jsonb), takes = least(takes + ?, 1000) where id = ?""")
                 .params(answer, metrics == null ? null : json.writeValueAsString(metrics), more ? 0 : 1, questionId).update();
+    }
+
+    void setStyle(UUID sessionId, String style) {
+        jdbc.sql("update coach.sessions set style = ? where id = ?").params(style, sessionId).update();
     }
 
     void setMode(UUID sessionId, String mode) {
@@ -157,6 +200,7 @@ class PracticeRepository {
     void finish(UUID sessionId, JsonNode summary) {
         jdbc.sql("update coach.sessions set status = 'done', finished_at = coalesce(finished_at, now()), summary = cast(? as jsonb) where id = ?")
                 .params(json.writeValueAsString(summary), sessionId).update();
+        practiceEvent(Event.Types.PRACTICE_REPORTED, sessionId);
     }
 
     void reopen(UUID sessionId) {
@@ -164,12 +208,24 @@ class PracticeRepository {
     }
 
     boolean deleteSession(UUID sessionId) {
-        return jdbc.sql("delete from coach.sessions where id = ?").param(sessionId).update() > 0;
+        boolean deleted = jdbc.sql("delete from coach.sessions where id = ?").param(sessionId).update() > 0;
+        if (deleted) {
+            outbox.add(Event.Types.PRACTICE_DELETED, Map.of("sessionId", sessionId));
+        }
+        return deleted;
     }
 
     /** Sessions that count in the free allowance: not the coach's exercises. */
     int freeSessionsSince(UUID userId, OffsetDateTime since) {
         return jdbc.sql("select count(*) from coach.sessions where user_id = ? and source <> 'exercise' and created_at >= ?")
+                .params(userId, since).query(Integer.class).single();
+    }
+
+    /** Sessions started since then and not finished (not the coach's exercises): they keep a place in the month. */
+    int openSessionsSince(UUID userId, OffsetDateTime since) {
+        return jdbc.sql("""
+                        select count(*) from coach.sessions
+                        where user_id = ? and source <> 'exercise' and status = 'open' and created_at >= ?""")
                 .params(userId, since).query(Integer.class).single();
     }
 
@@ -294,7 +350,8 @@ class PracticeRepository {
                 rs.getString("language"), rs.getInt("think_seconds"), rs.getString("mode"), rs.getString("status"),
                 summary == null ? null : json.readTree(summary), rs.getObject("created_at", OffsetDateTime.class),
                 rs.getObject("finished_at", OffsetDateTime.class), rs.getInt("planned"),
-                rs.getString("plan") == null || rs.getString("plan").isBlank() ? List.of() : List.of(rs.getString("plan").split(",")));
+                rs.getString("plan") == null || rs.getString("plan").isBlank() ? List.of() : List.of(rs.getString("plan").split(",")),
+                rs.getString("style"));
     }
 
     void setPlan(UUID sessionId, List<String> plan) {

@@ -3,6 +3,7 @@ package tn.nextrole.ai.web;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -20,7 +21,10 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import java.util.UUID;
 import tn.nextrole.ai.AiProperties;
+import tn.nextrole.ai.model.UsageRecorder;
+import tn.nextrole.ai.model.VoiceSessions;
 import tn.nextrole.ai.model.Scrubber;
 import tn.nextrole.platform.web.ApiException;
 import tn.nextrole.platform.web.RateLimiter;
@@ -44,10 +48,11 @@ class LiveController {
     }
 
     /** @param words names the candidate may say (« Spring Boot »): they are then well written */
-    record EarBody(String lang, @Size(max = 100) List<@Size(max = 60) String> words) {
+    record EarBody(String lang, @Size(max = 100) List<@Size(max = 60) String> words, UUID session) {
     }
 
-    record VoiceBody(String lang, @NotBlank @Size(max = 24_000) String system, @Size(max = 20) List<@Size(max = 80) String> redact) {
+    record VoiceBody(String lang, @NotBlank @Size(max = 24_000) String system, @Size(max = 20) List<@Size(max = 80) String> redact,
+                     UUID session) {
     }
 
     /** Where the browser connects; the address holds the token. */
@@ -60,8 +65,11 @@ class LiveController {
     private static final String EAR = "models/gemini-3.5-transcribe-live";
     private static final String VOICE = "models/gemini-4-live";
     private static final String VOICE_NAME = "Kore";
+    /** The provider's name in ai.prices. */
+    static final String GOOGLE = "Google Gemini";
     /** The voice's language; tn: Tunisian Derja. */
-    private static final Map<String, String> TAGS = Map.of("fr", "fr-FR", "en", "en-US", "ar", "ar-XA", "tn", "ar-TN");
+    private static final Map<String, String> TAGS = Map.of("fr", "fr-FR", "en", "en-US", "it", "it-IT", "es", "es-ES", "de", "de-DE",
+            "ar", "ar-XA", "tn", "ar-TN");
     /**
      * What the ear expects. Arabic without a language: Google guessed Italian or Portuguese from a Tunisian voice (staging,
      * 2026-12-05). With Tunisian Arabic, standard Arabic and Derja are both right, the French and English words Tunisians
@@ -69,16 +77,20 @@ class LiveController {
      * the end of a Derja answer was then lost (tried on 2026-12-05).
      */
     private static final List<String> TUNISIAN = List.of("ar-TN");
-    private static final Map<String, List<String>> HEARD = Map.of("fr", List.of("fr-FR"), "en", List.of("en-US"), "ar", TUNISIAN,
-            "tn", TUNISIAN);
+    private static final Map<String, List<String>> HEARD = Map.of("fr", List.of("fr-FR"), "en", List.of("en-US"), "it", List.of("it-IT"),
+            "es", List.of("es-ES"), "de", List.of("de-DE"), "ar", TUNISIAN, "tn", TUNISIAN);
     /** The call says itself when somebody starts and stops: Google's own rule (a silence) would cut people who think. */
     private static final Map<String, Object> BY_HAND = Map.of("automaticActivityDetection", Map.of("disabled", true));
 
     private final AiProperties.Gemini gemini;
     private final RestClient http;
     private final RateLimiter limits;
+    private final UsageRecorder usage;
+    private final VoiceSessions voices;
 
-    LiveController(AiProperties properties, RateLimiter limits) {
+    LiveController(AiProperties properties, RateLimiter limits, UsageRecorder usage, VoiceSessions voices) {
+        this.usage = usage;
+        this.voices = voices;
         this.gemini = properties.gemini();
         this.http = gemini.enabled() ? ServiceClients.create(gemini.url(), Duration.ofSeconds(8)) : null;
         this.limits = limits;
@@ -97,7 +109,7 @@ class LiveController {
         List<String> words = body.words() == null ? List.of()
                 : body.words().stream().map(w -> Scrubber.scrub(w.strip(), List.of())).filter(w -> !w.isEmpty() && !w.startsWith("[")).distinct().toList();
         Map<String, Object> text = Map.of("customVocabulary", words, "languageCodes", HEARD.get(lang));
-        return door(EAR, Map.of(
+        return door(jwt, "voice.live.ear", body.session(), lang, EAR, Map.of(
                 "model", EAR,
                 "generationConfig", Map.of("responseModalities", List.of("TEXT")),
                 "inputAudioTranscription", text,
@@ -109,7 +121,7 @@ class LiveController {
     Door voice(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody VoiceBody body) {
         limits.check("live-voice:" + jwt.getSubject(), 40, Duration.ofHours(1));
         String system = Scrubber.scrub(body.system(), body.redact() == null ? List.of() : body.redact());
-        return door(VOICE, Map.of(
+        return door(jwt, "voice.live.voice", body.session(), lang(body.lang()), VOICE, Map.of(
                 "model", VOICE,
                 "generationConfig", Map.of(
                         "responseModalities", List.of("AUDIO"),
@@ -122,10 +134,32 @@ class LiveController {
                 "realtimeInputConfig", BY_HAND));
     }
 
-    private Door door(String model, Map<String, Object> setup) {
+    /**
+     * The talk itself goes from the browser to Google: the server sees no token count, so the line stays « incomplete »
+     * (cost unknown), never 0.
+     */
+    private Door door(Jwt jwt, String feature, UUID session, String lang, String model, Map<String, Object> setup) {
         if (!gemini.enabled()) {
             throw unavailable();
         }
+        long started = System.currentTimeMillis();
+        UUID user = UUID.fromString(jwt.getSubject());
+        // Only inside an open call with voice time left (the plan's limits, ai.voice_sessions); the token ends with it.
+        int left = voices.requireOpen(user);
+        String name = model.substring("models/".length());
+        try {
+            Door door = open(model, setup, Duration.ofSeconds(Math.min(30 * 60, left + 60)));
+            usage.record(UsageRecorder.Line.units("live", user, feature, GOOGLE, name, true, null, null, "token",
+                    System.currentTimeMillis() - started, session, lang));
+            return door;
+        } catch (ApiException e) {
+            usage.record(UsageRecorder.Line.units("live", user, feature, GOOGLE, name, false, "unavailable", BigDecimal.ZERO, "token",
+                    System.currentTimeMillis() - started, session, lang));
+            throw e;
+        }
+    }
+
+    private Door open(String model, Map<String, Object> setup, Duration lasts) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         try {
             JsonNode token = http.post().uri("/v1beta/auth_tokens")
@@ -134,7 +168,7 @@ class LiveController {
                     .body(Map.of(
                             "uses", 1,
                             "newSessionExpireTime", now.plus(Duration.ofMinutes(2)).toString(),
-                            "expireTime", now.plus(Duration.ofMinutes(30)).toString(),
+                            "expireTime", now.plus(lasts).toString(),
                             "bidiGenerateContentSetup", setup))
                     .retrieve()
                     .body(JsonNode.class);

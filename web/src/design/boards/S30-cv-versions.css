@@ -1,11 +1,11 @@
 .vx{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .vx li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;position:relative;padding-bottom:20px}
 .vx li:last-child{padding-bottom:0}
-.vx li:not(:last-child)::after{content:"";position:absolute;left:21px;top:44px;bottom:4px;width:2px;background:var(--border-default)}
+.vx li:not(:last-child)::after{content:"";position:absolute;inset-inline-start: 21px;top:44px;bottom:4px;width:2px;background:var(--border-default)}
 .vx .v{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font:700 13px/1 var(--font);background:var(--bg-muted);color:var(--text-secondary)}
 .vx .cur .v{background:#173a2c;color:#d7f968}
 .vx .sel .v{box-shadow:0 0 0 3px rgba(47,112,83,.25)}
-.chg{margin:6px 0 0;padding-left:18px;font:400 12px/18px var(--font);color:var(--text-primary)}
+.chg{margin:6px 0 0;padding-inline-start:18px;font:400 12px/18px var(--font);color:var(--text-primary)}
 .df{border:1px solid var(--border-default);border-radius:10px;overflow:hidden}
 .df .h{padding:8px 12px;background:var(--bg-subtle);font:600 11px/14px var(--font);color:var(--text-secondary);letter-spacing:.06em;text-transform:uppercase}
 .df .ln{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;padding:8px 12px;font:400 13px/20px var(--font)}

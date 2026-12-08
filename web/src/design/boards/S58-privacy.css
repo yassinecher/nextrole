@@ -23,7 +23,7 @@
 .sec{padding-top:104px}
 .r3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:32px;border-top:1px solid #dfe6e1}
 .r3>div{padding:28px 28px 0 0}
-.r3>div+div{padding-left:28px;border-left:1px solid #dfe6e1}
+.r3>div+div{padding-inline-start:28px;border-inline-start:1px solid #dfe6e1}
 .r3 p{margin:0;font-family:'Instrument Serif',Georgia,serif;font-style:italic;font-size:36px;line-height:40px;color:#122b26}
 .dt{margin-top:32px;background:#fff;border:1px solid #e2e8e3;border-radius:18px;overflow:hidden}
 .dt .rw{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:24px;padding:18px 28px;border-top:1px solid #e9eeea;align-items:center}

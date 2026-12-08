@@ -51,6 +51,8 @@ public class ProfileRepository {
 
     /** Every row of the candidate in career (account.user_deleted). */
     public void deleteEverythingOf(UUID userId) {
+        jdbc.sql("delete from career.abroad_steps where user_id = ?").param(userId).update();
+        jdbc.sql("delete from career.assistant_threads where user_id = ?").param(userId).update();
         jdbc.sql("delete from career.job_fits where user_id = ?").param(userId).update();
         jdbc.sql("delete from career.growth_items where user_id = ?").param(userId).update();
         jdbc.sql("delete from career.growth_plans where user_id = ?").param(userId).update();

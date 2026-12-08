@@ -26,7 +26,7 @@ import { Rich } from './rich';
   styles: `
     .k { grid-column: 1 / -1; font: 600 12px/16px var(--font); color: var(--text-primary) }
     .input.miss { border-color: #e3c27a; background: #fffbf2 }
-    .input.area { padding-right: 8px }
+    .input.area { padding-inline-end: 8px }
     .ops { display: flex; gap: 2px; justify-content: flex-end }
   `,
   template: `
@@ -164,7 +164,7 @@ abstract class CvBase {
           @if (busy()) { <p class="b13 c-sec row"><span class="spin"></span>L’IA écrit votre CV. Cela peut prendre une minute.</p> }
         </section>
       } @else if (!draft()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let t = draft()!;
         <div class="ph">
@@ -299,7 +299,7 @@ abstract class CvBase {
                       }
                     </div>
                   } @else {
-                    <button class="sec" type="button" style="width: 100%; background: none; border-left: 0; border-right: 0; border-top: 0; cursor: pointer; text-align: left" (click)="open.set(i.id)">
+                    <button class="sec" type="button" style="width: 100%; background: none; border-inline-start: 0; border-inline-end: 0; border-top: 0; cursor: pointer; text-align: start" (click)="open.set(i.id)">
                       <svg nrIcon="chevron-right" class="ic-14"></svg><span class="b13 grow" [class.c-sec]="t.hidden[i.id]">{{ summary(s, i) || 'Vide' }}</span>
                       @if (t.hidden[i.id]) { <span class="badge bd-n">Masqué</span> }
                     </button>
@@ -346,7 +346,7 @@ abstract class CvBase {
         <div class="grid2" style="gap: 16px; align-items: start">
           <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow-y: auto">
             @for (v of list; track v.id) {
-              <li><button class="lrow tight" type="button" style="width: 100%; background: none; border: 1px solid #e2e8e3; border-radius: 10px; padding: 8px 10px; cursor: pointer; text-align: left"
+              <li><button class="lrow tight" type="button" style="width: 100%; background: none; border: 1px solid #e2e8e3; border-radius: 10px; padding: 8px 10px; cursor: pointer; text-align: start"
                           [style.border-color]="seen()?.id === v.id ? '#2f7053' : null" (click)="see(v)">
                 <span class="badge bd-n">v{{ v.n }}</span><span class="grow"><b class="t13">{{ v.note || 'Modifié à la main' }}</b><br><span class="c11 c-sec">{{ when(v.createdAt) }}</span></span></button></li>
             }
@@ -630,7 +630,7 @@ export class CvPage extends CvBase {
       } @else if (cv(); as c) {
         <nr-cv-design [tree]="look() ?? c.tree" (treeChange)="look.set($event)" lang="fr" />
       } @else {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       }
     </main>
   `,

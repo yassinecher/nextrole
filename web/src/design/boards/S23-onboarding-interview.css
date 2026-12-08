@@ -4,7 +4,7 @@
 .tl .d{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;font:600 11px/1 var(--font)}
 .tl .done .d{background:#2f7053;color:#fff}.tl .cur .d{background:#d7f968;color:#182c25}.tl .up .d{background:var(--bg-muted);color:var(--text-secondary)}
 .pb{border:1px solid var(--border-default);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;background:var(--bg-subtle)}
-.pb ul{margin:0;padding-left:18px;font:400 13px/20px var(--font)}
+.pb ul{margin:0;padding-inline-start:18px;font:400 13px/20px var(--font)}
 .chip.pend{background:#fff;border:1px dashed var(--border-brand)}
 .rec{border:1px solid #f0c9c4;background:#fffaf9;border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .rd{width:10px;height:10px;border-radius:50%;background:#b3261e;box-shadow:0 0 0 4px rgba(179,38,30,.15);flex:none}

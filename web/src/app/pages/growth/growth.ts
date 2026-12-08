@@ -17,9 +17,8 @@ export class GrowthState {
   readonly role = computed(() => this.targets()?.find((t) => t.cvId === this.cvId())?.role ?? '');
 
   async loadTargets(): Promise<void> {
-    if (this.targets() === null) {
-      this.targets.set(await this.api.get<Target[]>('/api/career/growth/targets'));
-    }
+    // Always asked again: a CV or a target added elsewhere shows at once (the old list stays on screen meanwhile).
+    this.targets.set(await this.api.get<Target[]>('/api/career/growth/targets'));
   }
 
   params(): Record<string, string> {
@@ -159,7 +158,7 @@ export class CertCard {
         <div class="callout danger" role="alert"><span class="grow">{{ error() }}</span>
           <button class="btn btn-secondary btn-sm" type="button" (click)="load()">Réessayer</button></div>
       } @else if (needs() === null) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else if (!needs()!.roles.length) {
         <div class="empty"><b>Quel poste visez-vous ?</b><span>Indiquez-le dans votre profil ou dans un CV.</span>
           <a class="btn btn-primary" routerLink="/app/profil">Compléter mon profil</a></div>
@@ -212,7 +211,7 @@ export class GrowthMarket {
         <div class="callout danger" role="alert"><span class="grow">{{ error() }}</span>
           <button class="btn btn-secondary btn-sm" type="button" (click)="load()">Réessayer</button></div>
       } @else if (gaps() === null) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else if (!gaps()!.needs.offers) {
         <div class="empty"><b>Rien à comparer</b><span>{{ gaps()!.note }}</span></div>
       } @else {
@@ -283,7 +282,7 @@ export class GrowthGaps {
         <div class="callout danger" role="alert"><span class="grow">{{ error() }}</span>
           <button class="btn btn-secondary btn-sm" type="button" (click)="load()">Réessayer</button></div>
       } @else if (all() === null) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         <div class="filters">
           <div class="seg" role="group" aria-label="Afficher">
@@ -424,7 +423,7 @@ abstract class PlanBase {
         <div class="callout danger" role="alert"><span class="grow">{{ error() }}</span>
           <button class="btn btn-secondary btn-sm" type="button" (click)="load()">Réessayer</button></div>
       } @else if (plan() === undefined) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else if (!items('project').length) {
         <div class="empty"><b>Pas encore de projets</b>
           <span>L’IA propose des projets pratiques qui répondent à vos manques, à partir des offres réelles.</span>
@@ -476,7 +475,7 @@ export class GrowthProjects extends PlanBase {}
         <div class="callout danger" role="alert"><span class="grow">{{ error() }}</span>
           <button class="btn btn-secondary btn-sm" type="button" (click)="load()">Réessayer</button></div>
       } @else if (plan() === undefined) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else if (plan() === null) {
         <div class="empty"><b>Pas encore de feuille de route</b>
           <span>L’IA compare votre CV aux offres de votre poste, puis propose des certifications du catalogue vérifié et des projets.</span>

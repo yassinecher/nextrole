@@ -1,5 +1,5 @@
 .gt{width:100%;border-collapse:collapse;font:400 13px/18px var(--font)}
-.gt th{font:600 11px/14px var(--font);color:#5f6b65;text-align:left;padding:8px 10px;border-bottom:1px solid var(--border-default)}
+.gt th{font:600 11px/14px var(--font);color:#5f6b65;text-align: start;padding:8px 10px;border-bottom:1px solid var(--border-default)}
 .gt td{padding:10px;border-bottom:1px solid var(--border-default);vertical-align:top}
 .gt tr:last-child td{border-bottom:0}
 .gt td.n{text-align:center;font-weight:600;width:74px}
@@ -29,7 +29,7 @@
 .gt thead{display:none}
 .gt tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 36px;gap:10px 8px;padding:14px 0;border-bottom:1px solid var(--border-default)}
 .gt tr:last-child{border-bottom:0}
-.gt td,.gt td.n{display:block;width:auto;padding:0;border:0;text-align:left}
+.gt td,.gt td.n{display:block;width:auto;padding:0;border:0;text-align: start}
 .gt td:first-child{grid-column:1/-1}
 .gt td.n::before{content:attr(data-k);display:block;margin-bottom:4px;font:600 11px/14px var(--font);color:#5f6b65}
 .gt td:last-child{width:auto;align-self:end}

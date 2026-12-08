@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import tn.nextrole.account.audit.AuditLog;
+import tn.nextrole.account.notify.Notifier;
 import tn.nextrole.platform.events.Event;
 import tn.nextrole.platform.events.EventHandler;
 import tn.nextrole.platform.security.Role;
@@ -19,10 +20,12 @@ class CoachRoleEvents implements EventHandler {
 
     private final UserRepository users;
     private final AuditLog audit;
+    private final Notifier notifier;
 
-    CoachRoleEvents(UserRepository users, AuditLog audit) {
+    CoachRoleEvents(UserRepository users, AuditLog audit, Notifier notifier) {
         this.users = users;
         this.audit = audit;
+        this.notifier = notifier;
     }
 
     @Override
@@ -50,6 +53,9 @@ class CoachRoleEvents implements EventHandler {
             details.put("previousRole", role.dbName());
             details.put("reason", "coach_" + status);
             audit.record("account.user_updated", "user", userId, details);
+            if ("coach".equals(next)) {
+                notifier.notify(userId, "coach_approved", Map.of(), "/pro");
+            }
         });
     }
 }

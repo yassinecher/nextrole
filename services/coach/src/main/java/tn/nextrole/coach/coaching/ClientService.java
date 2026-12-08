@@ -25,6 +25,7 @@ import tn.nextrole.coach.coaching.CoachingRepository.ReviewRow;
 import tn.nextrole.coach.coaching.CoachingRepository.ShareRow;
 import tn.nextrole.coach.coaching.CoachingRepository.ThreadRow;
 import tn.nextrole.coach.practice.PracticeService;
+import tn.nextrole.platform.events.Event;
 import tn.nextrole.platform.events.Outbox;
 import tn.nextrole.platform.web.ApiException;
 
@@ -209,7 +210,13 @@ public class ClientService {
         }
         UUID coachId = coachSide ? me : other;
         UUID candidateId = coachSide ? other : me;
+        // One notification per batch of unread messages, not one per message.
+        boolean waiting = repo.unreadFrom(coachId, candidateId, me);
         UUID id = repo.send(coachId, candidateId, me, body.strip());
+        if (!waiting) {
+            outbox.add(Event.Types.NOTIFY, Map.of("userId", other, "kind", "coach_message",
+                    "link", coachSide ? "/app/messages" : "/pro/messages"));
+        }
         return repo.messages(coachId, candidateId).stream().filter(m -> m.id().equals(id)).findFirst().orElseThrow();
     }
 

@@ -169,7 +169,7 @@ import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind, STAGES, Stage, sco
       } @else if (error()) {
         <p class="callout danger" role="alert">{{ error() }}</p>
       } @else {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       }
     </main>
     <nr-confirm [(ask)]="ask" />

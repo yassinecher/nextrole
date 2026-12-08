@@ -18,7 +18,7 @@ import { CONTRACTS, CvView, InterviewView, Lang, ProfileView, WORK_MODES, draft,
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!profile()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let pv = profile()!;
         @let d = pv.doc;

@@ -203,7 +203,7 @@ class CareerFlowTest extends ServiceIntegrationTest {
         assertThat(versions.get(1).get("note").asString()).isEqualTo("Créé depuis votre profil");
 
         // Translation of what is written in French only
-        REPLIES.put("cv.write", "{\"items\":[{\"id\":\"t0\",\"text\":\"Java developer in Tunis.\"}]}");
+        REPLIES.put("cv.translate", "{\"items\":[{\"id\":\"t0\",\"text\":\"Java developer in Tunis.\"}]}");
         JsonNode translated = read(post("/api/career/cv/translate", Map.of("to", "en", "version", version + 1), token));
         assertThat(AI_CALLS.getLast()).contains("Développeuse Java à Tunis.", "Diplôme d’ingénieure").doesNotContain("sarra@example.com");
         assertThat(translated.get("tree").get("summary").get("en").asString()).isEqualTo("Java developer in Tunis.");

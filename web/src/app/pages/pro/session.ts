@@ -22,7 +22,7 @@ type Score = 'answers' | 'structure' | 'examples';
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!file()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let b = file()!.booking;
         <div class="ph">

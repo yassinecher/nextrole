@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import {
+  Router,
   RouterStateSnapshot,
   TitleStrategy,
   provideRouter,
@@ -19,7 +20,7 @@ import {
 } from '@angular/router';
 import { routes } from './app.routes';
 import { Auth } from './core/auth';
-import { SpacePreload, reloadOnOldCode, warmUp } from './core/loading';
+import { SpacePreload, reloadOnOldCode, warmUp, watchNewVersion } from './core/loading';
 
 /** « Offres » → « Offres · nextrole ». */
 @Injectable()
@@ -47,6 +48,7 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(withFetch(), withXsrfConfiguration({ cookieName: 'XSRF-TOKEN', headerName: 'X-XSRF-TOKEN' })),
     provideAppInitializer(() => {
       warmUp(routes, location.pathname);
+      watchNewVersion(inject(Router));
       return inject(Auth).init();
     }),
     { provide: TitleStrategy, useClass: PageTitle },

@@ -89,7 +89,7 @@ summary:focus-visible,
 }
 
 /* States: one set for every page (lot D, 2026-11-30).
-   - loading: <div class="loading"><span class="spin"></span>Chargement…</div> (in a button: <span class="spin"></span>)
+   - loading: <div class="loading sk" aria-live="polite"><span class="spin"></span>Chargement…</div> (a skeleton); a wait with words: <div class="loading" role="status">…; in a button: <span class="spin"></span>
    - page or list with nothing yet: <div class="empty card"><b>Titre</b><span class="b13 c-sec">Que faire</span></div>
    - nothing yet inside a card: <p class="b13 c-sec">Aucun …</p>
    - error: <p class="callout danger" role="alert">…</p>; a field's error: <span class="hint err" role="alert">…</span>
@@ -157,7 +157,7 @@ p.callout:not(:has(> svg, > .spin, > .btn, > .grow)) {
 }
 .toasts {
   position: fixed;
-  right: 20px;
+  inset-inline-end: 20px;
   bottom: 20px;
   display: flex;
   flex-direction: column;
@@ -277,7 +277,7 @@ p.callout:not(:has(> svg, > .spin, > .btn, > .grow)) {
   .mburger .dot {
     position: absolute;
     top: 6px;
-    right: 6px;
+    inset-inline-end: 6px;
     width: 8px;
     height: 8px;
     border-radius: 50%;
@@ -294,7 +294,7 @@ p.callout:not(:has(> svg, > .spin, > .btn, > .grow)) {
     color: inherit;
     font: inherit;
     font-weight: 600;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   .mout svg {
@@ -383,8 +383,8 @@ p.callout:not(:has(> svg, > .spin, > .btn, > .grow)) {
    to the component, hence !important. */
 @media (max-width: 760px) {
   .lp .ctn {
-    padding-left: 18px !important;
-    padding-right: 18px !important;
+    padding-inline-start: 18px !important;
+    padding-inline-end: 18px !important;
   }
   .lp .hdr {
     height: auto !important;
@@ -408,8 +408,8 @@ p.callout:not(:has(> svg, > .spin, > .btn, > .grow)) {
     display: none !important;
   }
   .lp .dk {
-    padding-left: 18px !important;
-    padding-right: 18px !important;
+    padding-inline-start: 18px !important;
+    padding-inline-end: 18px !important;
     box-sizing: border-box;
     max-width: 100%;
   }
@@ -437,8 +437,8 @@ p.callout:not(:has(> svg, > .spin, > .btn, > .grow)) {
     flex-direction: column !important;
   }
   .lp section {
-    padding-left: 18px;
-    padding-right: 18px;
+    padding-inline-start: 18px;
+    padding-inline-end: 18px;
   }
   .lp [style*="grid-template-columns"] {
     grid-template-columns: 1fr !important;
@@ -483,7 +483,7 @@ p.callout:not(:has(> svg, > .spin, > .btn, > .grow)) {
   .lp .strip > div,
   .lp .g4 > div {
     padding: 16px 0 !important;
-    border-left: 0 !important;
+    border-inline-start: 0 !important;
   }
   .lp .strip > div + div,
   .lp .g4 > div + div {
@@ -724,3 +724,108 @@ button.chip {
   width: 36px;
   height: 20px;
 }
+
+/* Text in two directions (§9, 2026-12-07). The page is French, left to right; Arabic written inside it
+   (an AI answer, an interview question, a name, what the candidate types) takes its own direction from
+   its first strong letter, paragraph by paragraph. Fixed here once for every page, not page by page:
+   - text blocks and form fields: unicode-bidi: plaintext (like dir="auto" on each paragraph), aligned to their start;
+   - a value inside a sentence: <bdi>, or isolate() from core/bidi.ts where no element fits;
+   - code, links shown as text, numbers in figures: always left to right;
+   - a block known to be Arabic: dir="rtl" (or dir="auto"); the layout inside it then mirrors (logical CSS only,
+     checked by node scripts/logical-css.mjs --check). */
+p, li, dt, dd, td, th, h1, h2, h3, h4, h5, h6, blockquote, figcaption, summary, label, legend, option,
+.bub, .toast, .callout, .hint, .lrow .grow > b, .lrow .grow > span {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
+textarea,
+select,
+[contenteditable='true'] {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+/* Fields that only hold a left-to-right value. */
+input[type='email'],
+input[type='url'],
+input[type='tel'],
+input[type='number'],
+input[type='password'],
+input[type='date'],
+input[type='time'],
+input[type='datetime-local'] {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+bdi,
+.bdi {
+  unicode-bidi: isolate;
+}
+pre,
+code,
+kbd,
+samp,
+.mono {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+pre {
+  text-align: left;
+}
+/* Arabic letters: a font that has them, a little more room between lines. */
+:lang(ar),
+[dir='rtl'] {
+  font-family: var(--font), 'Segoe UI', 'Noto Sans Arabic', 'Geeza Pro', Tahoma, 'Arial', sans-serif;
+}
+p:lang(ar),
+li:lang(ar),
+[dir='rtl'] p,
+[dir='rtl'] li {
+  line-height: 1.7;
+}
+
+/* ------------------------------------------------------------------ motion (Phase 2)
+   Short and quiet: a page fades up when it opens, its blocks follow one after the other,
+   links that are cards lift a little, sections of the public pages appear as they scroll in.
+   Nothing moves for people who asked for less motion. */
+.skel { display: block; border-radius: 10px; background: linear-gradient(90deg, var(--bg-muted) 0%, var(--bg-subtle) 50%, var(--bg-muted) 100%);
+  background-size: 200% 100%; min-height: 14px; }
+.rv { opacity: 1; }
+/* Every « Chargement… » block is drawn as a skeleton: two lines that take the place of the content. The text stays for
+   screen readers (font-size 0 keeps it in the accessibility tree); the spinner is not shown. */
+.loading.sk { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 18px 0; font-size: 0; line-height: 0;
+  color: transparent; }
+.loading.sk > .spin { display: none; }
+.loading.sk::before, .loading.sk::after { content: ''; display: block; height: 16px; border-radius: 8px;
+  background: linear-gradient(90deg, var(--bg-muted) 0%, var(--bg-subtle) 50%, var(--bg-muted) 100%); background-size: 200% 100%; }
+.loading.sk::before { width: min(420px, 70%); height: 22px; }
+.loading.sk::after { width: 100%; height: 64px; border-radius: 12px; }
+/* Empty states: a small, friendly mark above the words. */
+.empty::before { content: ''; width: 36px; height: 36px; border-radius: 50%; background: var(--bg-muted)
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b7a72' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6'/%3E%3Cpath d='m20 20-4.2-4.2'/%3E%3C/svg%3E") center / 18px no-repeat; }
+.empty-col::before, .empty.no-mark::before { content: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .loading.sk::before, .loading.sk::after { animation: nr-shimmer 1.3s ease-in-out infinite; }
+  .empty { animation: nr-up .42s cubic-bezier(.2, .7, .2, 1) backwards; }
+  .main > * { animation: nr-up .42s cubic-bezier(.2, .7, .2, 1) backwards; }
+  .main > :nth-child(2) { animation-delay: .04s; }
+  .main > :nth-child(3) { animation-delay: .08s; }
+  .main > :nth-child(4) { animation-delay: .12s; }
+  .main > :nth-child(n+5) { animation-delay: .16s; }
+  a.metric, a.card, .lrow:is(a), .stages a { transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease; }
+  a.metric:hover, a.card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgb(18 43 38 / .08); }
+  .btn { transition: transform .12s ease, background-color .15s ease, box-shadow .15s ease, color .15s ease; }
+  .btn:active:not(:disabled) { transform: translateY(1px) scale(.99); }
+  .prog > span { transition: width .6s cubic-bezier(.2, .7, .2, 1); }
+  .skel { animation: nr-shimmer 1.3s ease-in-out infinite; }
+  .rv { opacity: 0; transform: translateY(18px); transition: opacity .6s ease, transform .6s cubic-bezier(.2, .7, .2, 1); }
+  .rv.in { opacity: 1; transform: none; }
+}
+@keyframes nr-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes nr-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+/* « Aller au contenu »: hidden until the keyboard reaches it. */
+.skip { position: fixed; inset-block-start: 8px; inset-inline-start: 8px; z-index: 1000; padding: 8px 14px; border-radius: 10px;
+  background: var(--bg-brand-emphasis); color: #fff; font: 600 13px/18px var(--font); transform: translateY(-160%); }
+.skip:focus { transform: none; }
+main:focus { outline: none; }

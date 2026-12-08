@@ -11,9 +11,9 @@ import { audioEpoch, holdAudio, holdRequest } from './audio';
  * Every sound belongs to the page's one audio manager ({@link stopAllAudio} in ./audio): leaving the
  * page stops it, and a sound asked for before the stop never plays after it.
  */
-export type SpeechLang = 'fr' | 'en' | 'ar';
+export type SpeechLang = 'fr' | 'en' | 'it' | 'es' | 'de' | 'ar';
 
-const SERVER_NAMES: Record<SpeechLang, string> = { fr: 'Denise', en: 'Jenny', ar: 'Reem' };
+const SERVER_NAMES: Record<SpeechLang, string> = { fr: 'Denise', en: 'Jenny', it: 'Elsa', es: 'Elvira', de: 'Katja', ar: 'Reem' };
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 const CACHE = 40;
 
@@ -146,7 +146,8 @@ const NATURAL = /natural|neural|online|google|premium|enhanced|siri/i;
 
 async function pick(lang: SpeechLang): Promise<{ voice: SpeechSynthesisVoice | null; tag: string }> {
   const all = await voices();
-  const prefs = lang === 'ar' ? ['ar-TN', 'ar-SA', 'ar-EG', 'ar'] : lang === 'en' ? ['en-GB', 'en-US', 'en'] : ['fr-FR', 'fr-CA', 'fr'];
+  const prefs = lang === 'ar' ? ['ar-TN', 'ar-SA', 'ar-EG', 'ar'] : lang === 'en' ? ['en-GB', 'en-US', 'en']
+    : lang === 'it' ? ['it-IT', 'it'] : lang === 'es' ? ['es-ES', 'es-MX', 'es'] : lang === 'de' ? ['de-DE', 'de-AT', 'de'] : ['fr-FR', 'fr-CA', 'fr'];
   // Best first: a natural voice of the closest accent (Edge has « Hedi » and « Reem », Tunisian).
   let best: SpeechSynthesisVoice | null = null;
   let score = -1;
@@ -288,13 +289,13 @@ export function unlockSpeech(): void {
 }
 
 /** The language Whisper is told for a nextrole language: Arabic (and the Derja of the answers) is transcribed as Arabic. */
-export function whisperLang(lang: string | null | undefined): 'fr' | 'en' | 'ar' | 'auto' {
-  return lang === 'ar' || lang === 'tn' ? 'ar' : lang === 'en' ? 'en' : lang === 'fr' ? 'fr' : 'auto';
+export function whisperLang(lang: string | null | undefined): 'fr' | 'en' | 'it' | 'es' | 'de' | 'ar' | 'auto' {
+  return lang === 'ar' || lang === 'tn' ? 'ar' : lang === 'en' || lang === 'it' || lang === 'es' || lang === 'de' || lang === 'fr' ? lang : 'auto';
 }
 
 /** The language of the voices and of the ears: Tunisian Derja (tn) is said and heard as Arabic. */
 export function speechLang(lang: string | null | undefined): SpeechLang {
-  return lang === 'en' ? 'en' : lang === 'ar' || lang === 'tn' ? 'ar' : 'fr';
+  return lang === 'en' || lang === 'it' || lang === 'es' || lang === 'de' ? lang : lang === 'ar' || lang === 'tn' ? 'ar' : 'fr';
 }
 
 /**

@@ -90,7 +90,7 @@ import { Detail, NEED_LABEL, Need, QUESTION_LABEL, scored } from './model';
       } @else if (error()) {
         <p class="callout danger" role="alert">{{ error() }}</p>
       } @else {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       }
     </main>
   `,
@@ -121,7 +121,6 @@ export class InterviewPrep extends ApplicationBase {
     } catch (e) {
       if (e instanceof ApiError && e.code === 'pass_required') {
         this.toast.error(messageOf(e));
-        void this.router.navigate(['/app/pass']);
       } else {
         this.toast.error(messageOf(e));
       }

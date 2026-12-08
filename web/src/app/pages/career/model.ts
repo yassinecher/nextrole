@@ -24,6 +24,8 @@ export interface Check { id: string; text: string; source: string }
 export interface ProfileDoc {
   target: string; alsoOpen: string; city: string; available: string; priorities: string;
   workModes: WorkMode[]; contracts: Contract[]; keywords: string[];
+  /** Preferred countries (ISO codes, at most 5): the offers and their filters use them. */
+  countries?: string[];
   entries: Entry[]; skills: Skill[]; languages: Language[]; links: Link[]; quotes: Quote[]; checks: Check[];
 }
 export interface ProfileView { doc: ProfileDoc; completion: number; onboardingDoneAt: string | null; updatedAt: string | null }

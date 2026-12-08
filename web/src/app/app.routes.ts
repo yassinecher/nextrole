@@ -1,5 +1,6 @@
-import { Routes } from '@angular/router';
-import { hasRole, publicPage, signedIn, signedOut } from './core/auth';
+import { inject } from '@angular/core';
+import { CanActivateFn, Router, Routes } from '@angular/router';
+import { Auth, hasRole, publicPage, signedIn, signedOut } from './core/auth';
 
 // Pages still being built show « Cette page arrive bientôt » (phases 2 to 6).
 const shell = () => import('./layout/shell').then((m) => m.Shell);
@@ -7,6 +8,21 @@ const profile = () => import('./pages/career/profile');
 const cv = () => import('./pages/career/cv');
 const growth = () => import('./pages/growth/growth');
 const search = () => import('./pages/apply/search');
+const help = () => import('./pages/help/help').then((m) => m.HelpPage);
+const helpRequest = () => import('./pages/help/request').then((m) => m.HelpRequestPage);
+const notifications = () => import('./pages/notify/notifications').then((m) => m.NotificationsPage);
+/** A link from a notification or an e-mail (/aide/…, /notifications): the same page in the user's own space. */
+const inMySpace: CanActivateFn = (_route, state) => {
+  const auth = inject(Auth);
+  const user = auth.user();
+  return inject(Router).parseUrl(user ? auth.home(user.role) + state.url : '/connexion');
+};
+/** Help and notifications, in each signed-in space. */
+const everyone = [
+  { path: 'notifications', title: 'Notifications', loadComponent: notifications },
+  { path: 'aide', title: 'Aide', loadComponent: help },
+  { path: 'aide/demandes/:id', title: 'Ma demande', loadComponent: helpRequest },
+];
 
 export const routes: Routes = [
   { path: '', canActivate: [signedOut], loadComponent: () => import('./pages/public/landing').then((m) => m.Landing) },
@@ -14,6 +30,9 @@ export const routes: Routes = [
   { path: 'inscription', title: 'Créer un compte', canActivate: [signedOut], loadComponent: () => import('./pages/public/auth-pages').then((m) => m.Register) },
   { path: 'a-propos', title: 'À propos', canActivate: [signedOut], loadComponent: () => import('./pages/public/about').then((m) => m.AboutPage) },
   // Still open when signed in: privacy (linked from Settings), the coach application, the PDF pages, the payment return.
+  { path: 'aide', title: 'Aide', pathMatch: 'full', data: { guest: true }, loadComponent: help },
+  { path: 'aide/demandes/:id', canActivate: [signedIn, inMySpace], children: [] },
+  { path: 'notifications', canActivate: [signedIn, inMySpace], children: [] },
   { path: 'confidentialite', title: 'Confidentialité', loadComponent: () => import('./pages/public/privacy').then((m) => m.PrivacyPage) },
   { path: 'compte-ferme', title: 'Compte fermé', canActivate: [signedOut], loadComponent: () => import('./pages/public/closed').then((m) => m.ClosedPage) },
   { path: 'devenir-coach', title: 'Devenir coach', canActivate: [publicPage('candidate', 'coach')], loadComponent: () => import('./pages/coaching/become-coach').then((m) => m.BecomeCoach) },
@@ -43,7 +62,12 @@ export const routes: Routes = [
       { path: 'cv/:id/modeles', title: 'Modèles de CV', loadComponent: () => cv().then((m) => m.CvTemplates) },
       { path: 'cv/:id/revue', title: 'Revue du CV', loadComponent: () => import('./pages/career/cv-review').then((m) => m.CvReviewPage) },
       { path: 'cv/:id/comparer', title: 'Comparer deux versions', loadComponent: () => import('./pages/career/cvs').then((m) => m.CvCompareView) },
+      ...everyone,
+      { path: 'etranger', title: 'Travailler à l’étranger', loadComponent: () => import('./pages/abroad/abroad').then((m) => m.AbroadPage) },
+      { path: 'etranger/:code', title: 'Pays', loadComponent: () => import('./pages/abroad/abroad').then((m) => m.AbroadCountryPage) },
+      { path: 'assistant', title: 'Assistant carrière', loadComponent: () => import('./pages/assistant/assistant').then((m) => m.AssistantPage) },
       { path: 'offres', title: 'Offres', loadComponent: () => search().then((m) => m.JobSearch) },
+      { path: 'entreprises/:slug', title: 'Entreprise', loadComponent: () => import('./pages/apply/company').then((m) => m.CompanyPageView) },
       { path: 'premiers-pas/offres', title: 'Vos premières offres', loadComponent: () => search().then((m) => m.FirstOffers) },
       { path: 'candidatures', title: 'Mes candidatures', loadComponent: () => import('./pages/apply/applications').then((m) => m.Applications) },
       { path: 'candidatures/:id', title: 'Candidature', loadComponent: () => import('./pages/apply/offer').then((m) => m.Offer) },
@@ -59,6 +83,7 @@ export const routes: Routes = [
       { path: 'entrainement', title: 'Salle d’entraînement', loadComponent: () => import('./pages/practice/home').then((m) => m.PracticeHome) },
       { path: 'entrainement/seances/:id', title: 'Séance', loadComponent: () => import('./pages/practice/session').then((m) => m.PracticeSession) },
       { path: 'entrainement/seances/:id/rapport', title: 'Rapport de séance', loadComponent: () => import('./pages/practice/report').then((m) => m.PracticeReport) },
+      { path: 'entrainement/comparer', title: 'Comparer deux séances', loadComponent: () => import('./pages/practice/compare').then((m) => m.PracticeCompare) },
       { path: 'entrainement/progres', title: 'Mes progrès', loadComponent: () => import('./pages/practice/progress').then((m) => m.PracticeProgress) },
       { path: 'entrainement/questions', title: 'Mes questions', loadComponent: () => import('./pages/practice/bank').then((m) => m.PracticeBank) },
       { path: 'coachs', title: 'Trouver un coach', loadComponent: () => import('./pages/coaching/find-coach').then((m) => m.FindCoach) },
@@ -66,7 +91,8 @@ export const routes: Routes = [
       { path: 'reservations/:id', title: 'Ma réservation', loadComponent: () => import('./pages/coaching/booking').then((m) => m.BookingPage) },
       { path: 'messages', title: 'Messages', data: { side: 'candidate' }, loadComponent: () => import('./pages/coaching/messages').then((m) => m.Messages) },
       { path: 'parametres', title: 'Paramètres', loadComponent: () => import('./pages/account/settings').then((m) => m.SettingsPage) },
-      { path: 'pass', title: 'Pass Coach', loadComponent: () => import('./pages/candidate/pass').then((m) => m.PassPage) },
+      // Billing is off (everyone is on the free plan): the pass page is kept in the code, not reachable.
+      { path: 'pass', pathMatch: 'full', redirectTo: 'entrainement' },
     ],
   },
   {
@@ -76,6 +102,7 @@ export const routes: Routes = [
     loadComponent: shell,
     children: [
       { path: 'parametres', title: 'Paramètres', loadComponent: () => import('./pages/account/settings').then((m) => m.SettingsPage) },
+      ...everyone,
       { path: '', title: 'Tableau de bord', loadComponent: () => import('./pages/pro/home').then((m) => m.ProHomePage) },
       { path: 'agenda', title: 'Agenda', loadComponent: () => import('./pages/pro/agenda').then((m) => m.ProAgendaPage) },
       { path: 'seances/:id', title: 'Séance', loadComponent: () => import('./pages/pro/session').then((m) => m.ProSessionPage) },
@@ -98,7 +125,12 @@ export const routes: Routes = [
     loadComponent: shell,
     children: [
       { path: 'parametres', title: 'Paramètres', loadComponent: () => import('./pages/account/settings').then((m) => m.SettingsPage) },
+      ...everyone,
+      { path: 'support', title: 'Support', loadComponent: () => import('./pages/admin/support').then((m) => m.AdminSupport) },
       { path: '', title: 'Vue d’ensemble', loadComponent: () => import('./pages/admin/overview').then((m) => m.AdminOverview) },
+      { path: 'consommation', title: 'Consommation IA', loadComponent: () => import('./pages/admin/usage').then((m) => m.AdminUsage) },
+      { path: 'visiteurs', title: 'Visiteurs', loadComponent: () => import('./pages/admin/visitors').then((m) => m.AdminVisitors) },
+      { path: 'forfaits', title: 'Forfaits', loadComponent: () => import('./pages/admin/plans').then((m) => m.AdminPlans) },
       { path: 'ia', title: 'IA', loadComponent: () => import('./pages/admin/ai').then((m) => m.AdminAi) },
       { path: 'recherche', title: 'Recherche approfondie', loadComponent: () => import('./pages/admin/search').then((m) => m.AdminSearch) },
       { path: 'comptes', title: 'Comptes', loadComponent: () => import('./pages/admin/accounts').then((m) => m.AdminAccounts) },

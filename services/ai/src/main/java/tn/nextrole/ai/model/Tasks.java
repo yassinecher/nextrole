@@ -19,6 +19,7 @@ public final class Tasks {
     public static final List<Task> ALL = List.of(
             new Task("onboarding.interview", "Entretien de départ : questions de relance", "Court, fréquent. Sans chaîne propre, le modèle le plus rapide passe en premier."),
             new Task("cv.write", "Rédaction du CV", "Une longue réponse JSON en français : un modèle solide."),
+            new Task("cv.translate", "Traduction du CV", "Des textes du CV traduits, en JSON. Sans chaîne propre : celle de la rédaction du CV."),
             new Task("cv.import", "Import d’un CV (PDF ou Word)", "Un JSON du parcours, fidèle au texte du CV."),
             new Task("offer.read", "Lecture d’une offre collée", "Un petit JSON : poste, entreprise, ville, compétences."),
             new Task("cv.offer", "CV pour une offre", "Un plan JSON court, vérifié contre le CV."),
@@ -47,6 +48,9 @@ public final class Tasks {
 
     private Tasks() {
     }
+
+    /** A task without a chain of its own uses this one's before the default chain. */
+    public static final java.util.Map<String, String> SAME_CHAIN_AS = java.util.Map.of("cv.translate", "cv.write");
 
     public static boolean live(String id) {
         return LIVE.contains(id);

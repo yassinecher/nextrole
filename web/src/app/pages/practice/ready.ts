@@ -24,6 +24,9 @@ const EUROPE = /^(?:Europe\/(?!Istanbul|Moscow|Kiev|Kyiv|Minsk|Belgrade|Sarajevo
 const SENTENCE: Record<SessionLang, string> = {
   fr: 'Bonjour, je vais commencer mon entretien.',
   en: 'Hello, I am going to start my interview.',
+  it: 'Buongiorno, sto per iniziare il mio colloquio.',
+  es: 'Hola, voy a empezar mi entrevista.',
+  de: 'Guten Tag, ich beginne jetzt mein Vorstellungsgespräch.',
   ar: 'مرحبًا، سأبدأ المقابلة الآن.',
   tn: 'مرحبا، باش نبدا المقابلة توّا.',
 };
@@ -65,8 +68,8 @@ const SAYS: Record<Verdict, string> = {
                 </select></label>
             }
           </div>
-          <p class="say">Lisez à voix haute : <b [attr.dir]="rtl() ? 'rtl' : null">{{ sentence() }}</b></p>
-          <p class="heard" aria-live="polite" [attr.dir]="rtl() ? 'rtl' : null">{{ text() || '…' }}</p>
+          <p class="say">Lisez à voix haute : <bdi [attr.dir]="rtl() ? 'rtl' : 'auto'"><b>{{ sentence() }}</b></bdi></p>
+          <p class="heard" aria-live="polite" dir="auto">{{ text() || '…' }}</p>
           @if (verdict() !== 'wait') {
             <p class="res" [class.ok]="verdict() === 'good'" role="status">@if (verdict() === 'good') {<svg nrIcon="check"></svg>}{{ says[verdict()] }}</p>
             @if (verdict() !== 'good' && tip()) { <p class="tip">{{ tip() }}</p> }

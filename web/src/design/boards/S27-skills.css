@@ -1,6 +1,6 @@
 .bars{display:flex;flex-direction:column;gap:9px}
 .bar{display:grid;grid-template-columns:104px minmax(0,1fr) 44px;gap:12px;align-items:center}
-.bar .nm{font:500 12px/16px var(--font);text-align:right}
+.bar .nm{font:500 12px/16px var(--font);text-align: end}
 .bar .tr{height:12px;border-radius:999px;background:var(--bg-muted);overflow:hidden}
 .bar .tr span{display:block;height:100%;border-radius:999px;background:#2f7053}
 .bar.gap .tr span{background:#d4a03a}

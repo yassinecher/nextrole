@@ -42,7 +42,7 @@ import { pageOf, Pager } from '../../core/pager';
           @if (error()) {
             <div class="callout danger" role="alert">{{ error() }}</div>
           } @else if (!coaches()) {
-            <div class="loading"><span class="spin"></span>Chargement…</div>
+            <div class="loading sk"><span class="spin"></span>Chargement…</div>
           } @else if (!coaches()!.length) {
             <div class="empty card"><b>Aucun coach pour ces filtres</b><span class="b13 c-sec">Essayez une autre spécialité, ou tous les prix.</span></div>
           } @else {

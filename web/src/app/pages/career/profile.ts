@@ -9,6 +9,7 @@ import { Ask, Confirm, Modal } from '../../core/modal';
 import { Toaster } from '../../core/toast';
 import { CvImport } from './cv-import';
 import { ReviewOffer } from './review-offer';
+import { COUNTRY_LABEL } from '../apply/model';
 import {
   CONTRACTS, Contract, Entry, EntryKind, InterviewView, KINDS, LEVELS, Link, ProfileDoc, ProfileView, Skill, WORK_MODES, WorkMode,
   clone, label,
@@ -77,7 +78,7 @@ abstract class ProfileBase {
 
 interface WantsDraft {
   target: string; alsoOpen: string; city: string; available: string; priorities: string; keywords: string;
-  workModes: WorkMode[]; contracts: Contract[];
+  workModes: WorkMode[]; contracts: Contract[]; countries: string[];
 }
 interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: boolean }
 
@@ -92,7 +93,7 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!profile()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let pv = profile()!;
         @let d = pv.doc;
@@ -146,6 +147,19 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
                     <div class="row wrap">@for (c of contractList; track c.v) {
                       <label class="row" style="gap: 6px"><input type="checkbox" [checked]="w.contracts.includes(c.v)" (change)="toggle(w.contracts, c.v)">{{ c.label }}</label> }</div></fieldset>
                 </div>
+                <fieldset class="field" style="border: 0; padding: 0; margin: 0"><legend class="lbl">Pays où vous cherchez (5 au plus)</legend>
+                  <div class="row wrap" style="gap: 6px">
+                    @for (c of w.countries; track c) {
+                      <span class="chip static">{{ countryLabel[c] ?? c }}<button type="button" class="ib ib-ghost ib-sm" style="width: 22px; height: 22px"
+                        [attr.aria-label]="'Retirer ' + (countryLabel[c] ?? c)" (click)="toggle(w.countries, c)"><svg nrIcon="x" class="ic-12"></svg></button></span>
+                    }
+                    @if (w.countries.length < 5) {
+                      <span class="sel"><select aria-label="Ajouter un pays" (change)="addCountry(w, $any($event.target))">
+                        <option value="">Ajouter un pays</option>
+                        @for (c of countryList; track c.v) { @if (!w.countries.includes(c.v)) { <option [value]="c.v">{{ c.label }}</option> } }
+                      </select><svg nrIcon="chevron-down" class="ic"></svg></span>
+                    }
+                  </div></fieldset>
                 <label class="field"><span class="lbl">Ce qui compte pour vous</span><span class="input area"><textarea rows="2" [(ngModel)]="w.priorities" maxlength="300"></textarea></span></label>
                 <div class="row"><button class="btn btn-primary btn-sm" type="button" [disabled]="busy()" (click)="saveWants(w)">Enregistrer</button>
                   <button class="btn btn-ghost btn-sm" type="button" (click)="wants.set(null)">Annuler</button></div>
@@ -154,6 +168,7 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
                   <div class="kv"><span class="k">Métiers et mots-clés</span>
                     <div class="row wrap">@for (k of keywords(d); track k) { <span class="chip static">{{ k }}</span> } @empty { <span class="b13 c-sec">—</span> }</div></div>
                   <div class="kv"><span class="k">Où</span><span class="b13">{{ d.city || '—' }}</span></div>
+                  <div class="kv"><span class="k">Pays</span><span class="b13">{{ countries(d) || '—' }}</span></div>
                   <div class="kv"><span class="k">Rythme</span><span class="b13">{{ modes(d) || '—' }}</span></div>
                   <div class="kv"><span class="k">Contrat</span><span class="b13">{{ contracts(d) || '—' }}</span></div>
                   <div class="kv"><span class="k">Aussi ouvert à</span><span class="b13">{{ d.alsoOpen || '—' }}</span></div>
@@ -176,7 +191,7 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
                             <button class="ib ib-ghost ib-sm" type="button" [attr.aria-label]="'Supprimer ' + e.title" (click)="removeEntry(e)"><svg nrIcon="trash"></svg></button>
                           </span></div>
                         @if (e.text) { <span class="p12 c-sec">{{ e.text }}</span> }
-                        @if (e.bullets.length) { <ul class="p12 c-sec" style="margin: 0; padding-left: 18px">@for (b of e.bullets; track $index) { <li>{{ b }}</li> }</ul> }
+                        @if (e.bullets.length) { <ul class="p12 c-sec" style="margin: 0; padding-inline-start: 18px">@for (b of e.bullets; track $index) { <li>{{ b }}</li> }</ul> }
                         @if (e.tools.length) { <div class="row wrap">@for (t of e.tools; track t) { <span class="chip static">{{ t }}</span> }</div> }
                       </div></li>
                   }
@@ -275,6 +290,8 @@ export class ProfilePage extends ProfileBase {
   protected readonly initials = initials;
   protected readonly workModes = WORK_MODES;
   protected readonly contractList = CONTRACTS;
+  protected readonly countryLabel = COUNTRY_LABEL;
+  protected readonly countryList = Object.entries(COUNTRY_LABEL).map(([v, label]) => ({ v, label }));
   protected readonly kinds = KINDS;
 
   protected readonly headline = computed(() => {
@@ -313,6 +330,7 @@ export class ProfilePage extends ProfileBase {
     this.wants.set({
       target: d.target, alsoOpen: d.alsoOpen, city: d.city, available: d.available, priorities: d.priorities,
       keywords: d.keywords.join(', '), workModes: [...d.workModes], contracts: [...d.contracts],
+      countries: [...(d.countries ?? [])],
     });
   }
 
@@ -320,6 +338,15 @@ export class ProfilePage extends ProfileBase {
     const doc = this.doc();
     Object.assign(doc, { ...w, keywords: w.keywords.split(',').map((k) => k.trim()).filter(Boolean) });
     if (await this.save(doc)) this.wants.set(null);
+  }
+
+  protected addCountry(w: WantsDraft, sel: HTMLSelectElement): void {
+    if (sel.value && !w.countries.includes(sel.value) && w.countries.length < 5) w.countries.push(sel.value);
+    sel.value = '';
+  }
+
+  protected countries(d: ProfileDoc): string {
+    return (d.countries ?? []).map((c) => COUNTRY_LABEL[c] ?? c).join(', ');
   }
 
   protected toggle<T>(list: T[], v: T): void {
@@ -405,7 +432,7 @@ export class ProfilePage extends ProfileBase {
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!profile()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         <div class="ph"><div class="hd"><h1 class="d28">Compétences</h1>
           <p class="b13 c-sec">Chaque compétence avec un exemple : là où vous l’avez utilisée. Les recruteurs croient les exemples, pas les listes.</p></div></div>
@@ -528,7 +555,7 @@ export class SkillsPage extends ProfileBase {
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!profile()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         <div class="ph"><div class="hd"><h1 class="d28">Liens et portfolio</h1>
           <p class="b13 c-sec">Les liens qui montrent votre travail. Choisissez ceux qui vont sur le CV.</p></div></div>

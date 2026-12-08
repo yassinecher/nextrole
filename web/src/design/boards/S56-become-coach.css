@@ -31,7 +31,7 @@
 .sec{padding-top:112px}
 .g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:36px;border-top:1px solid #dfe6e1}
 .g4>div{padding:28px 24px 0 0;display:flex;flex-direction:column;gap:10px}
-.g4>div+div{padding-left:24px;border-left:1px solid #dfe6e1}
+.g4>div+div{padding-inline-start:24px;border-inline-start:1px solid #dfe6e1}
 .g4 .n{font-family:'Instrument Serif',Georgia,serif;font-style:italic;font-size:44px;line-height:1;color:#2f7053}
 .g4 h3{margin:0;font:600 17px/24px var(--font);color:#122b26}
 .g4 p{margin:0;font:400 15px/23px var(--font);color:#5f6b65}

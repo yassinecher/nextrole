@@ -31,13 +31,14 @@ class PracticeController {
     record NewSessionBody(
             @NotNull @Pattern(regexp = "general|bank|offer", message = "Type de séance inconnu.") String source,
             @Min(1) @Max(8) Integer count,
-            @Pattern(regexp = "fr|en|ar|tn", message = "Langue inconnue.") String language,
+            @Pattern(regexp = "fr|en|it|es|de|ar|tn", message = "Langue inconnue.") String language,
             @Min(0) @Max(30) Integer thinkSeconds,
             @Size(max = 12) List<UUID> questionIds,
             @Size(max = 12) List<UUID> bankIds,
             UUID offerId,
             @Pattern(regexp = "text|audio|video", message = "Mode inconnu.") String mode,
-            @Pattern(regexp = "intro|motivation|behavioral|situational|strength|weakness|technical|project", message = "Type inconnu.") String focus) {
+            @Pattern(regexp = "intro|motivation|behavioral|situational|strength|weakness|technical|project", message = "Type inconnu.") String focus,
+            @Pattern(regexp = "guided|real", message = "Type d’entretien inconnu.") String style) {
     }
 
     record AnswerBody(@NotBlank(message = "Écrivez votre réponse.") @Size(max = 6000, message = "6 000 caractères au plus.") String answer,
@@ -77,6 +78,8 @@ class PracticeController {
         home.put("pass", allowance.pass());
         home.put("freePerWeek", allowance.freePerWeek());
         home.put("freeLeft", allowance.freeLeft());
+        home.put("period", allowance.period());
+        home.put("open", allowance.open());
         home.put("sessions", practice.progressSessions(me()));
         return home;
     }
@@ -89,7 +92,8 @@ class PracticeController {
             think = 0;
         }
         return practice.create(me(), new PracticeService.NewSession(body.source(), body.count(), body.language(), think,
-                body.offerId(), body.questionIds(), body.bankIds(), body.mode() == null ? "text" : body.mode(), body.focus()));
+                body.offerId(), body.questionIds(), body.bankIds(), body.mode() == null ? "text" : body.mode(), body.focus(),
+                body.style()));
     }
 
     @GetMapping("/sessions/{id}")
@@ -110,7 +114,7 @@ class PracticeController {
 
     @PostMapping("/sessions/{id}/finish")
     PracticeService.SessionView finish(@PathVariable UUID id) {
-        return practice.finish(id);
+        return practice.finish(me(), id);
     }
 
     @PostMapping("/sessions/{id}/retry")

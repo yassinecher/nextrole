@@ -88,6 +88,16 @@ nextrole:
         client-id: ${MICROSOFT_CLIENT_ID:}
         client-secret: ${MICROSOFT_CLIENT_SECRET:}
 
+  # §7 notifications: kept in the app; e-mail and SMS only through a provider put in .env (log = nothing leaves).
+  notify:
+    email-provider: ${NOTIFY_EMAIL_PROVIDER:log}
+    sms-provider: ${NOTIFY_SMS_PROVIDER:off}
+    brevo-api-key: ${BREVO_API_KEY:}
+    email-from: ${NOTIFY_EMAIL_FROM:}
+    sms-sender: ${NOTIFY_SMS_SENDER:nextrole}
+    public-base-url: ${PUBLIC_BASE_URL:http://localhost:3400}
+    support-email: ${SUPPORT_EMAIL:}
+
   # Konnect sandbox only; without the demo keys in .env, payments answer 503 and the rest works.
   payments:
     konnect-base-url: ${KONNECT_BASE_URL:https://api.sandbox.konnect.network/api/v2}

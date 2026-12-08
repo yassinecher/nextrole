@@ -30,7 +30,7 @@ const DAY = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', timeZone: 'Africa
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}@if (notCoach()) { <a class="c11s" routerLink="/devenir-coach"> Proposer ma candidature</a> }</div>
       } @else if (!home()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let h = home()!;
         <div class="ph">

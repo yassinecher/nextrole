@@ -10,7 +10,7 @@ import { fmtDay } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Ask, Confirm } from '../../core/modal';
 import { Toaster } from '../../core/toast';
-import { FeedbackView, KIND_LABEL, MODE_LABEL, Question, Session, SpokenView, TranscriptView } from './common';
+import { FeedbackView, KIND_LABEL, LANG_IN, MODE_LABEL, Question, Session, SpokenView, STYLE_LABEL, TranscriptView } from './common';
 import { Recorded, Recorder } from './recorder';
 import { NgTemplateOutlet } from '@angular/common';
 
@@ -25,7 +25,7 @@ import { NgTemplateOutlet } from '@angular/common';
       @if (loadError()) {
         <div class="callout danger" role="alert">{{ loadError() }} <a routerLink="/app/entrainement">Retour à mes séances</a></div>
       } @else if (!session()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @let s = session()!;
         <div class="ph">
@@ -37,7 +37,8 @@ import { NgTemplateOutlet } from '@angular/common';
                   <button type="button" role="radio" [attr.aria-checked]="s.mode === m.v" [class.is-active]="s.mode === m.v" [disabled]="busy()" (click)="setMode(m.v)"><svg [nrIcon]="m.icon"></svg>{{ m.label }}</button>
                 }
               </div>
-              <span class="c11 c-sec">{{ s.language === 'en' ? 'en anglais' : s.language === 'ar' ? 'en arabe standard' : s.language === 'tn' ? 'en derja' : 'en français' }} · créée le {{ day(s.createdAt) }}</span>
+              <span class="badge" [class.bd-a]="s.style === 'real'" [class.bd-n]="s.style !== 'real'">{{ styleLabel[s.style ?? 'guided'] }}</span>
+              <span class="c11 c-sec">{{ langIn[s.language] }} · créée le {{ day(s.createdAt) }}</span>
               @if (s.mode !== 'video' && s.status === 'open') {
                 <button class="btn btn-primary btn-sm" type="button" (click)="openCall()"><svg nrIcon="mic"></svg>Appel vocal</button>
               }</div></div>
@@ -56,7 +57,7 @@ import { NgTemplateOutlet } from '@angular/common';
               <div>
                 @for (q of s.questions; track q.id; let i = $index) {
                   <button type="button" class="lrow q" [class.is-selected]="i === index()" [attr.aria-current]="i === index() ? 'true' : null" (click)="go(i)"
-                          style="width: 100%; text-align: left; border-width: 0 0 1px; cursor: pointer">
+                          style="width: 100%; text-align: start; border-width: 0 0 1px; cursor: pointer">
                     <span class="qn" [class.done]="!!q.answer">{{ q.position }}</span>
                     <span class="grow col" style="gap: 2px"><b class="t13">{{ q.text }}</b><span class="c11 c-sec">{{ kindLabel[q.kind] }} · {{ status(q) }}</span></span>
                   </button>
@@ -75,7 +76,12 @@ import { NgTemplateOutlet } from '@angular/common';
               <section class="card" [attr.aria-labelledby]="'h-q' + q.position">
                 <div class="row between wrap"><span class="ov c-brand">Question {{ q.position }} sur {{ s.planned }}</span><span class="badge bd-a">{{ kindLabel[q.kind] }}</span></div>
                 <h2 class="h18" [id]="'h-q' + q.position">{{ q.text }}</h2>
-                @if (q.expects) { <p class="b13 c-sec">{{ q.expects }}</p> }
+                @if (q.expects) {
+                  <details class="hintbox"><summary class="t13 c-brand" style="cursor: pointer">Indice : ce que le recruteur attend</summary>
+                    <p class="b13 c-sec" style="margin: 6px 0 0" dir="auto">{{ q.expects }}</p></details>
+                } @else if (s.style === 'real' && s.status === 'open') {
+                  <p class="c11 c-sec">Entretien réel : pas d’indice. Répondez comme devant le recruteur.</p>
+                }
               </section>
 
               <section class="card" aria-labelledby="h-answer">
@@ -103,7 +109,7 @@ import { NgTemplateOutlet } from '@angular/common';
                     <button class="btn btn-ghost btn-sm" type="button" (click)="stopCountdown()">Répondre maintenant</button></div>
                 } @else if (s.mode !== 'text' && !pending()) {
                   <nr-recorder #rec [mode]="s.mode === 'video' ? 'video' : 'audio'" [lang]="s.language" [disabled]="busy()" (recorded)="took($event)" />
-                  <ul class="c11 c-sec" style="margin: 0; padding-left: 18px">
+                  <ul class="c11 c-sec" style="margin: 0; padding-inline-start: 18px">
                     <li>Parlez comme au recruteur : la situation, ce que vous avez fait, le résultat.</li>
                     <li>Vous relisez la transcription avant de l’envoyer. Le son reste dans ce navigateur, pour la réécoute.</li>
                   </ul>
@@ -135,7 +141,9 @@ import { NgTemplateOutlet } from '@angular/common';
                 }
               </section>
 
-              @if (q.answer && !editing()) {
+              @if (q.answer && !editing() && s.style === 'real' && s.status === 'open') {
+                <p class="callout brand" role="status"><svg nrIcon="sparkle"></svg><span>Entretien réel : l’avis sur chaque réponse arrive à la fin, dans le rapport détaillé.</span></p>
+              } @else if (q.answer && !editing()) {
                 <section class="card" aria-labelledby="h-feedback">
                   <div class="card-h"><span class="row"><span class="lg lg-g lg-s"><svg nrIcon="sparkle"></svg></span><h2 class="h16" id="h-feedback">Avis sur le contenu</h2></span>
                     <button class="btn btn-ghost btn-sm" type="button" [disabled]="reading()[q.id]" (click)="ask(q)">{{ reading()[q.id] ? "Un instant…" : "Redemander l’avis" }}</button></div>
@@ -181,6 +189,8 @@ export class PracticeSession implements OnDestroy {
   private readonly router = inject(Router);
   private readonly toast = inject(Toaster);
 
+  protected readonly styleLabel = STYLE_LABEL;
+  protected readonly langIn = LANG_IN;
   protected readonly session = signal<Session | null>(null);
   protected readonly loadError = signal('');
   protected readonly index = signal(0);
@@ -374,7 +384,7 @@ export class PracticeSession implements OnDestroy {
     this.stopCountdown();
     if (!q.answer && !this.draft && s.thinkSeconds > 0 && !this.callOpen()) this.startCountdown(s.thinkSeconds);
     // An answer left without feedback (page closed during the reading): the feedback is asked again, once.
-    if (q.answer && !q.feedback && !q.feedbackError) void this.ask(q, false);
+    if (q.answer && !q.feedback && !q.feedbackError) void this.ask(q, false, this.session()?.style === 'real');
     if (String(i + 1) !== this.q()) {
       void this.router.navigate([], { queryParams: { q: i + 1 }, queryParamsHandling: 'merge', replaceUrl: !push });
     }
@@ -461,7 +471,9 @@ export class PracticeSession implements OnDestroy {
     }
     if (saved) {
       void this.prepareNext();
-      await this.ask(q, true);
+      // A real interview goes on at once: the AI reads the answer meanwhile, the candidate sees it in the report.
+      if (this.session()?.style === 'real') void this.ask(q, true, true);
+      else await this.ask(q, true);
     }
   }
 
@@ -469,8 +481,16 @@ export class PracticeSession implements OnDestroy {
   protected readonly reading = signal<Record<string, boolean>>({});
 
   /** again: a new feedback even if there is one; otherwise the one there (or one written now). */
-  protected async ask(q: Question, again = true): Promise<void> {
+  protected async ask(q: Question, again = true, quiet = false): Promise<void> {
     if (this.reading()[q.id]) return;
+    if (quiet) {
+      try {
+        await this.api.post<Question>(`/api/coach/practice/sessions/${this.id()}/questions/${q.id}/feedback?again=${again}`);
+      } catch {
+        // Read again at the end, when the report is made.
+      }
+      return;
+    }
     this.reading.update((r) => ({ ...r, [q.id]: true }));
     try {
       const updated = await this.api.post<Question>(`/api/coach/practice/sessions/${this.id()}/questions/${q.id}/feedback?again=${again}`);
@@ -540,6 +560,7 @@ export class PracticeSession implements OnDestroy {
 
   protected async finish(): Promise<void> {
     this.busy.set(true);
+    this.toast.ok('Le rapport se prépare : l’IA relit vos réponses…');
     try {
       await this.api.post(`/api/coach/practice/sessions/${this.id()}/finish`);
       await this.router.navigate(['/app/entrainement/seances', this.id(), 'rapport']);

@@ -58,8 +58,8 @@ export interface Recorded { text: string; metrics: Metrics; replay: string; kind
     .cam video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: none; }
     .cam.on video { display: block; }
     .cam .ph { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; color: #c4d1ca; font: 500 13px/18px var(--font); }
-    .cam .tag { position: absolute; top: 10px; left: 10px; color: #fff; background: rgba(0, 0, 0, .35); padding: 3px 8px; border-radius: 999px; }
-    .cam .max { position: absolute; right: 10px; bottom: 8px; color: #d7f968; }
+    .cam .tag { position: absolute; top: 10px; inset-inline-start: 10px; color: #fff; background: rgba(0, 0, 0, .35); padding: 3px 8px; border-radius: 999px; }
+    .cam .max { position: absolute; inset-inline-end: 10px; bottom: 8px; color: #d7f968; }
   `,
 })
 export class Recorder {

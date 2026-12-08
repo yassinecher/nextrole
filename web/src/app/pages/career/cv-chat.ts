@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Api, messageOf } from '../../core/api';
 import { plural } from '../../core/format';
 import { Icon } from '../../core/icons';
+import { Md } from '../../core/md';
 import { Toaster } from '../../core/toast';
 import { CvView } from './model';
 
@@ -31,7 +32,7 @@ function rich(text: string): string {
  */
 @Component({
   selector: 'nr-cv-chat',
-  imports: [FormsModule, Icon],
+  imports: [FormsModule, Icon, Md],
   styles: `
     :host { display: block }
     .log { display: flex; flex-direction: column; gap: 10px; max-height: 560px; overflow-y: auto; padding: 2px }
@@ -58,7 +59,7 @@ function rich(text: string): string {
         <div class="callout danger" role="alert"><span class="grow">{{ loadError() }}</span>
           <button class="btn btn-secondary btn-sm" type="button" (click)="load()">Réessayer</button></div>
       } @else if (messages() === null) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else {
         @if (!messages()!.length) {
           <div class="empty"><b>Posez votre première question</b><span>Par exemple : « Vérifie tout » ou « Refais mon résumé ».</span></div>
@@ -67,10 +68,10 @@ function rich(text: string): string {
           @for (m of messages(); track m.id) {
             <div class="msg" [class.me]="m.role === 'user'" [class.rh]="m.role === 'assistant'">
               <span class="c11 c-sec">{{ m.role === 'user' ? 'Vous' : 'Recruteuse IA' }}</span>
-              <span class="b13" style="white-space: pre-line">{{ m.text }}</span>
+              @if (m.role === 'assistant') { <nr-md [text]="m.text" /> } @else { <span class="b13" dir="auto" style="white-space: pre-line">{{ m.text }}</span> }
               @if (m.questions.length) {
                 <div><b class="t13">Pour aller plus loin, dites-moi :</b>
-                  <ul style="margin: 4px 0 0; padding-left: 18px">@for (q of m.questions; track $index) { <li class="p12">{{ q }}</li> }</ul></div>
+                  <ul style="margin: 4px 0 0; padding-inline-start: 18px">@for (q of m.questions; track $index) { <li class="p12" dir="auto">{{ q }}</li> }</ul></div>
               }
               @if (m.refused) {
                 <span class="c11 c-sec"><svg nrIcon="shield" class="ic-12"></svg> {{ plural(m.refused, 'proposition écartée', 'propositions écartées') }} : elle ajoutait un fait absent de votre CV.</span>
@@ -82,12 +83,12 @@ function rich(text: string): string {
                   <div class="row between wrap"><b class="t13">{{ e.id.startsWith('s') ? 'Résumé, version ' + e.id.slice(1) : e.where }}</b>
                     @if (d) { <span class="badge" [class]="'badge ' + (d.action === 'reject' ? 'bd-n' : 'bd-s')">{{ d.action === 'reject' ? 'Refusée' : d.action === 'edit' ? 'Modifiée' : 'Acceptée' }}{{ saved ? '' : ' (à appliquer)' }}</span> }</div>
                   <div class="two">
-                    <div><span class="c11 c-sec">Avant</span><span class="p12" [innerHTML]="rich(e.original || '(vide)')"></span></div>
+                    <div><span class="c11 c-sec">Avant</span><span class="p12" dir="auto" [innerHTML]="rich(e.original || '(vide)')"></span></div>
                     <div><span class="c11 c-sec">Proposé</span>
                       @if (editing() === m.id + e.id) {
                         <span class="input area"><textarea rows="4" [(ngModel)]="draft" [maxlength]="e.max" aria-label="Votre version"></textarea></span>
                       } @else {
-                        <span class="p12" [innerHTML]="rich(d?.action === 'edit' && d?.text ? d!.text! : e.suggestion)"></span>
+                        <span class="p12" dir="auto" [innerHTML]="rich(d?.action === 'edit' && d?.text ? d!.text! : e.suggestion)"></span>
                       }
                     </div>
                   </div>

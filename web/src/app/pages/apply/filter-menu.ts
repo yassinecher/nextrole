@@ -19,14 +19,14 @@ export interface FilterOption { value: string; label: string; count: number }
       cursor: pointer; white-space: nowrap; }
     .pill:hover { border-color: var(--text-secondary); }
     .pill:focus-visible, .x:focus-visible, .menu button:focus-visible { outline: none; box-shadow: var(--ring); }
-    .pill.on { background: var(--bg-brand-soft); border-color: var(--border-brand); color: var(--text-brand); padding-right: 34px; }
-    .x { position: absolute; right: 6px; top: 6px; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+    .pill.on { background: var(--bg-brand-soft); border-color: var(--border-brand); color: var(--text-brand); padding-inline-end: 34px; }
+    .x { position: absolute; inset-inline-end: 6px; top: 6px; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
       border: 0; border-radius: var(--r-full); background: none; color: var(--text-brand); cursor: pointer; }
     .x:hover { background: rgba(0, 0, 0, .06); }
-    .menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; min-width: 220px; max-height: 320px; overflow-y: auto; padding: 6px;
+    .menu { position: absolute; top: calc(100% + 6px); inset-inline-start: 0; z-index: 30; min-width: 220px; max-height: 320px; overflow-y: auto; padding: 6px;
       background: var(--bg-surface, #fff); border: 1px solid var(--border-default); border-radius: var(--r-md); box-shadow: var(--sh-overlay); }
     .menu button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 9px 10px; border: 0;
-      border-radius: var(--r-sm); background: none; font: 400 13px/18px var(--font); color: var(--text-primary); text-align: left; cursor: pointer; }
+      border-radius: var(--r-sm); background: none; font: 400 13px/18px var(--font); color: var(--text-primary); text-align: start; cursor: pointer; }
     .menu button:hover { background: var(--bg-muted); }
     .menu button[aria-selected='true'] { font-weight: 600; color: var(--text-brand); background: var(--bg-brand-soft); }
     .n { color: var(--text-secondary); font-variant-numeric: tabular-nums; }

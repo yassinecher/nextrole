@@ -43,7 +43,7 @@ const TIPS: Record<Criterion, string> = {
       @if (error()) {
         <div class="callout danger" role="alert">{{ error() }}</div>
       } @else if (!data()) {
-        <div class="loading"><span class="spin"></span>Chargement…</div>
+        <div class="loading sk"><span class="spin"></span>Chargement…</div>
       } @else if (!data()!.answers) {
         <div class="empty card"><b>Pas encore de réponse avec avis</b><span class="b13 c-sec">Faites une première séance : vos progrès s’afficheront ici.</span>
           <a class="btn btn-primary" routerLink="/app/entrainement">Commencer une séance</a></div>

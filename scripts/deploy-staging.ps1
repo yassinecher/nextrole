@@ -70,7 +70,11 @@ try {
 $tunnel = $null
 if (-not (Test-NetConnection 127.0.0.1 -Port 16443 -InformationLevel Quiet -WarningAction SilentlyContinue)) {
   $tunnel = Start-Process ssh -ArgumentList @('-i', $key, '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-N', '-L', '16443:127.0.0.1:6443', $server) -WindowStyle Hidden -PassThru
-  Start-Sleep -Seconds 4
+  # The tunnel can take more than a few seconds (2026-12-07: Helm found it closed after 4 s).
+  for ($i = 0; $i -lt 30; $i++) {
+    Start-Sleep -Seconds 2
+    if (Test-NetConnection 127.0.0.1 -Port 16443 -InformationLevel Quiet -WarningAction SilentlyContinue) { break }
+  }
 }
 try {
   $chart = Join-Path $root 'deploy\helm\service'
