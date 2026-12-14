@@ -1,4 +1,4 @@
-# Staging: a small JVM next to medianet on a 2-CPU, 8 GB server.
+# Staging: a small JVM on the 2-CPU, 4 GB server (plus 4 GB swap), shared by the five services.
 env:
   JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k"
 resources:

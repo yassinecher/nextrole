@@ -3,6 +3,7 @@ package tn.nextrole.account;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpResponse;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -11,7 +12,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tn.nextrole.account.notify.Dispatcher;
 import tn.nextrole.account.notify.Notifier;
+import tn.nextrole.account.support.SupportMail;
+import tn.nextrole.account.support.SupportService;
 import tn.nextrole.platform.db.Rls;
+import tn.nextrole.platform.events.Event;
+import tn.nextrole.platform.events.EventHandler;
 import tools.jackson.databind.JsonNode;
 
 /** §7 notifications (in-app, e-mail, SMS, choices) and the support requests, with Brevo played by a stub. */
@@ -22,15 +27,122 @@ class NotifySupportFlowTest extends AccountIntegrationTest {
     @Autowired
     Notifier notifier;
     @Autowired
+    SupportService support;
+    @Autowired
+    SupportMail supportMail;
+    @Autowired
     JdbcTemplate jdbc;
     @Autowired
     Rls rls;
+    @Autowired
+    List<EventHandler> handlers;
 
     private String status(String notificationKind, String userId, String channel) {
         return rls.asSystem(() -> jdbc.queryForObject("""
                 select d.status from notify.deliveries d join notify.notifications n on n.id = d.notification_id
                 where n.user_id = ?::uuid and n.kind = ? and d.channel = ? order by d.created_at desc limit 1""",
                 String.class, userId, notificationKind, channel));
+    }
+
+    /** The e-mails that left to one address since {@code from}. */
+    private static List<JsonNode> mailsTo(String address, int from) {
+        return BREVO.emails.subList(from, BREVO.emails.size()).stream().map(JSON::readTree)
+                .filter(m -> address.equals(m.get("to").get(0).get("email").asString())).toList();
+    }
+
+    @Test
+    void everyRequestReachesTheTeamAndTheAnswerReachesAVisitor() {
+        String admin = tokenFor(login(ADMIN_EMAIL, ADMIN_PASSWORD), "account");
+        String adminId = claims(admin).get("sub").asString();
+        String visitor = "visite-" + UUID.randomUUID().toString().substring(0, 8) + "@example.test";
+        int before = BREVO.emails.size();
+
+        // A bug goes to the help mailbox, a partnership to the contact one; the team answers the person, not nextrole.
+        String bug = read(post("/api/account/support/contact", json("email", visitor, "topic", "bug", "subject", "Page <b>blanche</b>",
+                "text", "La page Offres reste blanche.\nPage : /app/offres"), "X-Forwarded-For", "10.20.31.1")).get("id").asString();
+        read(post("/api/account/support/contact", json("email", visitor, "topic", "partnership", "subject", "Notre école",
+                "text", "Travaillons ensemble."), "X-Forwarded-For", "10.20.31.1"));
+        assertThat(mailsTo(visitor, before)).as("the form never writes to the address somebody typed").isEmpty();
+        while (supportMail.round() > 0) { }
+        JsonNode toHelp = mailsTo("aide@nextrole.test", before).stream()
+                .filter(m -> m.get("subject").asString().startsWith("[Bug]")).findFirst().orElseThrow();
+        assertThat(toHelp.get("subject").asString()).isEqualTo("[Bug] Page <b>blanche</b>");
+        assertThat(toHelp.get("replyTo").get("email").asString()).isEqualTo(visitor);
+        assertThat(toHelp.get("htmlContent").asString()).contains("Page &lt;b&gt;blanche&lt;/b&gt;", "reste blanche.<br>Page : /app/offres",
+                "/admin/support?demande=" + bug).doesNotContain("<b>blanche");
+        assertThat(toHelp.get("textContent").asString()).contains("> La page Offres reste blanche.");
+        assertThat(mailsTo("contact@nextrole.test", before)).singleElement()
+                .satisfies(m -> assertThat(m.get("subject").asString()).isEqualTo("[Partenariat] Notre école"));
+
+        // Every admin sees it in the app; no second e-mail for that.
+        assertThat(read(get("/api/account/notifications", "Authorization", bearer(admin))).get("items").toString())
+                .contains("support_new", "/admin/support?demande=" + bug);
+        assertThat(rls.asSystem(() -> jdbc.queryForObject("""
+                select count(*) from notify.deliveries d join notify.notifications n on n.id = d.notification_id
+                where n.user_id = ?::uuid and n.kind = 'support_new'""", Integer.class, adminId))).isZero();
+
+        // The answer leaves by e-mail, with the question; a reply comes back to the help mailbox.
+        int answers = BREVO.emails.size();
+        JsonNode thread = read(post("/api/account/admin/support/" + bug + "/messages", json("text", "C’est corrigé. Merci !"),
+                "Authorization", bearer(admin)));
+        assertThat(thread.get("messages").get(0).get("mail").asString()).isEqualTo("sent");
+        assertThat(thread.get("messages").get(1).get("mail").asString()).isEqualTo("pending");
+        while (supportMail.round() > 0) { }
+        assertThat(mailsTo(visitor, answers)).singleElement().satisfies(m -> {
+            assertThat(m.get("subject").asString()).isEqualTo("nextrole : Page <b>blanche</b>");
+            assertThat(m.get("textContent").asString()).contains("C’est corrigé. Merci !", "> La page Offres reste blanche.");
+            assertThat(m.get("replyTo").get("email").asString()).isEqualTo("aide@nextrole.test");
+        });
+        assertThat(read(get("/api/account/admin/support/" + bug, "Authorization", bearer(admin))).get("messages").get(1).get("mail")
+                .asString()).isEqualTo("sent");
+
+        // The provider is down: tried again later, then shown as failed.
+        read(post("/api/account/admin/support/" + bug + "/messages", json("text", "Encore une chose."), "Authorization", bearer(admin)));
+        BREVO.failWith = 500;
+        try {
+            for (int i = 0; i < 5; i++) {
+                supportMail.round();
+                rls.asSystem(() -> jdbc.update("update support.messages set mail_next_at = now() where mail = 'pending'"));
+            }
+        } finally {
+            BREVO.failWith = 0;
+        }
+        assertThat(read(get("/api/account/admin/support/" + bug, "Authorization", bearer(admin))).get("messages").get(2).get("mail")
+                .asString()).isEqualTo("failed");
+        JsonNode status = read(get("/api/account/admin/notifications", "Authorization", bearer(admin)));
+        assertThat(status.get("dailyLimit").asInt()).isEqualTo(300);
+        assertThat(status.get("sentToday").get("support").asInt()).isGreaterThanOrEqualTo(2);
+        assertThat(status.get("sentToday").get("answer").asInt()).isGreaterThanOrEqualTo(1);
+
+        // A visitor's request goes 12 months after its last message; the newer ones stay.
+        rls.asSystem(() -> jdbc.update("update support.requests set updated_at = now() - interval '13 months' where id = ?::uuid", bug));
+        assertThat(support.purge()).isEqualTo(1);
+        assertThat(get("/api/account/admin/support/" + bug, "Authorization", bearer(admin)).statusCode()).isEqualTo(404);
+        assertThat(support.purge()).isZero();
+    }
+
+    @Test
+    void aCoachApplicationReachesTheTeamLikeARequest() {
+        String mail = "coach-" + UUID.randomUUID().toString().substring(0, 8) + "@example.test";
+        String user = tokenFor(registerFrom("10.20.30.42", mail, "un-mot-de-passe-long"), "account");
+        String userId = claims(user).get("sub").asString();
+        int before = BREVO.emails.size();
+        EventHandler journal = handlers.stream().filter(h -> h.type().equals(Event.Types.AUDIT_ENTRY)).findFirst().orElseThrow();
+        for (String action : List.of("coach.applied", "coach.checked")) {
+            Event event = new Event(UUID.randomUUID(), Event.Types.AUDIT_ENTRY, OffsetDateTime.now(), JSON.readTree("{\"actorId\":\"" + userId
+                    + "\",\"actorRole\":\"candidate\",\"action\":\"" + action + "\",\"targetType\":\"coach\",\"targetId\":\"" + userId
+                    + "\",\"details\":{\"again\":false}}"));
+            rls.asSystem(() -> journal.handle(event));
+        }
+        JsonNode mine = read(get("/api/account/support/requests", "Authorization", bearer(user)));
+        assertThat(mine).hasSize(1);
+        assertThat(mine.get(0).get("subject").asString()).isEqualTo("Candidature de coach");
+        while (supportMail.round() > 0) { }
+        assertThat(mailsTo("contact@nextrole.test", before)).singleElement().satisfies(m -> {
+            assertThat(m.get("subject").asString()).isEqualTo("[Coachs] Candidature de coach");
+            assertThat(m.get("replyTo").get("email").asString()).isEqualTo(mail);
+            assertThat(m.get("textContent").asString()).contains("Test (candidat)", mail);
+        });
     }
 
     private static String bearer(String token) {
@@ -111,6 +223,7 @@ class NotifySupportFlowTest extends AccountIntegrationTest {
         JsonNode adminThread = read(get("/api/account/admin/support/" + requestId, "Authorization", bearer(admin)));
         assertThat(adminThread.get("email").asString()).isEqualTo(mail);
         assertThat(adminThread.get("guest").asBoolean()).isFalse();
+        assertThat(adminThread.get("messages").get(0).get("mail").asString()).as("also in the team's mailbox").isEqualTo("pending");
 
         // The admin answers: the request is answered, the user is told in the app, by e-mail and by SMS.
         HttpResponse<String> answered = post("/api/account/admin/support/" + requestId + "/messages",
@@ -129,6 +242,7 @@ class NotifySupportFlowTest extends AccountIntegrationTest {
         // The user reads the answer and writes again: the request is open again.
         JsonNode thread = read(get("/api/account/support/requests/" + requestId, "Authorization", bearer(user)));
         assertThat(thread.get("messages").size()).isEqualTo(2);
+        assertThat(thread.get("messages").get(0).get("mail").isNull()).as("for the admin only").isTrue();
         assertThat(thread.get("request").get("lastAuthor").asString()).isEqualTo("admin");
         JsonNode again = read(post("/api/account/support/requests/" + requestId + "/messages", "{\"text\":\"Merci, ça marche.\"}",
                 "Authorization", bearer(user)));

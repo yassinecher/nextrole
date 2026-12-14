@@ -829,3 +829,40 @@ li:lang(ar),
   background: var(--bg-brand-emphasis); color: #fff; font: 600 13px/18px var(--font); transform: translateY(-160%); }
 .skip:focus { transform: none; }
 main:focus { outline: none; }
+
+/* Mino, the little character, stands at the bottom right, over the page when it leaves him no free margin. The page then
+   keeps room for him: its end scrolls above him, and the columns as tall as the window stop above his head. Once he is
+   hidden, phones keep room for the round button that brings him back. */
+@media screen {
+  html.nr-mino-room .lp > :last-child,
+  html.nr-mino-room main.gh {
+    padding-bottom: 96px;
+  }
+  html.nr-mino-room main.main,
+  html.nr-mino-room main.grid-iv {
+    padding-bottom: 120px;
+  }
+  html.nr-mino-room .auth-form {
+    padding-bottom: 96px !important;
+  }
+  /* the assistant's « Envoyer » and the CV preview */
+  @media (min-width: 861px) {
+    html.nr-mino-room .as-chat {
+      height: max(400px, calc(100vh - 268px));
+    }
+  }
+  @media (min-width: 1001px) {
+    html.nr-mino-room .edr {
+      max-height: calc(100vh - 108px);
+    }
+  }
+  body:has(.savebar, nr-cv-review .bar) .nrm-back {
+    bottom: 112px;
+  }
+  @media (max-width: 900px) {
+    html.nr-mino-off main.main,
+    html.nr-mino-off main.grid-iv {
+      padding-bottom: 68px;
+    }
+  }
+}

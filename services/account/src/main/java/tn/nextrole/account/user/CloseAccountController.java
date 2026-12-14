@@ -105,11 +105,13 @@ class CloseAccountController {
     private final Closer closer;
     private final SessionCookies cookies;
     private final RateLimiter limiter;
+    private final tn.nextrole.account.mail.GmailService gmail;
 
-    CloseAccountController(Closer closer, SessionCookies cookies, RateLimiter limiter) {
+    CloseAccountController(Closer closer, SessionCookies cookies, RateLimiter limiter, tn.nextrole.account.mail.GmailService gmail) {
         this.closer = closer;
         this.cookies = cookies;
         this.limiter = limiter;
+        this.gmail = gmail;
     }
 
     /** 204 and the cookie cleared: this browser is signed out, and every other one too. */
@@ -117,7 +119,10 @@ class CloseAccountController {
     ResponseEntity<Void> close(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CloseBody body) {
         UUID me = UUID.fromString(jwt.getSubject());
         limiter.check("close:" + me, 5, Duration.ofMinutes(15));
+        // The Gmail link goes with the account (cascade); its access is withdrawn at Google once the account is gone.
+        var gmailToken = gmail.refreshTokenOf(me);
         closer.close(me, body);
+        gmailToken.ifPresent(gmail::revokeQuietly);
         return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookies.cleared()).build();
     }
 }

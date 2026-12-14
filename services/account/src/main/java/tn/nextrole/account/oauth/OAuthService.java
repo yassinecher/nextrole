@@ -155,6 +155,7 @@ public class OAuthService {
             if (!profile.emailVerified() || "microsoft".equals(provider)) {
                 throw new Refused("oauth_email_taken");
             }
+            auth.claim(existing.get());
             link(provider, profile, existing.get(), email);
             return new Done(auth.openExternal(existing.get(), provider), false);
         }
@@ -163,7 +164,7 @@ public class OAuthService {
         }
         UUID id;
         try {
-            id = auth.registerExternal(email, displayName(profile, email), provider);
+            id = auth.registerExternal(email, displayName(profile, email), profile.emailVerified());
         } catch (DuplicateKeyException e) {
             throw new Refused("oauth_email_taken");
         }

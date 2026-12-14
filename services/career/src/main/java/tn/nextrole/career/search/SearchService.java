@@ -463,6 +463,35 @@ public class SearchService {
                 .toList();
     }
 
+    /** One offer « Candidatures automatiques » may answer. */
+    public record Pick(UUID id, String title, String company, String location, int score) {
+    }
+
+    /** Below this match with the CV, an offer that names skills never gets an automatic application. */
+    static final int AUTO_MIN_SCORE = 40;
+
+    /**
+     * The offers of the last two weeks for « Candidatures automatiques », in the order of the offers page: the title close
+     * to one of the chosen jobs, the CV matching well enough (an offer that names no skill is judged on its title alone),
+     * the contract and the place as chosen. Offers already in the person's applications are left out. zone: tunisia or all.
+     */
+    public List<Pick> forAutoApply(UUID userId, String zone, List<String> keywords, List<String> cities, List<String> contracts,
+                                   Map<UUID, UUID> applied, int limit) {
+        Filters f = new Filters("all".equals(zone) ? "all" : "tunisia", "all", "", "best", 14, false, "", true, "", "", More.NONE);
+        List<String> places = cities.stream().map(Text::words).filter(w -> !w.isBlank()).toList();
+        boolean remoteOk = places.stream().anyMatch(p -> REMOTE_WORDS.contains(p) || p.startsWith("teletravail"));
+        return forCandidate(userId, f, 0, 400, applied).items().stream()
+                .filter(r -> r.applicationId() == null)
+                .filter(r -> r.score() >= AUTO_MIN_SCORE || (r.matched().isEmpty() && r.missing().isEmpty()))
+                .filter(r -> keywords.isEmpty() ? r.fits() : Text.relevant(r.title(), keywords))
+                .filter(r -> contracts.isEmpty() || r.contracts().isEmpty() || r.contracts().stream().anyMatch(contracts::contains))
+                .filter(r -> places.isEmpty() || (remoteOk && r.remote())
+                        || places.stream().anyMatch(p -> (" " + Text.words(nz(r.location())) + " ").contains(" " + p + " ")))
+                .limit(limit)
+                .map(r -> new Pick(r.id(), r.title(), r.company(), r.location(), r.score()))
+                .toList();
+    }
+
     /** The offers of the last weeks, ranked against the candidate's CV and profile (S02, S25). */
     CandidateView forCandidate(UUID userId, String zone, int limit, Map<UUID, UUID> applied) {
         return forCandidate(userId, zone, "all", 0, limit, applied);

@@ -8,6 +8,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 /**
  * @param cookieSecure     Secure flag on the session cookie: true everywhere except plain-http local runs
  * @param openRegistration anyone may create an account
+ * @param verifyEmail      a new account opens with a code sent to its address; only where e-mails really leave (Brevo)
  * @param sessionTtl       how long a session cookie lasts
  * @param tokenTtl         how long an internal token lasts
  * @param audiences        the services an internal token can be made for
@@ -20,6 +21,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record AccountProperties(
         @DefaultValue("true") boolean cookieSecure,
         @DefaultValue("false") boolean openRegistration,
+        @DefaultValue("true") boolean verifyEmail,
         @DefaultValue("30d") Duration sessionTtl,
         @DefaultValue("5m") Duration tokenTtl,
         @DefaultValue({"account", "ai", "coach", "career"}) List<String> audiences,

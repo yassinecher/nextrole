@@ -57,7 +57,7 @@ import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind } from './model';
               } @else if (a.cvVersion === null) {
                 <p class="callout warn" role="note">Créez d’abord votre CV dans <a routerLink="/app/profil/cv">Profil et CV</a>.</p>
               }
-              <p class="callout brand" role="note"><svg nrIcon="shield"></svg>nextrole n’envoie rien à votre place. Copiez le message ou ouvrez votre messagerie, puis envoyez-le vous-même.</p>
+              <p class="callout brand" role="note"><svg nrIcon="shield"></svg>Cette relance, c’est vous qui l’envoyez. Copiez le message ou ouvrez votre messagerie, puis envoyez-le.</p>
             </section>
 
             <section class="card" aria-labelledby="h-after">

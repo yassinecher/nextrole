@@ -52,6 +52,11 @@ public final class Advice {
     private Advice() {
     }
 
+    /** True when the text says the person already did the work: a plan is for what is still to do. */
+    public static boolean saysDone(String text) {
+        return CLAIM.matcher(text == null ? "" : text).find();
+    }
+
     /**
      * @param data     the AI's JSON
      * @param allowed  the catalogue entries the prompt showed, by id

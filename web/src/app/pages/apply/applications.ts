@@ -29,7 +29,7 @@ const COLUMNS: { title: string; stages: Stage[]; empty: string }[] = [
       <div class="ph">
         <div class="hd">
           <h1 class="d28">Mes candidatures</h1>
-          <p class="b13 c-sec">Un CV et une lettre pour chaque offre. Rien n’est envoyé à votre place.</p>
+          <p class="b13 c-sec">Un CV et une lettre pour chaque offre. Rien n’est envoyé sans votre accord.</p>
         </div>
         <div class="row wrap" style="gap: 8px">
           <div class="seg" role="group" aria-label="Affichage">
@@ -37,6 +37,7 @@ const COLUMNS: { title: string; stages: Stage[]; empty: string }[] = [
             <button type="button" [class.is-active]="view() === 'list'" (click)="setView('list')"><svg nrIcon="list" class="ic-12"></svg>Liste</button>
           </div>
           <a class="btn btn-secondary" routerLink="/app/offres"><svg nrIcon="search"></svg>Trouver des offres</a>
+          <a class="btn btn-secondary" routerLink="/app/candidatures/auto"><svg nrIcon="send"></svg>Candidatures automatiques</a>
           <button class="btn btn-primary" type="button" (click)="adding.set(true)"><svg nrIcon="plus"></svg>Ajouter une offre</button>
         </div>
       </div>

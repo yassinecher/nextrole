@@ -88,7 +88,7 @@ import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind, STAGES, Stage, sco
                 <button class="btn btn-primary" type="button" style="align-self: flex-start" [disabled]="!!busy() || a.cvVersion === null" (click)="makeLetter()">
                   @if (busy() === 'letter') { <span class="spin"></span>Écriture… } @else { <svg nrIcon="sparkle"></svg>Écrire la lettre }</button>
               }
-              <p class="c11 c-sec">La plateforme n’envoie rien : collez la lettre dans votre e-mail ou dans le formulaire du recruteur.</p>
+              <p class="c11 c-sec">Collez la lettre dans votre e-mail ou dans le formulaire du recruteur.</p>
             </section>
 
             <section class="card" aria-labelledby="h-text">

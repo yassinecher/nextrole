@@ -14,6 +14,8 @@ interface NavItem {
   exact?: boolean;
   /** Other pages of the same section: the item stays active there too. */
   also?: string[];
+  /** A shortcut into another item's page: never shown as the current page. */
+  query?: Record<string, string>;
 }
 
 interface Space {
@@ -41,7 +43,11 @@ const SPACES: Record<Space['id'], Space> = {
       { label: 'Messages', link: '/app/messages', icon: 'message' },
       { label: 'Partir à l’étranger', link: '/app/etranger', icon: 'globe' },
     ],
-    account: [{ label: 'Paramètres', link: '/app/parametres', icon: 'sliders' }, { label: 'Aide', link: '/app/aide', icon: 'help' }],
+    account: [
+      { label: 'Paramètres', link: '/app/parametres', icon: 'sliders' },
+      { label: 'Aide', link: '/app/aide', icon: 'help' },
+      { label: 'Signaler un bug', link: '/app/aide', icon: 'info', query: { sujet: 'bug' } },
+    ],
   },
   coach: {
     id: 'coach',
@@ -61,6 +67,7 @@ const SPACES: Record<Space['id'], Space> = {
       { label: 'Mon profil public', link: '/pro/profil', icon: 'eye' },
       { label: 'Paramètres', link: '/pro/parametres', icon: 'sliders' },
       { label: 'Aide', link: '/pro/aide', icon: 'help' },
+      { label: 'Signaler un bug', link: '/pro/aide', icon: 'info', query: { sujet: 'bug' } },
     ],
   },
   admin: {
@@ -132,8 +139,8 @@ const OTHER_SPACES: Record<Role, Space['id'][]> = {
         <div style="display: flex; flex-direction: column; gap: 12px">
           @if (space().account.length) {
             <nav class="nav" aria-label="Compte">
-              @for (item of space().account; track item.link) {
-                <a [routerLink]="item.link" [class.is-active]="active(item)" [attr.aria-current]="active(item) ? 'page' : null"><svg [nrIcon]="item.icon"></svg>{{ item.label }}</a>
+              @for (item of space().account; track item.label) {
+                <a [routerLink]="item.link" [queryParams]="item.query" [class.is-active]="active(item)" [attr.aria-current]="active(item) ? 'page' : null"><svg [nrIcon]="item.icon"></svg>{{ item.label }}</a>
               }
               <button class="mout" type="button" (click)="logout()"><svg nrIcon="logout"></svg>Déconnexion</button>
             </nav>
@@ -204,6 +211,7 @@ export class Shell {
 
   /** One menu item is active per section, on its own page and on the pages under it. */
   protected active(item: NavItem): boolean {
+    if (item.query) return false;
     const p = this.path();
     const under = (base: string) => p === base || p.startsWith(base + '/');
     if (item.exact) return p === item.link;

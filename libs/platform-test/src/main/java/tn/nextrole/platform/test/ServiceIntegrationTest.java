@@ -61,7 +61,9 @@ public abstract class ServiceIntegrationTest {
     /** Starts (once per JVM) the database of {@code service} and points the service at it. */
     public static void database(DynamicPropertyRegistry registry, String service) {
         PostgreSQLContainer postgres = DATABASES.computeIfAbsent(service, s -> {
-            PostgreSQLContainer c = new PostgreSQLContainer("postgres:17-alpine").withDatabaseName(s + "_test");
+            // Each test class with its own settings keeps its own pool of 10: the usual 100 connections run out (career, 2026-12-12)
+            PostgreSQLContainer c = new PostgreSQLContainer("postgres:17-alpine").withDatabaseName(s + "_test")
+                    .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300");
             c.start();
             String owner = random();
             String app = random();

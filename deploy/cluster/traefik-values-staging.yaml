@@ -1,5 +1,5 @@
-# Traefik on the staging server (k3s on the medianet VPS). The host nginx owns 80/443 and does TLS
-# (certbot) for thenextrole.tech (www and the old nextrole-tunisie.duckdns.org redirect to it), then proxies to this NodePort. k3s runs kube-proxy with
+# Traefik on the staging server (k3s on the nextrole Azure VM). The host nginx owns 80/443 and does TLS
+# (certbot) for thenextrole.tech (www redirects to it), then proxies to this NodePort. k3s runs kube-proxy with
 # nodeport-addresses=127.0.0.1/32, so 30080 answers on the server's loopback only.
 deployment:
   replicas: 1

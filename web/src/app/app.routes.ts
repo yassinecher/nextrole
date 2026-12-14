@@ -24,25 +24,28 @@ const everyone = [
   { path: 'aide/demandes/:id', title: 'Ma demande', loadComponent: helpRequest },
 ];
 
+// Mino (core/companion.ts) is on every page (user, 2026-12-14). data.companion says how he behaves there; the three spaces hand
+// 'espace' down to all their pages. Only the two PDF pages (pro/releve, cv/imprimer) go without him.
 export const routes: Routes = [
-  { path: '', canActivate: [signedOut], loadComponent: () => import('./pages/public/landing').then((m) => m.Landing) },
-  { path: 'connexion', title: 'Connexion', canActivate: [signedOut], loadComponent: () => import('./pages/public/auth-pages').then((m) => m.Login) },
-  { path: 'inscription', title: 'Créer un compte', canActivate: [signedOut], loadComponent: () => import('./pages/public/auth-pages').then((m) => m.Register) },
-  { path: 'a-propos', title: 'À propos', canActivate: [signedOut], loadComponent: () => import('./pages/public/about').then((m) => m.AboutPage) },
+  { path: '', canActivate: [signedOut], data: { companion: 'accueil' }, loadComponent: () => import('./pages/public/landing').then((m) => m.Landing) },
+  { path: 'connexion', title: 'Connexion', canActivate: [signedOut], data: { companion: 'dort' }, loadComponent: () => import('./pages/public/auth-pages').then((m) => m.Login) },
+  { path: 'inscription', title: 'Créer un compte', canActivate: [signedOut], data: { companion: 'dort' }, loadComponent: () => import('./pages/public/auth-pages').then((m) => m.Register) },
+  { path: 'mot-de-passe-oublie', title: 'Mot de passe oublié', canActivate: [signedOut], data: { companion: 'dort' }, loadComponent: () => import('./pages/public/forgot').then((m) => m.ForgotPassword) },
+  { path: 'a-propos', title: 'À propos', canActivate: [signedOut], data: { companion: 'calme' }, loadComponent: () => import('./pages/public/about').then((m) => m.AboutPage) },
   // Still open when signed in: privacy (linked from Settings), the coach application, the PDF pages, the payment return.
-  { path: 'aide', title: 'Aide', pathMatch: 'full', data: { guest: true }, loadComponent: help },
+  { path: 'aide', title: 'Aide', pathMatch: 'full', data: { guest: true, companion: 'calme' }, loadComponent: help },
   { path: 'aide/demandes/:id', canActivate: [signedIn, inMySpace], children: [] },
   { path: 'notifications', canActivate: [signedIn, inMySpace], children: [] },
-  { path: 'confidentialite', title: 'Confidentialité', loadComponent: () => import('./pages/public/privacy').then((m) => m.PrivacyPage) },
-  { path: 'compte-ferme', title: 'Compte fermé', canActivate: [signedOut], loadComponent: () => import('./pages/public/closed').then((m) => m.ClosedPage) },
-  { path: 'devenir-coach', title: 'Devenir coach', canActivate: [publicPage('candidate', 'coach')], loadComponent: () => import('./pages/coaching/become-coach').then((m) => m.BecomeCoach) },
+  { path: 'confidentialite', title: 'Confidentialité', data: { companion: 'calme' }, loadComponent: () => import('./pages/public/privacy').then((m) => m.PrivacyPage) },
+  { path: 'compte-ferme', title: 'Compte fermé', canActivate: [signedOut], data: { companion: 'calme' }, loadComponent: () => import('./pages/public/closed').then((m) => m.ClosedPage) },
+  { path: 'devenir-coach', title: 'Devenir coach', canActivate: [publicPage('candidate', 'coach')], data: { companion: 'accueil' }, loadComponent: () => import('./pages/coaching/become-coach').then((m) => m.BecomeCoach) },
   { path: 'pro/releve', title: 'Relevé · PDF', canActivate: [signedIn, hasRole('coach')], loadComponent: () => import('./pages/pro/statement').then((m) => m.EarningsStatement) },
   { path: 'cv/imprimer', title: 'CV · PDF', canActivate: [signedIn], loadComponent: () => import('./pages/career/cv-print').then((m) => m.CvPrint) },
-  { path: 'paiement/retour', title: 'Paiement', canActivate: [signedIn], loadComponent: () => import('./pages/candidate/payment-return').then((m) => m.PaymentReturn) },
+  { path: 'paiement/retour', title: 'Paiement', canActivate: [signedIn], data: { companion: 'calme' }, loadComponent: () => import('./pages/candidate/payment-return').then((m) => m.PaymentReturn) },
   {
     path: 'app',
     canActivate: [signedIn, hasRole('candidate')],
-    data: { space: 'candidate' },
+    data: { space: 'candidate', companion: 'espace' },
     loadComponent: shell,
     children: [
       { path: '', title: 'Accueil', loadComponent: () => import('./pages/candidate/home').then((m) => m.CandidateHome) },
@@ -70,6 +73,7 @@ export const routes: Routes = [
       { path: 'entreprises/:slug', title: 'Entreprise', loadComponent: () => import('./pages/apply/company').then((m) => m.CompanyPageView) },
       { path: 'premiers-pas/offres', title: 'Vos premières offres', loadComponent: () => search().then((m) => m.FirstOffers) },
       { path: 'candidatures', title: 'Mes candidatures', loadComponent: () => import('./pages/apply/applications').then((m) => m.Applications) },
+      { path: 'candidatures/auto', title: 'Candidatures automatiques', loadComponent: () => import('./pages/apply/auto').then((m) => m.AutoApply) },
       { path: 'candidatures/:id', title: 'Candidature', loadComponent: () => import('./pages/apply/offer').then((m) => m.Offer) },
       { path: 'candidatures/:id/cv', title: 'CV pour cette offre', loadComponent: () => import('./pages/apply/offer-cv').then((m) => m.OfferCvPage) },
       { path: 'candidatures/:id/relance', title: 'Relancer', loadComponent: () => import('./pages/apply/follow-up').then((m) => m.FollowUpPage) },
@@ -98,7 +102,7 @@ export const routes: Routes = [
   {
     path: 'pro',
     canActivate: [signedIn, hasRole('coach')],
-    data: { space: 'coach' },
+    data: { space: 'coach', companion: 'espace' },
     loadComponent: shell,
     children: [
       { path: 'parametres', title: 'Paramètres', loadComponent: () => import('./pages/account/settings').then((m) => m.SettingsPage) },
@@ -121,7 +125,7 @@ export const routes: Routes = [
   {
     path: 'admin',
     canActivate: [signedIn, hasRole('admin')],
-    data: { space: 'admin' },
+    data: { space: 'admin', companion: 'espace' },
     loadComponent: shell,
     children: [
       { path: 'parametres', title: 'Paramètres', loadComponent: () => import('./pages/account/settings').then((m) => m.SettingsPage) },
@@ -139,5 +143,5 @@ export const routes: Routes = [
       { path: 'codes', title: 'Codes promo', loadComponent: () => import('./pages/admin/coupons').then((m) => m.AdminCoupons) },
     ],
   },
-  { path: '**', title: 'Page introuvable', loadComponent: () => import('./pages/soon').then((m) => m.NotFound) },
+  { path: '**', title: 'Page introuvable', data: { companion: 'perdu' }, loadComponent: () => import('./pages/soon').then((m) => m.NotFound) },
 ];

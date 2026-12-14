@@ -225,7 +225,7 @@ class AccountFlowTest extends AccountIntegrationTest {
 
     @Test
     void aGoogleAccountClosesWithTheWordAndLosesItsSignIn() {
-        UUID id = auth.registerExternal("karim@example.test", "Karim", "google");
+        UUID id = auth.registerExternal("karim@example.test", "Karim", true);
         rls.asSystem(() -> jdbc.update("insert into accounts.identities (provider, subject, user_id, email) values ('google', 'g-karim', ?, ?)",
                 id, "karim@example.test"));
         String session = auth.openExternal(id, "google").sessionToken();

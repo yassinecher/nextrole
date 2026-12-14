@@ -5,6 +5,7 @@ import { Api, ApiError, messageOf } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { fmtDay } from '../../core/format';
 import { Icon } from '../../core/icons';
+import { Contact } from '../public/contact';
 import { JOBS, SPECIALTIES, SPECIALTY_LABEL, Specialty } from './common';
 
 interface Application { status: 'pending' | 'approved' | 'rejected' | 'suspended'; appliedAt: string; decisionNote: string | null }
@@ -12,7 +13,7 @@ interface Application { status: 'pending' | 'approved' | 'rejected' | 'suspended
 /** S56 Devenir coach: the public page and the application, sent once signed in. */
 @Component({
   selector: 'nr-become-coach',
-  imports: [FormsModule, RouterLink, Icon],
+  imports: [FormsModule, RouterLink, Icon, Contact],
   styleUrl: '../../../design/boards/S56-become-coach.css',
   template: `
     <div class="ds lp">
@@ -77,13 +78,15 @@ interface Application { status: 'pending' | 'approved' | 'rejected' | 'suspended
               <span class="slb">Votre candidature</span>
               <h2 class="h2" id="h-join">Parlez-nous <span class="srf">de vous.</span></h2>
               <p class="lead">Une personne de l’équipe vous lit et vous répond. Rien n’est publié avant notre échange.</p>
+              <p class="b13 c-sec" style="margin: 14px 0 0">Une question avant&nbsp;? <nr-contact topic="coaching" /></p>
             </div>
             @if (application(); as a) {
               <div class="fm" role="status">
                 @switch (a.status) {
                   @case ('pending') {
                     <h3 class="h16">Votre candidature est bien reçue</h3>
-                    <p class="b13 c-sec">Envoyée le {{ day(a.appliedAt) }}. Une personne de l’équipe la lit, puis vous propose un échange.</p>
+                    <p class="b13 c-sec">Envoyée le {{ day(a.appliedAt) }}. Une personne de l’équipe la lit, puis vous propose un échange.
+                      La réponse arrive dans <a routerLink="/aide">Aide</a>, « Mes demandes », et par e-mail.</p>
                   }
                   @case ('approved') {
                     <h3 class="h16">Vous êtes coach sur nextrole</h3>

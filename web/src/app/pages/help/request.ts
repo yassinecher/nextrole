@@ -8,7 +8,8 @@ import { Icon } from '../../core/icons';
 import { Toaster } from '../../core/toast';
 import { STATUS_LABEL, TOPICS } from './help';
 
-export interface SupportMessage { id: string; author: 'user' | 'admin'; text: string; createdAt: string }
+/** `mail`, for the admin only: whether this message also left by e-mail. */
+export interface SupportMessage { id: string; author: 'user' | 'admin'; text: string; createdAt: string; mail?: 'pending' | 'sent' | 'failed' | null }
 export interface SupportThread {
   request: { id: string; topic: string; subject: string; status: string; createdAt: string; updatedAt: string; messages: number };
   messages: SupportMessage[]; email: string | null; name: string | null; guest: boolean;

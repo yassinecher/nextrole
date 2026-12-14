@@ -1,5 +1,7 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { Api, messageOf } from '../../core/api';
 import { dirOf } from '../../core/bidi';
 import { fmtDateTime } from '../../core/format';
@@ -11,11 +13,19 @@ import { SupportThread, THREAD_STYLES } from '../help/request';
 interface Row { id: string; topic: string; subject: string; status: string; updatedAt: string; messages: number; lastAuthor: string }
 interface Channel { chosen: string; effective: string; problem: string | null }
 interface Providers { email: Channel; sms: Channel; last7Days: Record<string, number>; notifications7Days: number; supportEmail: string | null;
+  contactEmail: string | null; sentToday: Record<string, number>; dailyLimit: number;
   last: { channel: string; status: string; provider: string | null; error: string | null; kind: string; createdAt: string }[] }
 
 const KIND: Record<string, string> = { coach_message: 'Message', practice_report: 'Rapport', coach_approved: 'Coach validé',
-  support_reply: 'Réponse support', support_received: 'Demande reçue', test: 'Test' };
-const DELIVERY: Record<string, string> = { pending: 'En attente', sent: 'Envoyé', skipped: 'Non envoyé (pas de fournisseur)', failed: 'Échec' };
+  support_reply: 'Réponse support', support_received: 'Demande reçue', auto_apply_review: 'Candidatures prêtes',
+  auto_apply_sent: 'Candidatures envoyées', gmail_reconnect: 'Gmail à reconnecter', support_new: 'Nouvelle demande', test: 'Test' };
+const DELIVERY: Record<string, string> = { pending: 'En attente', sent: 'Envoyé', skipped: 'Non envoyé', failed: 'Échec' };
+/** Why an e-mail did not leave; another code shows as it is. */
+const WHY: Record<string, string> = { log_only: 'Pas de fournisseur', provider_off: 'Canal désactivé', not_confirmed: 'Adresse non confirmée',
+  address: 'Adresse de test', daily_limit: 'Limite du jour : part demain matin', unreachable: 'Brevo ne répond pas',
+  ip_refused: 'Brevo refuse ce serveur : autorisez son adresse IP dans Brevo', http_401: 'Clé Brevo refusée' };
+const SENT: Record<string, string> = { code: 'codes', notification: 'notifications', support: 'demandes reçues', answer: 'réponses' };
+const MAIL: Record<string, string> = { pending: 'e-mail en attente', sent: 'envoyé par e-mail', failed: 'e-mail non envoyé' };
 const PROVIDER: Record<string, string> = { off: 'Désactivé', log: 'Journal seulement (rien ne part)', brevo: 'Brevo' };
 
 /** Support for the admin: the requests to answer, the thread, and the e-mail / SMS providers (§7). */
@@ -32,7 +42,8 @@ const PROVIDER: Record<string, string> = { off: 'Désactivé', log: 'Journal seu
   template: `
     <main class="main">
       <div class="ph"><div class="hd"><h1 class="d28">Support</h1>
-        <p class="b13 c-sec">Les demandes des utilisateurs et des visiteurs. Votre réponse prévient l’utilisateur dans nextrole (et par e-mail ou SMS s’il l’a choisi).</p></div>
+        <p class="b13 c-sec">Les demandes des utilisateurs et des visiteurs.@if (boxes()) { Chacune arrive aussi dans la boîte <span dir="ltr">{{ boxes() }}</span>. }
+          Votre réponse prévient la personne dans nextrole et par e-mail.</p></div>
         <button class="btn btn-secondary" type="button" (click)="load()"><svg nrIcon="refresh"></svg>Actualiser</button></div>
       <div class="card row wrap">
         <label class="field"><span class="lbl">Afficher</span>
@@ -65,10 +76,11 @@ const PROVIDER: Record<string, string> = { off: 'Désactivé', log: 'Journal seu
             <div class="sp-log" style="margin-top: 12px">
               @for (m of t.messages; track m.id) {
                 <div class="sp-msg" [class.mine]="m.author === 'admin'" [attr.dir]="dir(m.text)">{{ m.text }}
-                  <small dir="ltr">{{ m.author === 'admin' ? 'Équipe' : 'Utilisateur' }} · {{ when(m.createdAt) }}</small></div>
+                  <small dir="ltr">{{ m.author === 'admin' ? 'Équipe' : 'Utilisateur' }} · {{ when(m.createdAt) }}@if (m.author === 'admin' && m.mail) { · {{ mail[m.mail] }} }</small></div>
               }
             </div>
-            @if (t.guest) { <p class="c11 c-sec">Visiteur sans compte : répondez aussi à son e-mail, il ne voit pas cette page.</p> }
+            @if (t.guest) { <p class="c11 c-sec">{{ providers()?.email?.effective === 'brevo' ? 'Visiteur sans compte : votre réponse part à son adresse e-mail.'
+              : 'Visiteur sans compte, et l’envoi d’e-mails est arrêté : répondez depuis votre boîte.' }}</p> }
             <form (submit)="$event.preventDefault(); answer()" class="row" style="gap: 8px; align-items: flex-end; margin-top: 12px">
               <label class="input area" style="flex: 1"><span class="sr-only">Réponse</span>
                 <textarea name="text" rows="3" dir="auto" maxlength="4000" [(ngModel)]="text" placeholder="Votre réponse…"></textarea></label>
@@ -86,13 +98,15 @@ const PROVIDER: Record<string, string> = { off: 'Désactivé', log: 'Journal seu
           <div class="row wrap" style="gap: 24px">
             <span class="b13"><b>E-mail :</b> {{ provider(p.email.effective) }}@if (p.email.problem) { <span class="c-sec"> ({{ p.email.problem }})</span> }</span>
             <span class="b13"><b>SMS :</b> {{ provider(p.sms.effective) }}@if (p.sms.problem) { <span class="c-sec"> ({{ p.sms.problem }})</span> }</span>
+            <span class="b13"><b>E-mails aujourd’hui :</b> {{ total() }} sur {{ p.dailyLimit }}@if (today()) { <span class="c-sec"> ({{ today() }})</span> }</span>
             <span class="b13"><b>7 derniers jours :</b> {{ p.notifications7Days }} notification(s) dans l’app</span>
           </div>
-          <p class="c11 c-sec">Le fournisseur se choisit dans .env (NOTIFY_EMAIL_PROVIDER, NOTIFY_SMS_PROVIDER, BREVO_API_KEY). Sans fournisseur, les notifications restent dans l’app.</p>
+          <p class="c11 c-sec">Réglages dans .env : NOTIFY_EMAIL_PROVIDER, BREVO_API_KEY, NOTIFY_EMAIL_FROM, SUPPORT_EMAIL, CONTACT_EMAIL, NOTIFY_DAILY_LIMIT.
+            Les codes gardent toujours leur place dans la limite du jour.</p>
           @if (p.last.length) {
-            <div class="tw"><table class="tbl"><thead><tr><th>Date</th><th>Type</th><th>Canal</th><th>État</th><th>Erreur</th></tr></thead><tbody>
+            <div class="tw"><table class="tbl"><thead><tr><th>Date</th><th>Type</th><th>Canal</th><th>État</th><th>Raison</th></tr></thead><tbody>
               @for (d of p.last; track $index) {
-                <tr><td>{{ when(d.createdAt) }}</td><td>{{ kind[d.kind] ?? d.kind }}</td><td>{{ d.channel === 'sms' ? 'SMS' : 'E-mail' }}</td><td>{{ delivery[d.status] ?? d.status }}</td><td>{{ d.error === 'log_only' || d.error === 'provider_off' ? '' : (d.error ?? '') }}</td></tr>
+                <tr><td>{{ when(d.createdAt) }}</td><td>{{ kind[d.kind] ?? d.kind }}</td><td>{{ d.channel === 'sms' ? 'SMS' : 'E-mail' }}</td><td>{{ delivery[d.status] ?? d.status }}</td><td>{{ d.error ? (why[d.error] ?? d.error) : '' }}</td></tr>
               }
             </tbody></table></div>
           }
@@ -108,12 +122,18 @@ export class AdminSupport {
   protected readonly status = STATUS_LABEL;
   protected readonly kind = KIND;
   protected readonly delivery = DELIVERY;
+  protected readonly why = WHY;
+  protected readonly mail = MAIL;
   protected readonly when = fmtDateTime;
   protected readonly dir = (t: string) => dirOf(t);
   protected readonly rows = signal<Row[]>([]);
   protected readonly counts = signal<Record<string, number>>({});
   protected readonly thread = signal<SupportThread | null>(null);
   protected readonly providers = signal<Providers | null>(null);
+  /** The team's mailboxes, where every request also arrives. */
+  protected readonly boxes = computed(() => [...new Set([this.providers()?.supportEmail, this.providers()?.contactEmail].filter(Boolean))].join(' ou '));
+  protected readonly total = computed(() => Object.values(this.providers()?.sentToday ?? {}).reduce((a, b) => a + b, 0));
+  protected readonly today = computed(() => Object.entries(this.providers()?.sentToday ?? {}).map(([k, n]) => `${SENT[k] ?? k} : ${n}`).join(', '));
   protected readonly busy = signal(false);
   protected filter = 'open';
   protected text = '';
@@ -121,6 +141,11 @@ export class AdminSupport {
   constructor() {
     void this.load();
     this.api.get<Providers>('/api/account/admin/notifications').then((p) => this.providers.set(p), () => undefined);
+    // From the bell or the e-mail: the request opens at once.
+    inject(ActivatedRoute).queryParamMap.pipe(takeUntilDestroyed()).subscribe((p) => {
+      const wanted = p.get('demande');
+      if (wanted && /^[0-9a-f-]{36}$/.test(wanted)) void this.open(wanted);
+    });
     const timer = setInterval(() => !document.hidden && void this.load(true), 30000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }

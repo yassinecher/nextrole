@@ -1,9 +1,10 @@
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiError, toApiError } from '../../core/api';
 import { Auth } from '../../core/auth';
 import { Icon } from '../../core/icons';
+import { CodeStep } from './code-step';
 import { SocialSignIn } from './social';
 
 /** The two halves of the login and register pages (Main, S08b): brand panel, then the form. */
@@ -38,7 +39,7 @@ export class AuthFrame {
 /** Main · 08 Connexion. */
 @Component({
   selector: 'nr-login',
-  imports: [AuthFrame, FormsModule, RouterLink, Icon, SocialSignIn],
+  imports: [AuthFrame, FormsModule, RouterLink, Icon, SocialSignIn, CodeStep],
   styleUrl: '../../../design/boards/Main.css',
   template: `
     <nr-auth-frame asideLabel="À propos de nextrole" formLabel="Connexion">
@@ -55,6 +56,10 @@ export class AuthFrame {
           <li><span class="n">V</span>L’entretien</li>
         </ol>
       </div>
+      @if (step() === 'code') {
+        <nr-code-step style="width: 100%; max-width: 400px" [email]="email" [busy]="busy()" [error]="error()?.message ?? ''"
+          (entered)="submit($event)" (again)="submit()" (back)="step.set('form'); error.set(null)" />
+      } @else {
       <form style="width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 24px" (ngSubmit)="submit()" novalidate>
         <div style="display: flex; flex-direction: column; gap: 8px">
           <h2 class="d28">Connexion</h2>
@@ -74,6 +79,7 @@ export class AuthFrame {
               <input type="password" name="password" [(ngModel)]="password" autocomplete="current-password" required /></span>
             @if (error()?.fields?.['password']; as m) { <span class="hint err">{{ m }}</span> }
           </label>
+          <a class="t13" style="align-self: flex-end" routerLink="/mot-de-passe-oublie" [state]="{ email }">Mot de passe oublié&nbsp;?</a>
         </div>
         <button class="btn btn-primary btn-lg btn-block" type="submit" [disabled]="busy()">
           {{ busy() ? 'Connexion…' : 'Se connecter' }}</button>
@@ -82,6 +88,7 @@ export class AuthFrame {
         <p class="b13 c-sec" style="text-align: center">Pas encore de compte&nbsp;? <a class="t13" routerLink="/inscription">Créer un compte</a></p>
         <p class="c11 c-sec" style="text-align: center; margin: 0">Un nouveau compte par Google, Microsoft ou GitHub accepte la notice de confidentialité.</p>
       </form>
+      }
       <p class="c11 c-sec" style="text-align: center; max-width: 440px">Vos données servent uniquement à trouver des offres et à préparer vos documents.
         <a class="c11m" routerLink="/confidentialite">Notice de confidentialité</a></p>
     </nr-auth-frame>
@@ -91,22 +98,32 @@ export class Login {
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly codeStep = viewChild(CodeStep);
   protected email = '';
   protected password = '';
+  /** « code »: the password is right, and the address still has to be confirmed. */
+  protected readonly step = signal<'form' | 'code'>('form');
   protected readonly busy = signal(false);
   protected readonly error = signal<ApiError | null>(null);
 
-  protected async submit(): Promise<void> {
+  /** Without a code on the second step: a new one leaves. */
+  protected async submit(code?: string): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
     this.error.set(null);
     try {
-      const me = await this.auth.login(this.email, this.password);
+      const me = await this.auth.login(this.email, this.password, code);
       const next = this.route.snapshot.queryParamMap.get('suite');
       // Only a path of this app, never another site
       await this.router.navigateByUrl(next && /^\/(?!\/)/.test(next) ? next : this.auth.home(me.role));
     } catch (e) {
-      this.error.set(toApiError(e));
+      const error = toApiError(e);
+      if (error.code === 'email_not_verified') {
+        this.step.set('code');
+        this.codeStep()?.restart();
+      } else {
+        this.error.set(error);
+      }
     } finally {
       this.busy.set(false);
     }
@@ -116,10 +133,10 @@ export class Login {
 /** S08b Créer un compte. */
 @Component({
   selector: 'nr-register',
-  imports: [AuthFrame, FormsModule, RouterLink, Icon, SocialSignIn],
+  imports: [AuthFrame, FormsModule, RouterLink, Icon, SocialSignIn, CodeStep],
   template: `
     <nr-auth-frame asideLabel="Comment ça marche" formLabel="Créer un compte"
-                   promise="Rien ne part sans vous : vous envoyez vous-même chaque candidature.">
+                   promise="Rien ne part sans votre accord.">
       <div aside style="display: flex; flex-direction: column; gap: 32px">
         <h1 class="d40" style="color: #ffffff">Trois étapes, puis nextrole cherche pour vous.</h1>
         <ol style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 22px">
@@ -131,6 +148,10 @@ export class Login {
             <p class="p13 c-onbm">Classées selon votre CV, avec un CV d’une page et une lettre prêts pour chacune.</p></div></li>
         </ol>
       </div>
+      @if (step() === 'code') {
+        <nr-code-step style="width: 100%; max-width: 400px" [email]="email" [busy]="busy()" [error]="error()?.message ?? ''"
+          (entered)="open($event)" (again)="open()" (back)="step.set('form'); error.set(null)" />
+      } @else {
       <form style="width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 22px" (ngSubmit)="submit()" novalidate>
         <div style="display: flex; flex-direction: column; gap: 8px">
           <h2 class="d28">Créer un compte</h2>
@@ -161,6 +182,7 @@ export class Login {
         <hr class="divider" />
         <p class="b13 c-sec" style="text-align: center">Déjà un compte&nbsp;? <a class="t13" routerLink="/connexion">Se connecter</a></p>
       </form>
+      }
       <p class="c11 c-sec" style="text-align: center; max-width: 440px">Avec Google, Microsoft ou GitHub, nextrole lit seulement votre nom et votre e-mail.</p>
     </nr-auth-frame>
   `,
@@ -168,22 +190,42 @@ export class Login {
 export class Register {
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
+  private readonly codeStep = viewChild(CodeStep);
   protected displayName = '';
   protected email = '';
   protected password = '';
   protected consent = false;
+  /** « code »: the account is made, and opens with the code sent by e-mail. */
+  protected readonly step = signal<'form' | 'code'>('form');
   protected readonly busy = signal(false);
   protected readonly error = signal<ApiError | null>(null);
 
   protected async submit(): Promise<void> {
-    if (this.busy() || !this.consent) return;
+    if (!this.consent) return;
+    await this.run(async () => {
+      if (await this.auth.register(this.displayName, this.email, this.password)) await this.router.navigateByUrl('/app/premiers-pas');
+      else this.step.set('code');
+    });
+  }
+
+  /** Signs in with the code; without one, a new code leaves. */
+  protected async open(code?: string): Promise<void> {
+    await this.run(async () => {
+      await this.auth.login(this.email, this.password, code);
+      await this.router.navigateByUrl('/app/premiers-pas');
+    });
+  }
+
+  private async run(work: () => Promise<void>): Promise<void> {
+    if (this.busy()) return;
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.auth.register(this.displayName, this.email, this.password);
-      await this.router.navigateByUrl('/app/premiers-pas');
+      await work();
     } catch (e) {
-      this.error.set(toApiError(e));
+      const error = toApiError(e);
+      if (error.code === 'email_not_verified') this.codeStep()?.restart();
+      else this.error.set(error);
     } finally {
       this.busy.set(false);
     }

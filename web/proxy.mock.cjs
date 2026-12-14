@@ -165,15 +165,57 @@ const REQ = { id: 'aaaaaaaa-0000-4000-8000-0000000000a1', topic: 'cv', subject: 
   updatedAt: '2026-12-08T15:00:00Z', messages: 2, lastAuthor: 'admin' };
 const THREAD = { request: REQ, email: 'demo@nextrole.test', name: 'Compte de démo', guest: false, messages: [
   { id: 'sm1', author: 'user', text: 'Le PDF reste vide après l’import.', createdAt: '2026-12-08T10:00:00Z' },
-  { id: 'sm2', author: 'admin', text: 'Bonjour, votre PDF est une image scannée. Exportez-le depuis Word, ou remplissez le profil à la main.', createdAt: '2026-12-08T15:00:00Z' },
+  { id: 'sm2', author: 'admin', text: 'Bonjour, votre PDF est une image scannée. Exportez-le depuis Word, ou remplissez le profil à la main.', createdAt: '2026-12-08T15:00:00Z', mail: 'sent' },
   { id: 'sm3', author: 'user', text: 'شكرا، نجربها.', createdAt: '2026-12-08T15:10:00Z' }] };
-const PROVIDERS = { email: { chosen: 'log', effective: 'log', problem: null }, sms: { chosen: 'off', effective: 'off', problem: null },
-  last7Days: { 'email.skipped': 3 }, notifications7Days: 5, supportEmail: null,
-  last: [{ channel: 'email', status: 'skipped', provider: 'log', error: 'log_only', kind: 'support_reply', createdAt: '2026-12-08T15:00:00Z' }] };
+const PROVIDERS = { email: { chosen: 'brevo', effective: 'brevo', problem: null }, sms: { chosen: 'off', effective: 'off', problem: null },
+  last7Days: { 'email.sent': 12, 'email.skipped': 3 }, notifications7Days: 15, supportEmail: 'support@example.com', contactEmail: 'contact@example.com',
+  sentToday: { code: 6, notification: 4, support: 2, answer: 1 }, dailyLimit: 300,
+  last: [{ channel: 'email', status: 'sent', provider: 'brevo', error: null, kind: 'support_new', createdAt: '2026-12-13T15:02:00Z' },
+    { channel: 'email', status: 'pending', provider: 'brevo', error: 'daily_limit', kind: 'practice_report', createdAt: '2026-12-13T15:01:00Z' },
+    { channel: 'email', status: 'skipped', provider: 'brevo', error: 'not_confirmed', kind: 'support_reply', createdAt: '2026-12-08T15:00:00Z' }] };
+/** Sign-up and sign-in by code (layout only): 123456 opens the account, any other code is refused. */
+const CODE = '123456';
+const ME = { id: '00000000-0000-0000-0000-000000000001', email: 'demo@nextrole.test', displayName: 'Compte de démo', role: 'candidate', locale: 'fr', hasPassword: true };
+const body = (req) => new Promise((done) => { let t = ''; req.on('data', (c) => (t += c)).on('end', () => { try { done(JSON.parse(t || '{}')); } catch { done({}); } }); });
+const refuse = (res, status, code, message) => { res.statusCode = status; return json(res, { error: code, message }); };
+async function signIn(req, res) {
+  const b = await body(req);
+  if (req.url.endsWith('/auth/register')) { res.statusCode = 202; return json(res, { next: 'code' }); }
+  if (req.url.endsWith('/password/forgot')) { res.statusCode = 202; return json(res, {}); }
+  if (!b.code && req.url.endsWith('/auth/login')) return refuse(res, 403, 'email_not_verified', 'Votre adresse n’est pas encore confirmée.');
+  if (b.code !== CODE) return refuse(res, 400, 'wrong_code', 'Ce code n’est pas bon, ou il a expiré.');
+  res.setHeader('Set-Cookie', 'mockrole=candidate; Path=/');
+  return json(res, ME);
+}
 function abroadDetail(code) {
   const c = ABROAD.countries.find((x) => x.code === code);
   return c && { country: c, checked: ABROAD.checked, centres: ABROAD.centres, advice: ABROAD.advice, done: [...ABROAD_DONE] };
 }
+
+// « Candidatures automatiques » (layout only): a person who starts (cookie mockauto=new), or one whose daily run is on.
+const LETTER = 'Madame, Monsieur,\n\nVotre annonce demande un développeur Java et Angular. J’ai construit deux applications avec ces outils pendant mon projet de fin d’études.\n\nJe serais heureux d’en parler avec vous.\n\nCordialement,\nCompte de démo';
+const AITEM = (n, o) => Object.assign({ id: 'aaaaaaaa-0000-4000-9000-00000000000' + n, jobId: null, applicationId: 'bbbbbbbb-0000-4000-9000-00000000000' + n, channel: 'mail',
+  title: 'Développeur Java', company: 'Entreprise Exemple', url: 'https://example.com/' + n, to: 'recrutement@example.com', subject: 'Candidature : Développeur Java',
+  body: LETTER + '\n\nPièce jointe : mon CV (PDF).', checkWords: [], status: 'review', error: null, createdAt: '2026-12-12T08:05:00Z', sentAt: null }, o);
+const AUTO = {
+  items: [AITEM(1, {}), AITEM(2, { title: 'Ingénieur logiciel full-stack (Spring Boot, Angular, PostgreSQL)', company: 'Société Démonstration', to: 'contact@example.com', checkWords: ['Kubernetes', 'anglais courant'], error: 'check_address' }),
+    AITEM(3, { channel: 'site', title: 'Développeur web confirmé', company: 'Agence Test', to: null, subject: null, body: LETTER }),
+    AITEM(4, { title: 'Développeur back-end', company: 'Studio Exemple', status: 'failed', error: 'gmail_unavailable' }),
+    AITEM(5, { title: 'Analyste développeur', company: 'Atelier Exemple', status: 'sent', sentAt: '2026-12-11T08:10:00Z' }),
+    AITEM(6, { title: 'Intégrateur web', company: 'Agence Test', channel: 'site', to: null, status: 'skipped' })],
+  settings: { enabled: true, mode: 'review', perDay: 3, hour: 9, zone: 'tunisia', withoutEmail: true, keywords: ['Développeur Java', 'Développeur full-stack'], cities: ['Tunis'], contracts: ['cdi'], lang: 'offer' },
+  pdf: { name: 'CV - Compte de démo.pdf', size: 184320, at: '2026-12-10T10:00:00Z' }, gmail: true,
+};
+const fresh = (req) => /mockauto=new/.test(req.headers.cookie || '');
+const autoView = (req) => {
+  const n = fresh(req);
+  const s = n ? { ...AUTO.settings, enabled: false, keywords: [], cities: [], contracts: [] } : AUTO.settings;
+  const gmail = { available: true, connected: n ? false : AUTO.gmail, broken: false, sentToday: n ? 0 : 1, dailyLimit: 20 };
+  const pdf = n ? null : AUTO.pdf;
+  return { settings: s, cvPdf: pdf, gmail, missing: [...(gmail.connected ? [] : ['gmail']), ...(pdf ? [] : ['cv_pdf']), ...(s.keywords.length ? [] : ['keywords'])],
+    running: false, lastRunAt: n ? null : '2026-12-12T08:02:00Z', lastResult: n ? null : { status: 'done', offers: 4, review: 3, site: 1, sent: 0, failed: 0 },
+    nextRunAt: s.enabled ? '2026-12-13T08:00:00Z' : null, waiting: n ? 0 : 4, suggested: { keywords: ['Développeur full-stack'], cities: ['Tunis'] } };
+};
 
 function json(res, body) {
   res.setHeader('Content-Type', 'application/json');
@@ -187,6 +229,24 @@ module.exports = {
     secure: false,
     changeOrigin: true,
     bypass(req, res) {
+      if (req.url === '/api/account/gmail' && req.method === 'GET') return json(res, fresh(req) ? { available: true, connected: false, email: null, connectedAt: null, broken: false, sentToday: 0, dailyLimit: 20 }
+        : { available: true, connected: true, email: 'demo@example.com', connectedAt: '2026-12-10T09:00:00Z', broken: false, sentToday: 1, dailyLimit: 20 });
+      if (req.url.startsWith('/api/career/auto-apply')) {
+        const [, , , , part, id, action] = req.url.split('/');
+        const item = AUTO.items.find((x) => x.id === id);
+        if (part === 'items' && item) {
+          Object.assign(item, action === 'skip' ? { status: 'skipped', error: null } : { status: 'sent', error: null, sentAt: new Date().toISOString() });
+          return json(res, item);
+        }
+        if (part === 'items') return json(res, fresh(req) ? [] : AUTO.items);
+        if (req.method === 'PUT') {
+          return new Promise((done) => {
+            let text = '';
+            req.on('data', (c) => (text += c)).on('end', () => { AUTO.settings = JSON.parse(text); done(json(res, autoView(req))); });
+          });
+        }
+        return json(res, autoView(req));
+      }
       if (req.url.startsWith('/api/career/assistant/')) {
         if (req.method === 'DELETE') { res.statusCode = 204; res.end(); return false; }
         if (req.method === 'POST') return json(res, { threadId: 'th-1', title: THREADS[0].title, messages: A_MSGS });
@@ -206,6 +266,7 @@ module.exports = {
         res.statusCode = req.url.endsWith('read-all') ? 200 : 204;
         return req.url.endsWith('read-all') ? json(res, { read: 1 }) : (res.end(), false);
       }
+      if (req.method === 'POST' && /^\/api\/account\/auth\/(register|login|password\/(forgot|reset))$/.test(req.url)) return signIn(req, res);
       if (req.url.startsWith('/api/account/support/contact') && req.method === 'POST') { res.statusCode = 201; return json(res, { id: REQ.id, followed: true }); }
       if (req.url.startsWith('/api/account/support/requests/') && req.method === 'POST') return json(res, THREAD);
       if (req.url.startsWith('/api/account/admin/support/') && req.method === 'POST') return json(res, THREAD);
@@ -218,7 +279,7 @@ module.exports = {
       if (req.url === '/api/account/notifications/unread') return json(res, { unread: 2 });
       if (req.url === '/api/account/notifications/preferences') return json(res, PREFS);
       if (req.url === '/api/account/notifications') return json(res, { items: NOTES, unread: 2 });
-      if (req.url === '/api/account/support/info') return json(res, { email: null, answerDays: 2, emailActive: false, smsActive: false });
+      if (req.url === '/api/account/support/info') return json(res, { email: 'support@example.com', contactEmail: 'contact@example.com', answerDays: 2, emailActive: true, smsActive: false });
       if (req.url === '/api/account/support/requests') return json(res, [REQ]);
       if (req.url.startsWith('/api/account/support/requests/')) return json(res, THREAD);
       if (req.url.startsWith('/api/account/admin/support/')) return json(res, THREAD);

@@ -1,0 +1,27 @@
+
+<svg xmlns="http://www.w3.org/2000/svg"
+     version="1.2"
+     baseProfile="tiny-ps"
+     width="120"
+     height="120"
+     viewBox="0 0 120 120">
+  <title>NextRole</title>
+  <desc>NextRole brand symbol</desc>
+
+  <rect width="120" height="120" fill="#173a2c"/>
+
+  <g transform="translate(12 12) scale(4)">
+    <path d="M18 6L6 18"
+          fill="none"
+          stroke="#d7f968"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"/>
+    <path d="M8 6L18 6L18 16"
+          fill="none"
+          stroke="#d7f968"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"/>
+  </g>
+</svg>

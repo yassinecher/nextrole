@@ -272,6 +272,45 @@ final class Text {
         return false;
     }
 
+    /** Job words too common to say which job it is: « développeur » alone does not make a Java developer. */
+    private static final Set<String> COMMON = Set.of("developpeur", "logiciel", "consultant", "analyste", "architecte",
+            "administrateur", "specialiste", "expert", "lead", "concepteur", "integrateur", "application", "applicatif", "system",
+            "systeme", "senior", "junior", "chef", "projet", "equipe", "end", "site", "remote", "solution", "programmeur");
+
+    /**
+     * Stricter than {@link #relevant}: the words that make the job must be in the title (two thirds of them), « développeur »
+     * or « ingénieur » alone is not enough. A role made of common words only (« Ingénieur logiciel ») needs all of them.
+     * « Développeur Java / Spring Boot » counts as two ways to write the same job.
+     */
+    static boolean precise(String title, List<String> roles) {
+        Set<String> have = jobWords(title);
+        for (String role : roles) {
+            for (String part : (role == null ? "" : role).split("\\s*[/,;|]\\s*|\\s+(?:ou|or)\\s+")) {
+                Set<String> all = new LinkedHashSet<>(jobWords(part));
+                all.removeAll(GENERIC);
+                Set<String> wanted = new LinkedHashSet<>(all);
+                wanted.removeAll(COMMON);
+                boolean common = wanted.isEmpty();
+                if (common) {
+                    wanted = all;
+                }
+                if (wanted.isEmpty()) {
+                    continue;
+                }
+                long hits = wanted.stream().filter(w -> have.stream().anyMatch(x -> sameWord(x, w))).count();
+                if (common ? hits == wanted.size() : hits * 3 >= wanted.size() * 2L) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** The same word, or two forms of a long one (« automatisation », « automatisé »); « java » is not « javascript ». */
+    private static boolean sameWord(String a, String b) {
+        return a.equals(b) || Math.min(a.length(), b.length()) >= 5 && (a.startsWith(b) || b.startsWith(a));
+    }
+
     /** Lower case, no accents, the separators as single spaces: « Full-Stack (H/F) » → « full stack h f ». */
     static String words(String text) {
         return Facts.norm(text).replaceAll("[\\s_/()\\-|,:;!?«»\"]+", " ").strip();

@@ -47,6 +47,17 @@ public class MarketOffers {
         return all(days).stream().filter(o -> Text.relevant(o.title(), wanted)).toList();
     }
 
+    /** The same with a stricter title match ({@link Text#precise}): the offers of this very job, for « Mes métiers ». */
+    public List<Offer> precise(List<String> roles, int days) {
+        List<String> wanted = roles.stream().filter(r -> r != null && !r.isBlank()).map(String::strip).toList();
+        return wanted.isEmpty() ? List.of() : all(days).stream().filter(o -> Text.precise(o.title(), wanted)).toList();
+    }
+
+    /** True when {@code title} names one of {@code roles} ({@link Text#precise}). */
+    public static boolean names(String title, List<String> roles) {
+        return Text.precise(title, roles);
+    }
+
     /** Every open offer of the last {@code days} days, grouped as the search groups them. */
     List<Offer> all(int days) {
         String state = rls.asSystem(() -> jobs.state(days));

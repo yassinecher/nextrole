@@ -51,6 +51,13 @@ public class ProfileRepository {
 
     /** Every row of the candidate in career (account.user_deleted). */
     public void deleteEverythingOf(UUID userId) {
+        jdbc.sql("delete from career.auto_apply_seen where user_id = ?").param(userId).update();
+        jdbc.sql("delete from career.auto_apply_items where user_id = ?").param(userId).update();
+        jdbc.sql("delete from career.auto_apply_runs where user_id = ?").param(userId).update();
+        // The roadmap steps and the daily scores go with their job
+        jdbc.sql("delete from career.paths where user_id = ?").param(userId).update();
+        jdbc.sql("delete from career.path_boards where user_id = ?").param(userId).update();
+        jdbc.sql("delete from career.auto_apply where user_id = ?").param(userId).update();
         jdbc.sql("delete from career.abroad_steps where user_id = ?").param(userId).update();
         jdbc.sql("delete from career.assistant_threads where user_id = ?").param(userId).update();
         jdbc.sql("delete from career.job_fits where user_id = ?").param(userId).update();

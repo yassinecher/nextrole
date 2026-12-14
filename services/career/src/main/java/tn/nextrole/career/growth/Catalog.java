@@ -42,8 +42,9 @@ public class Catalog {
         }
     }
 
+    /** names: how the offers call it (« ISTQB », « AZ-104 »), to count those that ask for it; empty when they have no short name. */
     public record Entry(String id, String name, String issuer, Kind kind, String kindLabel, List<String> skills, String level,
-                        String prep, String price, boolean free, String url, LocalDate checkedOn, String note) {
+                        String prep, String price, boolean free, String url, LocalDate checkedOn, String note, List<String> names) {
     }
 
     /** Words a market skill and a catalogue skill may share without being spelled the same. */
@@ -188,7 +189,8 @@ public class Catalog {
             throw new IllegalStateException(id + ": a price is « gratuit », « à vérifier » or an amount with its currency");
         }
         return new Entry(id, name, issuer, kind, kind.label, List.copyOf(skills), required(e, "level", id),
-                required(e, "prep", id), price, free, url, checked, e.path("note").asString("").strip());
+                required(e, "prep", id), price, free, url, checked, e.path("note").asString("").strip(),
+                e.path("names").valueStream().map(n -> n.asString("").strip()).filter(n -> n.length() >= 3).toList());
     }
 
     private static String required(JsonNode e, String field, String id) {

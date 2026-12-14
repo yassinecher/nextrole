@@ -1,11 +1,12 @@
 import { Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Icon } from '../../core/icons';
+import { Contact } from './contact';
 
 /** S39 À propos: why nextrole, the five steps, the rules, what goes to the AI. */
 @Component({
   selector: 'nr-about',
-  imports: [RouterLink, Icon],
+  imports: [RouterLink, Icon, Contact],
   styleUrl: '../../../design/boards/S39-about.css',
   template: `
     <div class="ds lp">
@@ -87,7 +88,7 @@ import { Icon } from '../../core/icons';
               <a class="btn btn-secondary" routerLink="/devenir-coach" style="align-self: flex-start">Devenir coach</a></div>
             <div class="card"><span class="c11 c-sec">Ce que nous ne faisons pas</span>
               <span class="li b13"><svg nrIcon="x"></svg>Trier des candidats pour des recruteurs</span>
-              <span class="li b13"><svg nrIcon="x"></svg>Envoyer des candidatures à votre place</span>
+              <span class="li b13"><svg nrIcon="x"></svg>Envoyer des candidatures sans votre accord</span>
               <span class="li b13"><svg nrIcon="x"></svg>Lire vos CV, vos réponses ou vos séances</span>
               <span class="li b13"><svg nrIcon="x"></svg>Contourner les règles des sites d’emploi</span></div>
           </div>
@@ -108,8 +109,9 @@ import { Icon } from '../../core/icons';
               <p class="b13" style="margin: 0">Une copie de vos données, ou la suppression de votre compte : écrivez à l’administrateur de la plateforme.</p>
               <a class="c11" routerLink="/confidentialite">Lire la page Confidentialité</a></div>
             <div class="card"><h3 class="h16">Une question, une idée ?</h3>
-              <p class="b13" style="margin: 0">Écrivez-nous. Une personne vous répond.</p>
-              <span class="b13"><b>contact&#64;nextrole.example</b>&ngsp;<span class="c11 c-sec">· adresse d’exemple</span></span></div>
+              <p class="b13" style="margin: 0">Coach, école, partenaire ou simple curieux&nbsp;: écrivez-nous. Une personne vous répond.</p>
+              <nr-contact topic="partnership" />
+              <p class="b13" style="margin: 0">Un bug&nbsp;? <nr-contact box="aide" topic="bug" /></p></div>
           </div>
         </section>
       </main>
@@ -137,7 +139,7 @@ export class AboutPage {
   protected readonly rules = [
     { n: '01', t: 'Vous validez chaque ligne', p: 'Rien n’entre dans votre CV sans votre accord.' },
     { n: '02', t: 'Rien d’inventé', p: 'Chaque phrase renvoie à vos réponses.' },
-    { n: '03', t: 'Rien ne part sans vous', p: 'Aucune candidature envoyée à votre place.' },
+    { n: '03', t: 'Rien ne part sans vous', p: 'Aucune candidature envoyée sans votre accord.' },
     { n: '04', t: 'Vos données restent à vous', p: 'Un coach ne voit que ce que vous partagez.' },
     { n: '05', t: 'Vos réponses, jamais vos émotions', p: 'Nous n’analysons ni vos émotions, ni votre personnalité, ni votre apparence.' },
   ];

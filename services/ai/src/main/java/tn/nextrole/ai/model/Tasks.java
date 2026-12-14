@@ -41,10 +41,27 @@ public final class Tasks {
             new Task("cv.chat", "Chat RH : corriger le CV en discutant",
                     "Un JSON moyen, vérifié par le code. Sans chaîne propre, le modèle le plus rapide passe en premier."),
             new Task("cv.target", "CV par objectif : choix, ordre, questions",
-                    "Un JSON moyen : choisit et reformule seulement les faits du CV, vérifié par le code."));
+                    "Un JSON moyen : choisit et reformule seulement les faits du CV, vérifié par le code."),
+            new Task("career.paths", "Mes métiers : les métiers possibles",
+                    "Un long JSON : métiers, compétences demandées, questions. Le niveau est calculé par le code. Un modèle solide."),
+            new Task("career.plan", "Mes métiers : projets et certifications d’un métier",
+                    "Un JSON moyen : choisit les certifications seulement dans le catalogue, vérifié par le code."),
+            new Task("career.interview", "Mes métiers : questions d’entretien et réponses",
+                    "Un long JSON : questions techniques, cas, code, architecture, comportement."),
+            new Task("career.answer", "Mes métiers : mettre au propre une réponse",
+                    "Court : réécrit la réponse du candidat sans rien ajouter, vérifié par le code."),
+            new Task("apply.select", "Candidatures automatiques : choix des offres",
+                    "Un JSON court : lit les exigences de plusieurs offres et dit lesquelles vont au candidat."),
+            new Task("apply.package", "Candidatures automatiques : lettre et e-mail",
+                    "Un JSON court : la lettre et l’e-mail d’une offre, vérifiés contre le CV."),
+            new Task("assistant.plan", "Assistant carrière : quoi lire pour répondre",
+                    "Très court, en JSON. Sans chaîne propre, le modèle le plus rapide passe en premier."),
+            new Task("assistant.answer", "Assistant carrière : réponse",
+                    "Une réponse courte, tirée des données du candidat. Sans chaîne propre, le modèle le plus rapide passe en premier."));
 
     /** Somebody waits for the answer in front of the screen, as in a conversation. */
-    private static final Set<String> LIVE = Set.of("onboarding.interview", "practice.questions", "practice.feedback", LISTEN, "cv.chat");
+    private static final Set<String> LIVE = Set.of("onboarding.interview", "practice.questions", "practice.feedback", LISTEN, "cv.chat",
+            "assistant.plan", "assistant.answer", "career.answer");
 
     private Tasks() {
     }

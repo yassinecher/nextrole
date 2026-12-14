@@ -20,7 +20,8 @@ import tn.nextrole.platform.security.Role;
 @Repository
 public class UserRepository {
 
-    public record Credentials(UUID id, String passwordHash, Role role, String status) {
+    /** @param confirmed the person proved that the address is theirs */
+    public record Credentials(UUID id, String passwordHash, Role role, String status, boolean confirmed) {
     }
 
     public record UserRow(UUID id, String email, String displayName, Role role, String status, String locale,
@@ -40,30 +41,52 @@ public class UserRepository {
     }
 
     public Optional<Credentials> findCredentials(String email) {
-        return jdbc.sql("select id, password_hash, role, status from accounts.users where lower(email) = lower(?)")
+        return jdbc.sql("select id, password_hash, role, status, email_verified_at from accounts.users where lower(email) = lower(?)")
                 .param(email)
                 .query((rs, n) -> new Credentials(rs.getObject("id", UUID.class), rs.getString("password_hash"),
-                        Role.fromDb(rs.getString("role")), rs.getString("status")))
+                        Role.fromDb(rs.getString("role")), rs.getString("status"), rs.getObject("email_verified_at") != null))
                 .optional();
     }
 
-    public UUID insert(String email, String passwordHash, String displayName, Role role) {
+    /** @param confirmed false: the account waits for the code sent to its address */
+    public UUID insert(String email, String passwordHash, String displayName, Role role, boolean confirmed) {
         return jdbc.sql("""
-                        insert into accounts.users (email, password_hash, display_name, role)
-                        values (?, ?, ?, ?) returning id""")
-                .params(email, passwordHash, displayName, role.dbName())
+                        insert into accounts.users (email, password_hash, display_name, role, email_verified_at)
+                        values (?, ?, ?, ?, case when ? then now() end) returning id""")
+                .params(email, passwordHash, displayName, role.dbName(), confirmed)
                 .query(UUID.class)
                 .single();
     }
 
-    /** An account made with Google, GitHub or Microsoft: no password of its own (an unusable hash). */
-    public UUID insertExternal(String email, String unusableHash, String displayName, Role role) {
+    /**
+     * An account made with Google, GitHub or Microsoft: no password of its own (an unusable hash).
+     *
+     * @param confirmed the provider itself checked the address
+     */
+    public UUID insertExternal(String email, String unusableHash, String displayName, Role role, boolean confirmed) {
         return jdbc.sql("""
-                        insert into accounts.users (email, password_hash, display_name, role, has_password)
-                        values (?, ?, ?, ?, false) returning id""")
-                .params(email, unusableHash, displayName, role.dbName())
+                        insert into accounts.users (email, password_hash, display_name, role, has_password, email_verified_at)
+                        values (?, ?, ?, ?, false, case when ? then now() end) returning id""")
+                .params(email, unusableHash, displayName, role.dbName(), confirmed)
                 .query(UUID.class)
                 .single();
+    }
+
+    /** A sign-up that nobody confirmed nor opened starts again with the new password and name; empty for any other account. */
+    public Optional<UUID> startAgain(String email, String passwordHash, String displayName) {
+        return jdbc.sql("""
+                        update accounts.users set password_hash = ?, display_name = ?, has_password = true
+                        where lower(email) = lower(?) and email_verified_at is null and last_login_at is null
+                          and role = 'candidate' and status = 'active' returning id""")
+                .params(passwordHash, displayName, email)
+                .query(UUID.class)
+                .optional();
+    }
+
+    /** True when the address was not confirmed until now. */
+    public boolean confirmEmail(UUID id) {
+        return jdbc.sql("update accounts.users set email_verified_at = now() where id = ? and email_verified_at is null")
+                .param(id).update() == 1;
     }
 
     public Optional<UserRow> findById(UUID id) {
@@ -118,14 +141,20 @@ public class UserRepository {
                 .optional();
     }
 
-    public void updatePassword(UUID id, String passwordHash) {
-        jdbc.sql("update accounts.users set password_hash = ? where id = ?").params(passwordHash, id).update();
+    /** @param usable false: a hash nobody knows the password of, the account signs in with Google or GitHub only */
+    public void updatePassword(UUID id, String passwordHash, boolean usable) {
+        jdbc.sql("update accounts.users set password_hash = ?, has_password = ? where id = ?").params(passwordHash, usable, id).update();
     }
 
     /** The outside sign-ins (Google, GitHub, Microsoft) of the account: unlinked, they open nothing any more. */
     public List<String> deleteIdentities(UUID id) {
         return jdbc.sql("delete from accounts.identities where user_id = ? returning provider")
                 .param(id).query(String.class).list();
+    }
+
+    /** The Gmail connected for the automatic applications, when there is one. */
+    public void deleteGmail(UUID id) {
+        jdbc.sql("delete from mail.gmail_links where user_id = ?").param(id).update();
     }
 
     /** Its sessions go with it; its orders stay, without the person (payments.orders, on delete set null). */

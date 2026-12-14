@@ -60,6 +60,11 @@ public final class Facts {
         return hasNorm(norm(text), norm(term));
     }
 
+    /** {@link #has} on a text already made {@link #norm}: for many terms looked for in one long text. */
+    public static boolean hasIn(String normalizedText, String term) {
+        return hasNorm(normalizedText, norm(term));
+    }
+
     /** The word patterns, by normalized term; cleared when it grows too big (each user adds their own skills). */
     private static final Map<String, Pattern> WORD = new ConcurrentHashMap<>();
 
@@ -266,15 +271,21 @@ public final class Facts {
 
     /** The first e-mail written in the offer that is not the job board's own. */
     public static String contactEmail(String offerText) {
+        return contactEmails(offerText).stream().findFirst().orElse(null);
+    }
+
+    /** The e-mails written in the offer, in its order, the job boards' own left out. */
+    static List<String> contactEmails(String offerText) {
+        Set<String> found = new LinkedHashSet<>();
         Matcher m = EMAIL.matcher(offerText == null ? "" : offerText);
         while (m.find()) {
             String email = m.group().replaceAll("\\.+$", "");
             String domain = email.substring(email.indexOf('@') + 1).toLowerCase(Locale.ROOT);
             if (BOARD_DOMAINS.stream().noneMatch(d -> domain.equals(d) || domain.endsWith("." + d)) && email.length() <= 200) {
-                return email;
+                found.add(email);
             }
         }
-        return null;
+        return List.copyOf(found);
     }
 
     /** French or English, from the most common small words of the text. */

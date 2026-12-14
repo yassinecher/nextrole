@@ -30,7 +30,7 @@ import tn.nextrole.platform.web.RateLimiter;
 @RestController
 class SupportController {
 
-    static final String TOPIC = "account|cv|offers|practice|coaching|payment|abroad|other";
+    static final String TOPIC = "account|cv|offers|practice|coaching|payment|abroad|bug|partnership|other";
 
     record ContactBody(
             @Email(message = "Adresse e-mail invalide.") @Size(max = 254) String email,
@@ -61,6 +61,7 @@ class SupportController {
     Map<String, Object> info() {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("email", notify.supportEmail());
+        out.put("contactEmail", notify.contactEmail());
         out.put("answerDays", 2);
         // Whether e-mails and SMS really leave (a provider is set), so the pages do not promise what does not happen.
         out.put("emailActive", "brevo".equals(notify.effective("email")));

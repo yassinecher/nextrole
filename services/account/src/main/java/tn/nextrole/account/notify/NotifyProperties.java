@@ -13,7 +13,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param emailFrom     the sender address, a domain checked in Brevo
  * @param smsSender     the SMS sender name (11 characters at most)
  * @param publicBaseUrl links in e-mails
- * @param supportEmail  shown on the help pages; empty: the contact form only
+ * @param supportEmail  the mailbox for help and bugs, shown on the help pages; empty: the contact form only
+ * @param contactEmail  the mailbox for coaches, partnerships and the rest; empty: the support one
+ * @param dailyLimit    e-mails a day for nextrole itself (Brevo's free plan: 300, sent by everyone together)
+ * @param realAddressesOnly never send to names that receive nothing ({@code .test}, {@code .example}…); off in the tests
  */
 @ConfigurationProperties("nextrole.notify")
 public record NotifyProperties(
@@ -25,13 +28,18 @@ public record NotifyProperties(
         @DefaultValue("nextrole") String emailFromName,
         @DefaultValue("nextrole") String smsSender,
         @DefaultValue("http://localhost:3400") String publicBaseUrl,
-        String supportEmail) {
+        String supportEmail,
+        String contactEmail,
+        @DefaultValue("300") int dailyLimit,
+        @DefaultValue("true") boolean realAddressesOnly) {
 
     public NotifyProperties {
         emailProvider = clean(emailProvider, "log");
         smsProvider = clean(smsProvider, "off");
         publicBaseUrl = publicBaseUrl == null || publicBaseUrl.isBlank() ? "http://localhost:3400" : publicBaseUrl.strip().replaceAll("/+$", "");
         supportEmail = supportEmail == null || supportEmail.isBlank() ? null : supportEmail.strip();
+        contactEmail = contactEmail == null || contactEmail.isBlank() ? supportEmail : contactEmail.strip();
+        dailyLimit = Math.max(1, dailyLimit);
     }
 
     private static String clean(String value, String fallback) {

@@ -32,7 +32,7 @@ https://claude.ai/artifact/HPQfmyTeLVdBCunWzRUYc8
 | Service | Nom | Ce qu’il fait | Écrans du canvas |
 |---|---|---|---|
 | `gateway` | Passerelle | Entrée unique de l’API : routes, cookie → jeton interne, CSRF, limites de débit, identifiant de trace | — |
-| `account` | Compte et paiements | Comptes, rôles, connexion, sessions. Paiements Konnect : pass, séances de coach, revenus des coachs. Journal (audit) et admin des comptes | 08, 08b, 16, 17, 20, 21, 45 |
+| `account` | Compte et paiements | Comptes, rôles, connexion, sessions, codes par e-mail. Notifications, e-mails de nextrole (Brevo) et support. Paiements Konnect : pass, séances de coach, revenus des coachs. Journal (audit) et admin des comptes | 08, 08b, 16, 17, 20, 21, 45 |
 | `ai` | Modèles d’IA | Accès aux modèles : fournisseurs, clés chiffrées, chaîne de modèles par tâche, budget, retrait des données personnelles. Transcription hors ligne des enregistrements (faster-whisper) | 18 |
 | `coach` | Coach | Les menus « Coach » et « Messages », et l’espace coach. Salle d’entraînement : séances, réponses, débit, mots parasites, silences, avis, rapports, progrès. Coachs : devenir coach, profils, réservations, exercices préparés avec l’IA, banque de questions, séances en visio, programmes, agenda, avis, messages | 03, 14, 15, 34 à 37, 40 à 44, 46 à 49, 52 à 57, 59, M3 |
 | `career` | Carrière | Premier échange avec l’IA (entretien de départ), profil, compétences, CV et versions, CV par offre, lettres, offres, candidatures, relances, préparation d’un entretien, recherche approfondie | 02, 05 à 07, 09 à 13, 19, 22 à 33, 50, 51, M2, M4 |
@@ -123,6 +123,7 @@ flowchart TB
 | `career` → `ai` | entretien de départ, CV, CV par offre, lettre |
 | `coach` → `career` | l’offre choisie par le candidat (titre, entreprise, texte), copiée dans la séance |
 | `coach` → `account` | noms affichés des clients ; rôle coach après validation (S57) ; commande d’une séance, puis versement ou remboursement en cas de litige. Le prix vient de `coach`, jamais du navigateur |
+| `career` → `account` | noms affichés ; pour les « Candidatures automatiques » : l’état du Gmail de la personne, l’envoi d’un e-mail depuis ce Gmail, et un jeton de 5 minutes pour appeler `ai` en son nom |
 
 Chaque appel passe par le nom du service dans Kubernetes (`http://account`, `http://ai`…), avec un
 délai maximal, des nouvelles tentatives espacées et un disjoncteur (Resilience4j).
@@ -200,15 +201,35 @@ sequenceDiagram
   ACC-->>Candidat: page résultat, bouton « Vérifier le paiement »
 ```
 
+### 5.3 Les e-mails
+
+| Courrier | Chemin | Arrive chez |
+|---|---|---|
+| Code, notification, réponse du support | `account` → Brevo, depuis `NOTIFY_EMAIL_FROM` | la personne |
+| Aide, bug (page « Aide ») | `account` → Brevo → `SUPPORT_EMAIL` | l’équipe, objet `[Aide]` ou `[Bug]` |
+| Coachs et partenariats (page « Aide », « Devenir coach ») | `account` → Brevo → `CONTACT_EMAIL` | l’équipe, objet `[Coachs]` ou `[Partenariat]` |
+| E-mail écrit directement à ces deux adresses | ImprovMX (MX du domaine) → boîte de l’équipe | l’équipe |
+| Candidatures automatiques | `career` → `account` → API Gmail, depuis l’adresse de la personne | le recruteur |
+
+- Chaque demande reste aussi dans Administration → Support, avec une notification aux admins.
+  Répondre depuis cette page envoie la réponse à la personne ; répondre à l’e-mail aussi
+  (`Reply-To` = la personne).
+- Un visiteur ne reçoit jamais d’e-mail automatique : le formulaire ne peut pas servir à écrire à
+  quelqu’un d’autre.
+- Limite du jour (`NOTIFY_DAILY_LIMIT`, 300 avec l’offre gratuite de Brevo) : les notifications en
+  prennent deux tiers au plus et les copies à l’équipe un cinquième, pour que les codes gardent
+  toujours de la place. Au-delà, notifications et copies partent le lendemain à 7 h 30.
+- Sans fournisseur (`log`, par défaut sur ce PC), rien ne part et un compte s’ouvre sans code.
+
 ---
 
 ## 6. Données
 
 | Service | Base et fichiers | Données personnelles | Durée de conservation |
 |---|---|---|---|
-| `account` | base account | e-mail, nom affiché, hachage du mot de passe, commandes, pass (aucune carte) ; journal | tant que le compte existe ; paiements : durée légale ; journal : 12 mois |
+| `account` | base account | e-mail, nom affiché, hachage du mot de passe, commandes, pass (aucune carte) ; accès Gmail chiffré et liste des e-mails partis (destinataire, objet) ; demandes de support ; journal | tant que le compte existe ; compte jamais confirmé : 7 jours ; code : 10 minutes ; demande d’un visiteur : 12 mois ; paiements : durée légale ; journal : 12 mois |
 | `coach` | base coach, Garage | séances, transcriptions, avis, notes privées du coach, messages, profils de coach ; enregistrements audio et vidéo | enregistrements : 30 jours ; le reste tant que le compte existe |
-| `career` | base career, Garage | profil, CV, offres, candidatures ; PDF des CV | tant que le compte existe |
+| `career` | base career, Garage | profil, CV, offres, candidatures ; PDF des CV ; réglages et lettres des « Candidatures automatiques » | tant que le compte existe |
 | `ai` | base ai | aucune : l’usage est noté sans le texte des prompts ; l’audio est lu puis oublié | usage : 12 mois |
 | `gateway` | aucune | aucune | — |
 
@@ -235,10 +256,12 @@ sequenceDiagram
 | CSRF | À la passerelle : l’origine de la requête (`Origin`, `Sec-Fetch-Site`) et le couple cookie `XSRF-TOKEN` / en-tête `X-XSRF-TOKEN` |
 | Rôles | candidat, coach, admin : contrôlés dans chaque service et par la RLS en base |
 | Mots de passe | Argon2id, 10 caractères au moins, limites de débit sur la connexion et l’inscription |
+| Codes par e-mail | Inscription et mot de passe oublié : 6 chiffres, 10 minutes, 5 essais, un envoi par minute, 5 par heure, 10 par jour ; la base garde un hachage salé. Un nouveau compte s’ouvre avec le mot de passe ET le code : s’inscrire avec l’adresse d’un autre ne donne rien. « Mot de passe oublié » répond pareil avec ou sans compte |
 | Secrets | Jamais en clair dans git. Sur ce PC : créés depuis `.env` par un script. Sur les serveurs : Sealed Secrets (chiffrés dans git, déchiffrés seulement dans le cluster). Clés IA chiffrées AES-256-GCM |
 | Réseau | Seul Traefik est exposé. NetworkPolicies : tout est fermé par défaut, seuls les appels de la section 4 sont ouverts (vérifié sur k3s en staging) |
 | Pods | Utilisateur non root, système de fichiers en lecture seule, aucun privilège (niveau « restricted » de Kubernetes) |
 | IA | Une seule sortie (`ai`) ; noms, e-mails, téléphones et liens retirés des prompts ; un fournisseur payant seulement après accord |
+| Gmail | Un seul droit demandé à Google, `gmail.send` : envoyer, jamais lire. Jeton chiffré AES-256-GCM et lié à la personne, retiré chez Google à la déconnexion et à la fermeture du compte. 20 e-mails par jour au plus. Chaque e-mail est relu par la personne, sauf si elle choisit l’envoi automatique |
 | Vidéo | Analyse dans le navigateur (MediaPipe) : cadrage, lumière, regard caméra. Jamais les émotions ni l’apparence (AI Act, art. 5(1)(f)) |
 | Données personnelles | Loi organique tunisienne n° 2004-63 (INPDP) ; RGPD pour les candidats en Europe ; export et suppression du compte |
 | Paiements | Statut toujours revérifié côté serveur, attribution une seule fois par commande, aucune carte ne passe par nextrole |

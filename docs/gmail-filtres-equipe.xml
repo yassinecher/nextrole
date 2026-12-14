@@ -1,0 +1,50 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!-- Sorts nextrole's mail in the team's Gmail: Paramètres > Filtres et adresses bloquées > Importer des filtres.
+     The first word of the subject says what it is ([Bug], [Coachs]…); it comes from SupportMail, in account. -->
+<feed xmlns='http://www.w3.org/2005/Atom' xmlns:apps='http://schemas.google.com/apps/2006'>
+  <title>Mail Filters</title>
+  <entry>
+    <category term='filter'></category>
+    <title>Mail Filter</title>
+    <content></content>
+    <apps:property name='from' value='donotreply@thenextrole.tech'/>
+    <apps:property name='subject' value='[Bug]'/>
+    <apps:property name='label' value='nextrole/Bugs'/>
+    <apps:property name='shouldNeverSpam' value='true'/>
+  </entry>
+  <entry>
+    <category term='filter'></category>
+    <title>Mail Filter</title>
+    <content></content>
+    <apps:property name='from' value='donotreply@thenextrole.tech'/>
+    <apps:property name='subject' value='[Coachs]'/>
+    <apps:property name='label' value='nextrole/Coachs'/>
+    <apps:property name='shouldNeverSpam' value='true'/>
+  </entry>
+  <entry>
+    <category term='filter'></category>
+    <title>Mail Filter</title>
+    <content></content>
+    <apps:property name='from' value='donotreply@thenextrole.tech'/>
+    <apps:property name='subject' value='[Partenariat]'/>
+    <apps:property name='label' value='nextrole/Partenariats'/>
+    <apps:property name='shouldNeverSpam' value='true'/>
+  </entry>
+  <entry>
+    <category term='filter'></category>
+    <title>Mail Filter</title>
+    <content></content>
+    <apps:property name='from' value='donotreply@thenextrole.tech'/>
+    <apps:property name='subject' value='[Aide]'/>
+    <apps:property name='label' value='nextrole/Aide'/>
+    <apps:property name='shouldNeverSpam' value='true'/>
+  </entry>
+  <entry>
+    <category term='filter'></category>
+    <title>Mail Filter</title>
+    <content></content>
+    <apps:property name='hasTheWord' value='{to:support@thenextrole.tech to:contact@thenextrole.tech} -from:donotreply@thenextrole.tech'/>
+    <apps:property name='label' value='nextrole/Écrit directement'/>
+    <apps:property name='shouldNeverSpam' value='true'/>
+  </entry>
+</feed>

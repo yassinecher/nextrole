@@ -42,6 +42,14 @@ public class JobRepository {
         return jdbc.sql("select " + JOB + " from career.jobs where id = ?").param(id).query(this::jobRow).optional();
     }
 
+    /** These offers, in no order; an unknown id is missing. */
+    public List<Job> all(java.util.Collection<UUID> ids) {
+        return ids.isEmpty() ? List.of() : jdbc.sql("select " + JOB + " from career.jobs where id = any(?)")
+                .param(ids.toArray(UUID[]::new))
+                .query(this::jobRow)
+                .list();
+    }
+
     /** The offers found in the last {@code days} days, the newest first. */
     List<Job> recent(int days, int limit) {
         return jdbc.sql("select " + JOB + " from career.jobs where found_at > now() - make_interval(days => ?) "

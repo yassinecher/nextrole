@@ -1,6 +1,7 @@
 package tn.nextrole.account.notify;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,36 +15,45 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.client.RestClientResponseException;
+import tn.nextrole.account.AccountProperties;
 import tn.nextrole.platform.db.Rls;
 import tn.nextrole.platform.web.ServiceClients;
 
 /**
  * Sends the pending e-mails and SMS in the background, a few at a time. A failure is tried again later (1, 4, 9, 16
  * minutes), then marked failed; the notification stays in the app whatever happens. With the {@code log} provider,
- * nothing leaves: one line without address or text, and the delivery is « skipped ».
+ * nothing leaves: one line without address or text, and the delivery is « skipped ». An address nobody has confirmed gets
+ * no e-mail, and a daily limit that is reached only moves the e-mails to the next morning.
  */
 @Component
 public class Dispatcher {
 
-    record Due(UUID id, String channel, int attempts, String kind, String title, String body, String link, String email,
+    record Due(UUID id, String channel, int attempts, String title, String body, String link, String email, boolean confirmed,
                String phone, String language) {
     }
 
     static final int MAX_ATTEMPTS = 5;
+    private static final Map<String, String> OPEN = Map.of("fr", "Ouvrir nextrole", "ar", "فتح nextrole", "en", "Open nextrole");
     private static final Logger log = LoggerFactory.getLogger(Dispatcher.class);
 
     private final JdbcClient jdbc;
     private final Rls rls;
     private final TransactionTemplate tx;
     private final NotifyProperties properties;
+    private final AccountProperties account;
+    private final Mailer mailer;
+    /** For the SMS. */
     private final RestClient brevo;
 
-    Dispatcher(JdbcClient jdbc, Rls rls, PlatformTransactionManager transactions, NotifyProperties properties) {
+    Dispatcher(JdbcClient jdbc, Rls rls, PlatformTransactionManager transactions, NotifyProperties properties,
+               AccountProperties account, Mailer mailer) {
         this.jdbc = jdbc;
         this.rls = rls;
         this.tx = new TransactionTemplate(transactions);
         this.properties = properties;
+        this.account = account;
+        this.mailer = mailer;
         this.brevo = ServiceClients.create(properties.brevoBaseUrl(), Duration.ofSeconds(15));
     }
 
@@ -64,8 +74,8 @@ public class Dispatcher {
     public int round() {
         Integer done = rls.asSystem(() -> tx.execute(status -> {
             List<Due> due = jdbc.sql("""
-                            select d.id, d.channel, d.attempts, n.kind, n.title, n.body, n.link, u.email, p.phone,
-                                   coalesce(p.language, u.locale) as language
+                            select d.id, d.channel, d.attempts, n.title, n.body, n.link, u.email,
+                                   u.email_verified_at is not null as confirmed, p.phone, coalesce(p.language, u.locale) as language
                             from notify.deliveries d
                             join notify.notifications n on n.id = d.notification_id
                             join accounts.users u on u.id = n.user_id
@@ -74,8 +84,8 @@ public class Dispatcher {
                             order by d.next_at limit 10
                             for update of d skip locked""")
                     .query((rs, n) -> new Due(rs.getObject("id", UUID.class), rs.getString("channel"), rs.getInt("attempts"),
-                            rs.getString("kind"), rs.getString("title"), rs.getString("body"), rs.getString("link"),
-                            rs.getString("email"), rs.getString("phone"), rs.getString("language"))).list();
+                            rs.getString("title"), rs.getString("body"), rs.getString("link"), rs.getString("email"),
+                            rs.getBoolean("confirmed"), rs.getString("phone"), rs.getString("language"))).list();
             for (Due d : due) {
                 deliver(d);
             }
@@ -91,27 +101,42 @@ public class Dispatcher {
             finish(d.id(), "skipped", provider, "off".equals(provider) ? "provider_off" : "log_only", d.attempts());
             return;
         }
+        boolean email = "email".equals(d.channel());
+        if (email && account.verifyEmail() && !d.confirmed()) {
+            finish(d.id(), "skipped", provider, "not_confirmed", d.attempts());
+            return;
+        }
         try {
-            if ("email".equals(d.channel())) {
-                email(d);
+            if (email) {
+                mailer.send(Mailer.Kind.NOTIFICATION, new Mailer.Message(d.email(), d.title(), page(d), properties.supportEmail()));
             } else {
                 sms(d);
             }
             finish(d.id(), "sent", provider, null, d.attempts() + 1);
+        } catch (Mailer.NotSent e) {
+            switch (e.code()) {
+                case "address" -> finish(d.id(), "skipped", provider, "address", d.attempts());
+                case "daily_limit" -> jdbc.sql("update notify.deliveries set error = 'daily_limit', provider = ?, next_at = ? where id = ?")
+                        .params(provider, LocalDate.now(Mailer.TUNIS).plusDays(1).atTime(Mailer.MORNING).atZone(Mailer.TUNIS).toOffsetDateTime(),
+                                d.id()).update();
+                default -> again(d, provider, e.code());
+            }
+        } catch (RestClientResponseException e) {
+            again(d, provider, "http_" + e.getStatusCode().value());
         } catch (RuntimeException e) {
-            int attempts = d.attempts() + 1;
-            String error = e.getClass().getSimpleName();
-            if (e instanceof org.springframework.web.client.RestClientResponseException r) {
-                error = "http_" + r.getStatusCode().value();
-            }
-            if (attempts >= MAX_ATTEMPTS) {
-                finish(d.id(), "failed", provider, error, attempts);
-            } else {
-                jdbc.sql("update notify.deliveries set attempts = ?, error = ?, provider = ?, next_at = now() + make_interval(mins => ?) where id = ?")
-                        .params(attempts, error, provider, attempts * attempts, d.id()).update();
-            }
-            log.warn("Notification {} by {} failed ({}), attempt {}", d.id(), d.channel(), error, attempts);
+            again(d, provider, e.getClass().getSimpleName());
         }
+    }
+
+    private void again(Due d, String provider, String error) {
+        int attempts = d.attempts() + 1;
+        if (attempts >= MAX_ATTEMPTS) {
+            finish(d.id(), "failed", provider, error, attempts);
+        } else {
+            jdbc.sql("update notify.deliveries set attempts = ?, error = ?, provider = ?, next_at = now() + make_interval(mins => ?) where id = ?")
+                    .params(attempts, error, provider, attempts * attempts, d.id()).update();
+        }
+        log.warn("Notification {} by {} failed ({}), attempt {}", d.id(), d.channel(), error, attempts);
     }
 
     private void finish(UUID id, String status, String provider, String error, int attempts) {
@@ -119,15 +144,12 @@ public class Dispatcher {
                 .params(status, provider, error, Math.min(attempts, 10), id).update();
     }
 
-    private void email(Due d) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("sender", Map.of("name", properties.emailFromName(), "email", properties.emailFrom()));
-        body.put("to", List.of(Map.of("email", d.email())));
-        body.put("subject", d.title());
-        body.put("htmlContent", html(d));
-        body.put("textContent", d.body() + (d.link() == null ? "" : "\n\n" + properties.publicBaseUrl() + d.link()));
-        brevo.post().uri("/smtp/email").header("api-key", properties.brevoApiKey()).contentType(MediaType.APPLICATION_JSON)
-                .body(body).retrieve().toBodilessEntity();
+    private MailPage page(Due d) {
+        MailPage page = MailPage.of(d.language(), properties.publicBaseUrl(), d.title()).line(d.body());
+        if (d.link() != null) {
+            page.button(OPEN.getOrDefault(d.language(), OPEN.get("fr")), d.link());
+        }
+        return page.withChoices();
     }
 
     private void sms(Due d) {
@@ -138,19 +160,5 @@ public class Dispatcher {
         body.put("type", "transactional");
         brevo.post().uri("/transactionalSMS/sms").header("api-key", properties.brevoApiKey()).contentType(MediaType.APPLICATION_JSON)
                 .body(body).retrieve().toBodilessEntity();
-    }
-
-    /** A plain e-mail; right to left for Arabic, the link isolated so it stays readable. */
-    String html(Due d) {
-        boolean rtl = "ar".equals(d.language());
-        String dir = rtl ? "rtl" : "ltr";
-        String link = d.link() == null ? "" : """
-                <p><a href="%s" dir="ltr" style="color:#14532d">%s</a></p>""".formatted(
-                HtmlUtils.htmlEscape(properties.publicBaseUrl() + d.link()), rtl ? "فتح nextrole" : "Ouvrir nextrole");
-        return """
-                <!doctype html><html lang="%s" dir="%s"><body style="font-family:Arial,'Noto Naskh Arabic',sans-serif;font-size:15px;line-height:1.6;color:#111">
-                <h2 style="font-size:18px">%s</h2><p dir="auto">%s</p>%s
-                <p style="color:#666;font-size:12px">nextrole</p></body></html>""".formatted(
-                d.language() == null ? "fr" : d.language(), dir, HtmlUtils.htmlEscape(d.title()), HtmlUtils.htmlEscape(d.body()), link);
     }
 }

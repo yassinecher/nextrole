@@ -34,7 +34,9 @@ import tools.jackson.databind.json.JsonMapper;
  * connected as a NOBYPASSRLS role like in the cluster, so every row-level security policy applies.
  * Nothing here can reach a real database: the migration refuses any database not named *_test.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        // A new account opens at once here; the codes have their own class (EmailCodeFlowTest), which turns them on.
+        properties = "nextrole.account.verify-email=false")
 @Import(AccountIntegrationTest.TestDatabaseGuard.class)
 abstract class AccountIntegrationTest {
 
@@ -47,9 +49,12 @@ abstract class AccountIntegrationTest {
     static final OAuthStub OAUTH = new OAuthStub();
     /** Brevo (e-mail and SMS), played by a local stub. */
     static final BrevoStub BREVO = new BrevoStub();
+    /** Google's token endpoint and Gmail, for « Connecter Gmail », played by a local stub. */
+    static final GmailStub GMAIL = new GmailStub();
 
     private static final String OWNER_PASSWORD = random();
     private static final String APP_PASSWORD = random();
+    private static final String MAIL_TOKEN_KEY = Base64.getEncoder().encodeToString(new SecureRandom().generateSeed(32));
     private static final KeyPair KEYS = ecKeyPair();
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine")
             .withDatabaseName("account_test");
@@ -96,6 +101,14 @@ abstract class AccountIntegrationTest {
         registry.add("nextrole.notify.brevo-base-url", BREVO::baseUrl);
         registry.add("nextrole.notify.email-from", () -> "notifications@nextrole.test");
         registry.add("nextrole.notify.support-email", () -> "aide@nextrole.test");
+        registry.add("nextrole.notify.contact-email", () -> "contact@nextrole.test");
+        // The stub takes any address.
+        registry.add("nextrole.notify.real-addresses-only", () -> "false");
+        registry.add("nextrole.account.gmail.token-key", () -> MAIL_TOKEN_KEY);
+        registry.add("nextrole.account.gmail.token-url", () -> GMAIL.baseUrl() + "/token");
+        registry.add("nextrole.account.gmail.revoke-url", () -> GMAIL.baseUrl() + "/revoke");
+        registry.add("nextrole.account.gmail.api-url", GMAIL::baseUrl);
+        registry.add("nextrole.account.gmail.daily-limit", () -> "4");
         // The tests send the deliveries themselves (Dispatcher.round), never the timer.
         registry.add("nextrole.notify.first-run-ms", () -> "86400000");
         for (String p : List.of("google", "github", "microsoft")) {

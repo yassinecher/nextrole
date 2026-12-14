@@ -219,6 +219,26 @@ if (firstCo) {
 }
 check('candidat : entreprise inconnue', (await candidate.call('GET', '/api/career/search/companies/zz-aucune-entreprise')).status, 404);
 check('sans session : page entreprise refusée', (await anonymous.call('GET', '/api/career/search/companies/zz')).status, 401);
+// « Candidatures automatiques »: reads only. Nothing is turned on, no Gmail is connected, no mail leaves.
+const gmail = await candidate.call('GET', '/api/account/gmail');
+check('candidat : Gmail', gmail.status, 200, !gmail.json?.available ? 'pas réglé sur ce serveur' : gmail.json.connected ? 'connecté' : 'prêt à connecter');
+if (gmail.json?.available) {
+  // Only the address of Google's page is made here; nobody goes there.
+  const go = await candidate.call('POST', '/api/account/gmail/connect', {});
+  const url = go.json?.url ? new URL(go.json.url) : null;
+  check('candidat : Gmail, page de Google', url?.hostname, 'accounts.google.com');
+  check('candidat : Gmail, envoyer seulement', (url?.searchParams.get('scope') ?? '').split(' ').filter((x) => x.includes('googleapis')).join(),
+    'https://www.googleapis.com/auth/gmail.send');
+}
+check('sans session : Gmail refusé', (await anonymous.call('GET', '/api/account/gmail')).status, 401);
+const auto = await candidate.call('GET', '/api/career/auto-apply');
+check('candidat : candidatures automatiques', auto.status, 200, `manque : ${(auto.json?.missing ?? ['?']).join(', ') || 'rien'}`);
+if (auto.json && !auto.json.gmail?.connected) {
+  check('candidat : rien ne démarre sans Gmail', (await candidate.call('PUT', '/api/career/auto-apply', { ...auto.json.settings, enabled: true })).status, 409);
+  check('candidat : rien ne se lance sans Gmail', (await candidate.call('POST', '/api/career/auto-apply/run', {})).status, 409);
+}
+check('sans session : candidatures automatiques refusées', (await anonymous.call('GET', '/api/career/auto-apply')).status, 401);
+check('de l’extérieur : envoi interne fermé', [403, 404, 405].includes((await anonymous.call('POST', '/internal/gmail/send', {})).status), true);
 // Phase 4: the career assistant. Its history is read; a message is not sent (it would use the candidate's AI allowance).
 const threads = await candidate.call('GET', '/api/career/assistant/threads');
 check('candidat : conversations de l’assistant', threads.status === 200 && Array.isArray(threads.json), true, `${threads.json?.length ?? '?'} conversation(s)`);
@@ -234,12 +254,28 @@ const helpInfo = await anonymous.call('GET', '/api/account/support/info');
 check('visiteur : page Aide', helpInfo.status, 200, `e-mail ${helpInfo.json?.emailActive ? 'actif' : 'non envoyé'}, SMS ${helpInfo.json?.smsActive ? 'actif' : 'non envoyé'}`);
 await anonymous.call('GET', '/api/csrf');
 check('visiteur : demande sans e-mail refusée', (await anonymous.call('POST', '/api/account/support/contact', { topic: 'other', subject: 'Test', text: 'x' })).status, 400);
+check('visiteur : adresses de l’équipe', [helpInfo.json?.email, helpInfo.json?.contactEmail].filter(Boolean).length, helpInfo.json?.emailActive ? 2 : 0);
+if (helpInfo.json?.emailActive) {
+  // Codes by e-mail. The addresses are reserved ones (example.com): no account is made and nothing is sent.
+  const nobody = `personne-${Math.random().toString(36).slice(2, 10)}@example.com`;
+  const typed = `essai-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+  const refused = await anonymous.call('POST', '/api/account/auth/register', { displayName: 'Essai', email: nobody, password: typed });
+  check('visiteur : inscription avec une adresse d’exemple refusée', refused.status, 400, refused.json?.error);
+  check('visiteur : mot de passe oublié', (await anonymous.call('POST', '/api/account/auth/password/forgot', { email: nobody })).status, 202, 'même réponse avec ou sans compte');
+  const wrong = await anonymous.call('POST', '/api/account/auth/password/reset', { email: nobody, code: '000000', password: typed });
+  check('visiteur : mauvais code refusé', wrong.status, 400, wrong.json?.error);
+}
 check('candidat : mes demandes', (await candidate.call('GET', '/api/account/support/requests')).status, 200);
 check('candidat : support admin refusé', (await candidate.call('GET', '/api/account/admin/support')).status, 403);
 const supportAdmin = await admin.call('GET', '/api/account/admin/support?status=open');
 check('admin : demandes de support', supportAdmin.status, 200, `${supportAdmin.json?.counts?.open ?? '?'} en attente`);
 const providers = await admin.call('GET', '/api/account/admin/notifications');
-check('admin : envoi des notifications', providers.status, 200, `e-mail ${providers.json?.email?.effective ?? '?'}, SMS ${providers.json?.sms?.effective ?? '?'}`);
+check('admin : envoi des notifications', providers.status, 200, `e-mail ${providers.json?.email?.effective ?? '?'}, SMS ${providers.json?.sms?.effective ?? '?'}`
+  + `, ${Object.values(providers.json?.sentToday ?? {}).reduce((a, b) => a + b, 0)} / ${providers.json?.dailyLimit ?? '?'} e-mails aujourd’hui`);
+for (const [what, path, type] of [['logo des e-mails', '/mail/logo.png', 'image/png'], ['logo BIMI', '/bimi.svg', 'image/svg+xml']]) {
+  const r = await fetch(base + path);
+  check(what, (r.headers.get('content-type') ?? '').split(';')[0], type);
+}
 const abroad = await candidate.call('GET', '/api/career/abroad');
 check('candidat : travailler à l’étranger', abroad.status === 200 && (abroad.json?.countries ?? []).length >= 5, true,
   `${abroad.json?.countries?.length ?? '?'} pays, sources du ${abroad.json?.checked ?? '?'}`);

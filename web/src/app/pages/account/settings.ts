@@ -81,7 +81,7 @@ import { Toaster } from '../../core/toast';
                 <span class="li b13"><svg nrIcon="x"></svg>Vos entraînements, rapports et messages</span>
                 <span class="li b13"><svg nrIcon="x"></svg>Vos séances à venir : annulées et remboursées</span>
               }
-              <span class="li b13"><svg nrIcon="x"></svg>Vos connexions Google, GitHub ou Microsoft</span>
+              <span class="li b13"><svg nrIcon="x"></svg>Vos connexions Google, GitHub ou Microsoft, et l’accès à votre Gmail</span>
             </div>
             <div class="b13"><b>Ce qui reste</b>
               <span class="li b13"><svg nrIcon="check"></svg>Vos paiements, pour la comptabilité, sans votre nom ni votre e-mail</span>
@@ -129,11 +129,19 @@ import { Toaster } from '../../core/toast';
                 <span class="li b13"><svg nrIcon="check"></svg>Vos réponses à l’entretien CV</span>
                 <span class="li b13"><svg nrIcon="check"></svg>Votre CV et les CV adaptés à chaque offre</span>
                 <span class="li b13"><svg nrIcon="check"></svg>Vos candidatures, lettres et étapes</span>
+                <span class="li b13"><svg nrIcon="check"></svg>L’accès à votre Gmail, si vous l’avez connecté</span>
                 <span class="li b13"><svg nrIcon="check"></svg>Vos entraînements et leurs rapports</span>
               }
             }
           </section>
           @if (auth.user()?.role !== 'admin') {
+          @if (auth.user()?.role === 'candidate') {
+          <section class="card" aria-labelledby="h-gm">
+            <h2 class="h16" id="h-gm">Votre Gmail</h2>
+            <p class="b13" style="margin: 0">Envoyez vos candidatures depuis votre adresse. nextrole peut seulement envoyer, il ne lit aucun message.</p>
+            <a class="c11" routerLink="/app/candidatures/auto">Connecter ou déconnecter Gmail</a>
+          </section>
+          }
           <section class="card" aria-labelledby="h-ai">
             <h2 class="h16" id="h-ai">Ce que l’IA reçoit</h2>
             @if (auth.user()?.role === 'coach') {

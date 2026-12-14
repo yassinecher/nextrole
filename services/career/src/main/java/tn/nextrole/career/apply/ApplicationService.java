@@ -333,6 +333,17 @@ public class ApplicationService {
         return get(userId, id);
     }
 
+    /** Sent by « Candidatures automatiques » from the person's Gmail: « Envoyée », with the address in the history. */
+    void sentByMail(UUID userId, UUID id, String to) {
+        Row a = row(id);
+        String stage = "to_send".equals(a.stage()) ? "sent" : a.stage();
+        LocalDate sentAt = a.sentAt() == null ? LocalDate.now(TUNIS) : a.sentAt();
+        tx.executeWithoutResult(s -> {
+            repo.updateTrack(id, stage, sentAt, a.nextKind(), a.nextAt(), a.nextNote(), a.notes());
+            repo.event(id, userId, "stage", cut("Candidature envoyée depuis votre Gmail à " + to, 300));
+        });
+    }
+
     /** A move on the board (S07): only the stage changes. */
     Detail stage(UUID userId, UUID id, String stage) {
         Row a = row(id);
@@ -393,6 +404,10 @@ public class ApplicationService {
                     900, 0.4, false, account.nameParts(userId)).text();
         } catch (ApiException e) {
             log.warn("No letter from the AI: {} {}", e.status(), e.code());
+            if ("quota_reached".equals(e.code())) {
+                // The plan's limit, said as it is (and « Candidatures automatiques » stops for the day).
+                throw e;
+            }
             throw ApiException.unavailable("ai_unavailable", AI_DOWN);
         }
         if (text == null || text.isBlank()) {
@@ -607,7 +622,8 @@ public class ApplicationService {
         return b.toString();
     }
 
-    private List<String> targets(UUID userId) {
+    /** The jobs the candidate looks for, as their profile says them. */
+    List<String> targets(UUID userId) {
         JsonNode p = profiles.doc(userId);
         List<String> out = new ArrayList<>();
         for (String k : List.of("target", "alsoOpen")) {

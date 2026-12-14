@@ -38,11 +38,13 @@ public class Notifier {
     private final JdbcClient jdbc;
     private final Rls rls;
     private final NotifyProperties properties;
+    private final Mailer mailer;
 
-    Notifier(JdbcClient jdbc, Rls rls, NotifyProperties properties) {
+    Notifier(JdbcClient jdbc, Rls rls, NotifyProperties properties, Mailer mailer) {
         this.jdbc = jdbc;
         this.rls = rls;
         this.properties = properties;
+        this.mailer = mailer;
     }
 
     /**
@@ -73,7 +75,7 @@ public class Notifier {
             Texts.Text text = Texts.of(kind, p.language(), params == null ? Map.of() : params);
             UUID id = jdbc.sql("insert into notify.notifications (user_id, kind, title, body, link) values (?, ?, ?, ?, ?) returning id")
                     .params(userId, kind, text.title(), text.body(), safeLink).query(UUID.class).single();
-            if (p.email() && !"off".equals(properties.emailProvider()) && !"test".equals(kind)) {
+            if (p.email() && !"off".equals(properties.emailProvider()) && !"test".equals(kind) && !Texts.APP_ONLY.contains(kind)) {
                 delivery(id, "email");
             }
             if (p.sms() && p.phone() != null && Texts.SMS_KINDS.contains(kind) && !"off".equals(properties.smsProvider())) {
@@ -81,6 +83,12 @@ public class Notifier {
             }
             return id;
         });
+    }
+
+    /** The same notification to every admin. */
+    public void notifyAdmins(String kind, Map<String, String> params, String link) {
+        rls.asSystem(() -> jdbc.sql("select id from accounts.users where role = 'admin' and status = 'active'").query(UUID.class).list())
+                .forEach(admin -> notify(admin, kind, params, link));
     }
 
     /** The admin's test: in the app, and by e-mail and SMS when the admin turned them on. */
@@ -203,6 +211,10 @@ public class Notifier {
             }).list();
             out.put("last", last);
             out.put("supportEmail", properties.supportEmail());
+            out.put("contactEmail", properties.contactEmail());
+            // What nextrole sent today, all kinds together, against the provider's daily limit.
+            out.put("sentToday", mailer.sentToday());
+            out.put("dailyLimit", properties.dailyLimit());
             return out;
         });
     }

@@ -1,5 +1,5 @@
 {
-  "about": "Catalogue de Progresser (lot CV-3). Chaque entrée vient de sa page officielle, lue le jour indiqué (checkedOn). nextrole n'appelle jamais ces sites quand il tourne. Prix : seulement s'il est écrit sur la page officielle, sinon « à vérifier ». Kinds : certification (examen surveillé), training (formation), path (parcours), completion (attestation de suivi, jamais une certification). Oracle : education.oracle.com était en maintenance le 2026-12-01, aucune entrée Oracle n'a pu être vérifiée.",
+  "about": "Catalogue de Progresser (lot CV-3). Chaque entrée vient de sa page officielle, lue le jour indiqué (checkedOn). nextrole n'appelle jamais ces sites quand il tourne. Prix : seulement s'il est écrit sur la page officielle, sinon « à vérifier ». Kinds : certification (examen surveillé), training (formation), path (parcours), completion (attestation de suivi, jamais une certification). Oracle : education.oracle.com ne s'ouvre pas pour une vérification (2026-12-01 et 2026-12-14), donc aucune entrée Oracle. Retirées par Microsoft, donc absentes : Azure Developer, Azure AI Engineer, Azure Data Scientist (2026-12-14). « names » : comment les offres appellent la certification, pour compter celles qui la demandent.",
   "issuers": {
     "AWS": ["aws.amazon.com"],
     "Microsoft": ["learn.microsoft.com"],
@@ -8,7 +8,15 @@
     "Cisco": ["www.cisco.com", "www.netacad.com"],
     "Oracle": ["education.oracle.com", "mylearn.oracle.com"],
     "CompTIA": ["www.comptia.org"],
-    "Red Hat": ["www.redhat.com"]
+    "Red Hat": ["www.redhat.com"],
+    "ISTQB": ["istqb.org", "www.istqb.org"],
+    "The Linux Foundation": ["training.linuxfoundation.org"],
+    "HashiCorp": ["developer.hashicorp.com"],
+    "Scrum.org": ["www.scrum.org"],
+    "freeCodeCamp": ["www.freecodecamp.org"],
+    "Kaggle": ["www.kaggle.com"],
+    "MongoDB": ["learn.mongodb.com"],
+    "Databricks": ["www.databricks.com"]
   },
   "entries": [
     {
@@ -22,7 +30,8 @@
       "price": "100 USD",
       "url": "https://aws.amazon.com/certification/certified-cloud-practitioner/",
       "checkedOn": "2026-12-01",
-      "note": "Valable 3 ans. Examen aussi en arabe et en français."
+      "note": "Valable 3 ans. Examen aussi en arabe et en français.",
+      "names": ["AWS Certified Cloud Practitioner", "Cloud Practitioner"]
     },
     {
       "id": "aws-ai-practitioner",
@@ -48,7 +57,8 @@
       "price": "150 USD",
       "url": "https://aws.amazon.com/certification/certified-solutions-architect-associate/",
       "checkedOn": "2026-12-01",
-      "note": "Valable 3 ans."
+      "note": "Valable 3 ans.",
+      "names": ["AWS Certified Solutions Architect", "AWS Solutions Architect"]
     },
     {
       "id": "aws-developer-associate",
@@ -61,7 +71,8 @@
       "price": "150 USD",
       "url": "https://aws.amazon.com/certification/certified-developer-associate/",
       "checkedOn": "2026-12-01",
-      "note": "Valable 3 ans."
+      "note": "Valable 3 ans.",
+      "names": ["AWS Certified Developer"]
     },
     {
       "id": "aws-data-engineer-associate",
@@ -74,7 +85,8 @@
       "price": "150 USD",
       "url": "https://aws.amazon.com/certification/certified-data-engineer-associate/",
       "checkedOn": "2026-12-01",
-      "note": "Valable 3 ans."
+      "note": "Valable 3 ans.",
+      "names": ["AWS Certified Data Engineer"]
     },
     {
       "id": "ms-azure-fundamentals",
@@ -87,7 +99,8 @@
       "price": "à vérifier",
       "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-fundamentals/",
       "checkedOn": "2026-12-01",
-      "note": "Le prix dépend du pays de l'examen. Examen aussi en arabe et en français."
+      "note": "Le prix dépend du pays de l'examen. Examen aussi en arabe et en français.",
+      "names": ["AZ-900", "Azure Fundamentals"]
     },
     {
       "id": "ms-azure-ai-fundamentals",
@@ -113,7 +126,8 @@
       "price": "à vérifier",
       "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-data-fundamentals/",
       "checkedOn": "2026-12-01",
-      "note": "Le prix dépend du pays de l'examen."
+      "note": "Le prix dépend du pays de l'examen.",
+      "names": ["DP-900", "Azure Data Fundamentals"]
     },
     {
       "id": "ms-power-bi-data-analyst",
@@ -126,7 +140,8 @@
       "price": "à vérifier",
       "url": "https://learn.microsoft.com/en-us/credentials/certifications/data-analyst-associate/",
       "checkedOn": "2026-12-01",
-      "note": "À renouveler chaque année (renouvellement gratuit en ligne). Le prix dépend du pays."
+      "note": "À renouveler chaque année (renouvellement gratuit en ligne). Le prix dépend du pays.",
+      "names": ["PL-300"]
     },
     {
       "id": "ms-path-cloud-concepts",
@@ -269,7 +284,8 @@
       "price": "300 USD",
       "url": "https://www.cisco.com/site/us/en/learn/training-certifications/certifications/enterprise/ccna/index.html",
       "checkedOn": "2026-12-01",
-      "note": "Valable 3 ans. Nouvelle version (v2.0) à partir du 3 février 2027."
+      "note": "Valable 3 ans. Nouvelle version (v2.0) à partir du 3 février 2027.",
+      "names": ["CCNA"]
     },
     {
       "id": "cisco-ccst-cybersecurity",
@@ -347,7 +363,8 @@
       "price": "à vérifier",
       "url": "https://www.comptia.org/en/certifications/security/v8/",
       "checkedOn": "2026-12-01",
-      "note": "V8 en anglais seulement. L'ancienne V7 (SY0-701) reste ouverte jusqu'en 2027."
+      "note": "V8 en anglais seulement. L'ancienne V7 (SY0-701) reste ouverte jusqu'en 2027.",
+      "names": ["Security+"]
     },
     {
       "id": "comptia-network-plus",
@@ -360,7 +377,8 @@
       "price": "à vérifier",
       "url": "https://www.comptia.org/en/certifications/network/",
       "checkedOn": "2026-12-01",
-      "note": "Le prix dépend du pays."
+      "note": "Le prix dépend du pays.",
+      "names": ["Network+"]
     },
     {
       "id": "comptia-a-plus",
@@ -451,7 +469,8 @@
       "price": "à vérifier",
       "url": "https://www.redhat.com/en/services/certification/rhcsa",
       "checkedOn": "2026-12-01",
-      "note": "Basé sur RHEL 10. Le prix dépend du lieu."
+      "note": "Basé sur RHEL 10. Le prix dépend du lieu.",
+      "names": ["RHCSA"]
     },
     {
       "id": "redhat-ex294-ansible",
@@ -491,6 +510,372 @@
       "url": "https://www.redhat.com/en/services/training/ex288-red-hat-certified-openshift-application-developer-exam",
       "checkedOn": "2026-12-01",
       "note": "Ancien nom : OpenShift Application Developer."
+    },
+    {
+      "id": "istqb-ctfl",
+      "name": "ISTQB Certified Tester Foundation Level (CTFL) v4.0",
+      "issuer": "ISTQB",
+      "kind": "certification",
+      "skills": ["Tests logiciels", "Assurance qualité", "Tests automatisés"],
+      "level": "Fondamental",
+      "prep": "Examen : 60 minutes, 40 questions",
+      "price": "à vérifier",
+      "url": "https://istqb.org/certifications/certified-tester-foundation-level-ctfl-v4-0/",
+      "checkedOn": "2026-12-14",
+      "note": "Le prix dépend du pays. 25 % de temps en plus si l'examen n'est pas dans votre langue.",
+      "names": ["ISTQB", "CTFL"]
+    },
+    {
+      "id": "lf-kcna",
+      "name": "Kubernetes and Cloud Native Associate (KCNA)",
+      "issuer": "The Linux Foundation",
+      "kind": "certification",
+      "skills": ["Kubernetes", "Conteneurs", "Cloud"],
+      "level": "Débutant",
+      "prep": "Examen en ligne : 90 minutes, choix multiples",
+      "price": "250 USD",
+      "url": "https://training.linuxfoundation.org/certification/kubernetes-cloud-native-associate/",
+      "checkedOn": "2026-12-14",
+      "note": "Valable 2 ans. Aucun prérequis.",
+      "names": ["KCNA"]
+    },
+    {
+      "id": "lf-ckad",
+      "name": "Certified Kubernetes Application Developer (CKAD)",
+      "issuer": "The Linux Foundation",
+      "kind": "certification",
+      "skills": ["Kubernetes", "Conteneurs", "Microservices"],
+      "level": "Intermédiaire",
+      "prep": "Examen pratique en ligne : 2 heures",
+      "price": "445 USD",
+      "url": "https://training.linuxfoundation.org/certification/certified-kubernetes-application-developer-ckad/",
+      "checkedOn": "2026-12-14",
+      "note": "Valable 2 ans. Un deuxième essai est compris.",
+      "names": ["CKAD"]
+    },
+    {
+      "id": "lf-cka",
+      "name": "Certified Kubernetes Administrator (CKA)",
+      "issuer": "The Linux Foundation",
+      "kind": "certification",
+      "skills": ["Kubernetes", "Conteneurs", "Linux", "DevOps"],
+      "level": "Intermédiaire",
+      "prep": "Examen pratique en ligne : 2 heures",
+      "price": "445 USD",
+      "url": "https://training.linuxfoundation.org/certification/certified-kubernetes-administrator-cka/",
+      "checkedOn": "2026-12-14",
+      "note": "Valable 2 ans. Un deuxième essai est compris.",
+      "names": ["CKA"]
+    },
+    {
+      "id": "lf-lfs158",
+      "name": "Introduction to Kubernetes (LFS158)",
+      "issuer": "The Linux Foundation",
+      "kind": "training",
+      "skills": ["Kubernetes", "Conteneurs"],
+      "level": "Débutant",
+      "prep": "15 à 20 heures en ligne, à votre rythme, avec des travaux pratiques",
+      "price": "gratuit",
+      "url": "https://training.linuxfoundation.org/training/introduction-to-kubernetes/",
+      "checkedOn": "2026-12-14",
+      "note": "Accès pendant 90 jours. Des bases de Linux aident."
+    },
+    {
+      "id": "lf-lfs162",
+      "name": "Introduction to DevOps and Site Reliability Engineering (LFS162)",
+      "issuer": "The Linux Foundation",
+      "kind": "training",
+      "skills": ["DevOps", "CI/CD", "Infrastructure as Code", "Supervision"],
+      "level": "Débutant (bases de Linux demandées)",
+      "prep": "10 à 12 heures en ligne, à votre rythme",
+      "price": "gratuit",
+      "url": "https://training.linuxfoundation.org/training/introduction-to-devops-and-site-reliability-engineering-lfs162/",
+      "checkedOn": "2026-12-14",
+      "note": "Accès pendant 90 jours."
+    },
+    {
+      "id": "hashicorp-terraform-associate",
+      "name": "HashiCorp Certified: Terraform Associate (004)",
+      "issuer": "HashiCorp",
+      "kind": "certification",
+      "skills": ["Terraform", "Infrastructure as Code", "Cloud"],
+      "level": "Fondamental",
+      "prep": "Examen en ligne : 1 heure, choix multiples, en anglais",
+      "price": "70.50 USD",
+      "url": "https://developer.hashicorp.com/certifications/terraform-associate",
+      "checkedOn": "2026-12-14",
+      "note": "Valable 2 ans. Taxes en plus. Pas de deuxième essai compris.",
+      "names": ["Terraform Associate"]
+    },
+    {
+      "id": "ms-github-foundations",
+      "name": "GitHub Foundations (GH-900)",
+      "issuer": "Microsoft",
+      "kind": "certification",
+      "skills": ["Git", "GitHub"],
+      "level": "Débutant",
+      "prep": "Examen : 100 minutes",
+      "price": "à vérifier",
+      "url": "https://learn.microsoft.com/en-us/credentials/certifications/github-foundations/",
+      "checkedOn": "2026-12-14",
+      "note": "Le prix dépend du pays. Pas de renouvellement à faire.",
+      "names": ["GH-900", "GitHub Foundations"]
+    },
+    {
+      "id": "ms-github-actions",
+      "name": "GitHub Actions (GH-200)",
+      "issuer": "Microsoft",
+      "kind": "certification",
+      "skills": ["GitHub Actions", "CI/CD", "DevOps"],
+      "level": "Intermédiaire",
+      "prep": "Examen : 100 minutes",
+      "price": "à vérifier",
+      "url": "https://learn.microsoft.com/en-us/credentials/certifications/github-actions/",
+      "checkedOn": "2026-12-14",
+      "note": "Le prix dépend du pays. Renouvellement gratuit en ligne.",
+      "names": ["GH-200"]
+    },
+    {
+      "id": "ms-azure-administrator",
+      "name": "Microsoft Certified: Azure Administrator Associate (AZ-104)",
+      "issuer": "Microsoft",
+      "kind": "certification",
+      "skills": ["Azure", "Cloud", "Réseaux"],
+      "level": "Intermédiaire",
+      "prep": "Examen : 100 minutes",
+      "price": "à vérifier",
+      "url": "https://learn.microsoft.com/en-us/credentials/certifications/azure-administrator/",
+      "checkedOn": "2026-12-14",
+      "note": "À renouveler chaque année (gratuit, en ligne). Le prix dépend du pays. Examen aussi en français.",
+      "names": ["AZ-104", "Azure Administrator"]
+    },
+    {
+      "id": "aws-cloudops-engineer-associate",
+      "name": "AWS Certified CloudOps Engineer – Associate",
+      "issuer": "AWS",
+      "kind": "certification",
+      "skills": ["AWS", "Cloud", "Supervision", "DevOps"],
+      "level": "Associate",
+      "prep": "Examen : 130 minutes, 65 questions. AWS conseille 1 an de pratique.",
+      "price": "150 USD",
+      "url": "https://aws.amazon.com/certification/certified-cloudops-engineer-associate/",
+      "checkedOn": "2026-12-14",
+      "note": "Valable 3 ans. Ancien nom : SysOps Administrator.",
+      "names": ["AWS Certified SysOps", "AWS Certified CloudOps"]
+    },
+    {
+      "id": "aws-ml-engineer-associate",
+      "name": "AWS Certified Machine Learning Engineer – Associate",
+      "issuer": "AWS",
+      "kind": "certification",
+      "skills": ["AWS", "Machine Learning", "MLOps", "IA générative"],
+      "level": "Associate",
+      "prep": "AWS conseille 1 an de pratique",
+      "price": "à vérifier",
+      "url": "https://aws.amazon.com/certification/certified-machine-learning-engineer-associate/",
+      "checkedOn": "2026-12-14",
+      "note": "L'examen change de version (MLA-C02) : lisez la page avant de vous inscrire.",
+      "names": ["AWS Certified Machine Learning"]
+    },
+    {
+      "id": "scrum-psm1",
+      "name": "Professional Scrum Master I (PSM I)",
+      "issuer": "Scrum.org",
+      "kind": "certification",
+      "skills": ["Scrum", "Agile"],
+      "level": "Fondamental",
+      "prep": "Examen en ligne : 60 minutes, 80 questions, 85 % pour réussir",
+      "price": "200 USD",
+      "url": "https://www.scrum.org/assessments/professional-scrum-master-i-certification",
+      "checkedOn": "2026-12-14",
+      "note": "Valable à vie. Prix par essai.",
+      "names": ["PSM I", "PSM1", "Professional Scrum Master", "Scrum Master certifié"]
+    },
+    {
+      "id": "scrum-pspo1",
+      "name": "Professional Scrum Product Owner I (PSPO I)",
+      "issuer": "Scrum.org",
+      "kind": "certification",
+      "skills": ["Scrum", "Agile", "Product management"],
+      "level": "Fondamental",
+      "prep": "Examen en ligne : 60 minutes, 80 questions, 85 % pour réussir",
+      "price": "200 USD",
+      "url": "https://www.scrum.org/assessments/professional-scrum-product-owner-i-certification",
+      "checkedOn": "2026-12-14",
+      "note": "Valable à vie. Prix par essai.",
+      "names": ["PSPO I", "PSPO1", "Professional Scrum Product Owner"]
+    },
+    {
+      "id": "fcc-responsive-web-design",
+      "name": "Responsive Web Design Certification",
+      "issuer": "freeCodeCamp",
+      "kind": "certification",
+      "skills": ["HTML", "CSS", "Responsive design", "Accessibilité"],
+      "level": "Débutant",
+      "prep": "5 projets à réaliser, puis un examen en ligne",
+      "price": "gratuit",
+      "url": "https://www.freecodecamp.org/learn/responsive-web-design-v9/",
+      "checkedOn": "2026-12-14",
+      "note": "En anglais."
+    },
+    {
+      "id": "fcc-javascript",
+      "name": "JavaScript Certification",
+      "issuer": "freeCodeCamp",
+      "kind": "certification",
+      "skills": ["JavaScript"],
+      "level": "Débutant",
+      "prep": "5 projets à réaliser, puis un examen en ligne",
+      "price": "gratuit",
+      "url": "https://www.freecodecamp.org/learn/javascript-v9/",
+      "checkedOn": "2026-12-14",
+      "note": "En anglais."
+    },
+    {
+      "id": "fcc-front-end-libraries",
+      "name": "Front-End Development Libraries Certification",
+      "issuer": "freeCodeCamp",
+      "kind": "certification",
+      "skills": ["React", "TypeScript", "CSS"],
+      "level": "Intermédiaire",
+      "prep": "5 projets à réaliser, puis un examen en ligne",
+      "price": "gratuit",
+      "url": "https://www.freecodecamp.org/learn/front-end-development-libraries-v9/",
+      "checkedOn": "2026-12-14",
+      "note": "En anglais."
+    },
+    {
+      "id": "fcc-back-end-apis",
+      "name": "Back-End Development and APIs Certification",
+      "issuer": "freeCodeCamp",
+      "kind": "certification",
+      "skills": ["Node.js", "Express", "REST", "API"],
+      "level": "Intermédiaire",
+      "prep": "5 projets à réaliser, puis un examen en ligne",
+      "price": "gratuit",
+      "url": "https://www.freecodecamp.org/learn/back-end-development-and-apis-v9/",
+      "checkedOn": "2026-12-14",
+      "note": "En anglais."
+    },
+    {
+      "id": "fcc-relational-databases",
+      "name": "Relational Databases Certification",
+      "issuer": "freeCodeCamp",
+      "kind": "certification",
+      "skills": ["SQL", "Bases de données", "Bash", "Git"],
+      "level": "Débutant",
+      "prep": "5 projets à réaliser, puis un examen en ligne",
+      "price": "gratuit",
+      "url": "https://www.freecodecamp.org/learn/relational-databases-v9/",
+      "checkedOn": "2026-12-14",
+      "note": "En anglais."
+    },
+    {
+      "id": "fcc-python",
+      "name": "Python Certification",
+      "issuer": "freeCodeCamp",
+      "kind": "certification",
+      "skills": ["Python"],
+      "level": "Débutant",
+      "prep": "5 projets à réaliser, puis un examen en ligne",
+      "price": "gratuit",
+      "url": "https://www.freecodecamp.org/learn/python-v9/",
+      "checkedOn": "2026-12-14",
+      "note": "En anglais."
+    },
+    {
+      "id": "fcc-foundational-csharp",
+      "name": "Foundational C# with Microsoft Certification",
+      "issuer": "freeCodeCamp",
+      "kind": "certification",
+      "skills": ["C#", ".NET"],
+      "level": "Débutant",
+      "prep": "6 parties sur Microsoft Learn, puis un examen en ligne",
+      "price": "gratuit",
+      "url": "https://www.freecodecamp.org/learn/foundational-c-sharp-with-microsoft/",
+      "checkedOn": "2026-12-14",
+      "note": "En anglais, avec Microsoft Learn."
+    },
+    {
+      "id": "kaggle-intro-ml",
+      "name": "Intro to Machine Learning (Kaggle Learn)",
+      "issuer": "Kaggle",
+      "kind": "completion",
+      "skills": ["Machine Learning", "Python", "Data Science"],
+      "level": "Débutant",
+      "prep": "Environ 3 heures, avec des exercices",
+      "price": "gratuit",
+      "url": "https://www.kaggle.com/learn/intro-to-machine-learning",
+      "checkedOn": "2026-12-14",
+      "note": "Kaggle donne une attestation à la fin : ce n'est pas une certification."
+    },
+    {
+      "id": "kaggle-python",
+      "name": "Python (Kaggle Learn)",
+      "issuer": "Kaggle",
+      "kind": "completion",
+      "skills": ["Python"],
+      "level": "Débutant",
+      "prep": "Environ 5 heures, avec des exercices",
+      "price": "gratuit",
+      "url": "https://www.kaggle.com/learn/python",
+      "checkedOn": "2026-12-14",
+      "note": "Kaggle donne une attestation à la fin : ce n'est pas une certification."
+    },
+    {
+      "id": "kaggle-pandas",
+      "name": "Pandas (Kaggle Learn)",
+      "issuer": "Kaggle",
+      "kind": "completion",
+      "skills": ["Pandas", "Python", "Data", "Data Science"],
+      "level": "Débutant",
+      "prep": "Environ 4 heures, avec des exercices",
+      "price": "gratuit",
+      "url": "https://www.kaggle.com/learn/pandas",
+      "checkedOn": "2026-12-14",
+      "note": "Kaggle donne une attestation à la fin : ce n'est pas une certification."
+    },
+    {
+      "id": "mongodb-associate-developer",
+      "name": "MongoDB Associate Developer",
+      "issuer": "MongoDB",
+      "kind": "certification",
+      "skills": ["MongoDB", "NoSQL"],
+      "level": "Associate",
+      "prep": "Examen en ligne : 75 minutes, 53 questions, en anglais",
+      "price": "150 USD",
+      "url": "https://learn.mongodb.com/pages/mongodb-associate-developer-exam",
+      "checkedOn": "2026-12-14",
+      "note": "50 % de réduction après un parcours gratuit ; gratuit pour les étudiants inscrits au programme de MongoDB.",
+      "names": ["MongoDB Associate Developer", "MongoDB Certified Developer"]
+    },
+    {
+      "id": "databricks-data-engineer-associate",
+      "name": "Databricks Certified Data Engineer Associate",
+      "issuer": "Databricks",
+      "kind": "certification",
+      "skills": ["Databricks", "Spark", "ETL", "Data Engineering", "Big Data"],
+      "level": "Associate",
+      "prep": "Examen : 90 minutes, 45 questions. 6 mois de pratique conseillés.",
+      "price": "200 USD",
+      "url": "https://www.databricks.com/learn/certification/data-engineer-associate",
+      "checkedOn": "2026-12-14",
+      "note": "Valable 2 ans. Prix par essai.",
+      "names": ["Databricks Certified Data Engineer"]
+    },
+    {
+      "id": "databricks-ml-associate",
+      "name": "Databricks Certified Machine Learning Associate",
+      "issuer": "Databricks",
+      "kind": "certification",
+      "skills": ["Databricks", "Machine Learning", "MLOps"],
+      "level": "Associate",
+      "prep": "Examen : 90 minutes, 48 questions. 6 mois de pratique conseillés.",
+      "price": "200 USD",
+      "url": "https://www.databricks.com/learn/certification/machine-learning-associate",
+      "checkedOn": "2026-12-14",
+      "note": "Valable 2 ans. Le guide de l'examen change en décembre 2026 : lisez-le d'abord.",
+      "names": ["Databricks Certified Machine Learning"]
     }
   ]
 }

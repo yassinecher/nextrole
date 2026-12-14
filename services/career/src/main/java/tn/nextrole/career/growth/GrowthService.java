@@ -359,9 +359,10 @@ public class GrowthService {
 
     /**
      * The proposal as the profile takes it: the candidate may change the title, the organisation and the
-     * text, and keep fewer skills; a skill the proposal did not hold is not added.
+     * text, and keep fewer skills; a skill the proposal did not hold is not added. A proposal of kind « skill »
+     * (something learnt, « Mes métiers ») adds its skills only, with the title as their example.
      */
-    static ObjectNode toProfile(Proposal base, Proposal edited, JsonMapper json) {
+    public static ObjectNode toProfile(Proposal base, Proposal edited, JsonMapper json) {
         String title = pick(edited == null ? null : edited.title(), base.title());
         String org = edited == null || edited.org() == null ? base.org() : edited.org().strip();
         String text = edited == null || edited.text() == null ? base.text() : edited.text().strip();
@@ -372,15 +373,16 @@ public class GrowthService {
                     .filter(b -> !skills.contains(b)).ifPresent(skills::add);
         }
         ObjectNode out = json.createObjectNode();
-        ArrayNode entries = out.putArray("entries");
-        ObjectNode e = entries.addObject();
-        e.put("kind", base.kind());
-        e.put("title", title);
-        e.put("org", org);
-        e.put("text", text);
-        if ("project".equals(base.kind())) {
-            ArrayNode tools = e.putArray("tools");
-            skills.forEach(tools::add);
+        if (!"skill".equals(base.kind())) {
+            ObjectNode e = out.putArray("entries").addObject();
+            e.put("kind", base.kind());
+            e.put("title", title);
+            e.put("org", org);
+            e.put("text", text);
+            if ("project".equals(base.kind())) {
+                ArrayNode tools = e.putArray("tools");
+                skills.forEach(tools::add);
+            }
         }
         ArrayNode s = out.putArray("skills");
         skills.forEach(k -> s.addObject().put("name", k).put("evidence", ("project".equals(base.kind()) ? "Projet : " : "")

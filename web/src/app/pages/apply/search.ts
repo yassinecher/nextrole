@@ -658,7 +658,7 @@ export function companySlug(name: string): string {
           </section>
           <section class="card" aria-labelledby="h-ready">
             <h2 class="h16" id="h-ready">Votre espace est prêt</h2>
-            <p class="b13 c-sec">Rien n’est envoyé à votre place. C’est vous qui postulez, depuis votre messagerie ou le site de l’offre.</p>
+            <p class="b13 c-sec">Rien n’est envoyé sans votre accord. Vous postulez depuis votre messagerie, le site de l’offre, ou <a routerLink="/app/candidatures/auto">chaque jour avec votre Gmail</a>.</p>
             <a class="btn btn-primary" routerLink="/app">Aller à mon espace<svg nrIcon="arrow-right"></svg></a>
             <a class="btn btn-secondary" routerLink="/app/profil/cv"><svg nrIcon="file-text"></svg>Voir mon CV</a>
             <a class="btn btn-ghost" routerLink="/app/candidatures">Mes candidatures</a>

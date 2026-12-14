@@ -34,14 +34,28 @@ export class Auth {
     }
   }
 
-  async login(email: string, password: string): Promise<Me> {
-    const me = await this.api.post<Me>('/api/account/auth/login', { email, password });
+  /** @param code the one sent by e-mail; without it, an address that is not confirmed answers `email_not_verified`. */
+  async login(email: string, password: string, code?: string): Promise<Me> {
+    const me = await this.api.post<Me>('/api/account/auth/login', code ? { email, password, code } : { email, password });
     this.user.set(me);
     return me;
   }
 
-  async register(displayName: string, email: string, password: string): Promise<Me> {
-    const me = await this.api.post<Me>('/api/account/auth/register', { displayName, email, password });
+  /** Null: a code just left by e-mail, and signing in with it opens the account. */
+  async register(displayName: string, email: string, password: string): Promise<Me | null> {
+    const answer = await this.api.post<Me | { next: 'code' }>('/api/account/auth/register', { displayName, email, password });
+    if ('next' in answer) return null;
+    this.user.set(answer);
+    return answer;
+  }
+
+  /** Sends a code to choose a new password. The answer never says whether the account exists. */
+  async forgot(email: string): Promise<void> {
+    await this.api.post('/api/account/auth/password/forgot', { email });
+  }
+
+  async reset(email: string, code: string, password: string): Promise<Me> {
+    const me = await this.api.post<Me>('/api/account/auth/password/reset', { email, code, password });
     this.user.set(me);
     return me;
   }

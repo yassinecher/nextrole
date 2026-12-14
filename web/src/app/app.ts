@@ -2,15 +2,16 @@ import { Component, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, NavigationError, Router, RouterOutlet } from '@angular/router';
 import { filter, map, take } from 'rxjs';
+import { Companion } from './core/companion';
 import { Toasts } from './core/toast';
 import { Visits } from './core/visits';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, Toasts],
+  imports: [RouterOutlet, Toasts, Companion],
   template: `
     @if (!ready()) { <div class="boot" role="status"><b>nextrole</b><span class="spin"></span><span class="sr-only">Chargement…</span></div> }
-    <router-outlet /><nr-toasts />
+    <router-outlet /><nr-toasts /><nr-companion />
   `,
 })
 export class App {

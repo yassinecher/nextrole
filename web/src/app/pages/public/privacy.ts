@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Icon } from '../../core/icons';
+import { Contact } from './contact';
 
 /**
  * S58 Confidentialité, in plain words. Only what the app does today: the training room is
@@ -8,7 +9,7 @@ import { Icon } from '../../core/icons';
  */
 @Component({
   selector: 'nr-privacy',
-  imports: [RouterLink, Icon],
+  imports: [RouterLink, Icon, Contact],
   styleUrl: '../../../design/boards/S58-privacy.css',
   template: `
     <div class="ds lp">
@@ -32,7 +33,7 @@ import { Icon } from '../../core/icons';
           </div>
           <div style="display: flex; flex-direction: column; gap: 16px">
             <p>Ce que nous gardons, pourquoi, combien de temps, et qui peut le voir.</p>
-            <span class="up">Mise à jour le 5 déc. 2026</span>
+            <span class="up">Mise à jour le 14 déc. 2026</span>
           </div>
         </section>
       </div>
@@ -85,6 +86,41 @@ import { Icon } from '../../core/icons';
           </div>
         </section>
 
+        <section class="sec" id="gmail" aria-labelledby="h-gmail">
+          <span class="slb">Votre Gmail</span>
+          <h2 class="h2" id="h-gmail">Envoyer, rien d’autre. <span class="srf">Et seulement si vous le connectez.</span></h2>
+          <div class="k2">
+            <div class="card"><h3 class="h16">Ce que nous utilisons</h3>
+              <ul>
+                <li class="li"><svg nrIcon="check"></svg>Le droit d’envoyer un e-mail depuis votre adresse : vos candidatures, et le test que vous demandez</li>
+                <li class="li"><svg nrIcon="check"></svg>Votre adresse Gmail, pour vous montrer quel compte est connecté</li>
+                <li class="li"><svg nrIcon="check"></svg>L’accès donné par Google, gardé chiffré sur notre serveur</li>
+              </ul>
+              <p class="c11 c-sec" style="margin: 0">nextrole ne lit, ne cherche et ne supprime aucun message.</p></div>
+            <div class="card"><h3 class="h16">Vous arrêtez quand vous voulez</h3>
+              <p class="b13" style="margin: 0">« Déconnecter » efface l’accès chez nous et chez Google. Fermer votre compte aussi.</p>
+              <p class="b13" style="margin: 0">Ces données ne servent ni à la publicité, ni à entraîner une IA, et ne sont jamais vendues. nextrole suit les
+                <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">règles de Google sur les données des utilisateurs</a>, y compris celles de l’usage limité (« Limited Use »).</p></div>
+          </div>
+        </section>
+
+        <section class="sec" id="emails" aria-labelledby="h-mails">
+          <span class="slb">Nos e-mails</span>
+          <h2 class="h2" id="h-mails">Ceux que nous envoyons. <span class="srf">Ceux que vous nous écrivez.</span></h2>
+          <div class="k2">
+            <div class="card"><h3 class="h16">Nous vous écrivons pour</h3>
+              <ul>
+                <li class="li"><svg nrIcon="check"></svg>Un code : confirmer votre adresse ou changer de mot de passe. Il est effacé après usage</li>
+                <li class="li"><svg nrIcon="check"></svg>Vos notifications, sauf si vous les coupez</li>
+                <li class="li"><svg nrIcon="check"></svg>Répondre à une demande que vous avez faite</li>
+              </ul>
+              <p class="c11 c-sec" style="margin: 0">La société française Brevo les envoie pour nous : elle reçoit votre adresse et le texte de l’e-mail.</p></div>
+            <div class="card"><h3 class="h16">Vous nous écrivez</h3>
+              <p class="b13" style="margin: 0">Avec le formulaire : votre message est gardé sur notre serveur, et une copie arrive dans la boîte e-mail de l’équipe.</p>
+              <p class="b13" style="margin: 0">Par e-mail : le service ImprovMX fait suivre votre message à notre boîte.</p></div>
+          </div>
+        </section>
+
         <section class="sec" aria-labelledby="h-coach">
           <div class="dk">
             <h2 id="h-coach">Avec un coach. <span class="srf">Vous décidez de ce qu’il voit.</span></h2>
@@ -120,7 +156,8 @@ import { Icon } from '../../core/icons';
           <div class="nv">
             <span class="li">Analyser vos émotions, votre personnalité ou votre apparence.</span>
             <span class="li">Vendre vos données, ou nous en servir pour de la publicité.</span>
-            <span class="li">Envoyer une candidature à votre place.</span>
+            <span class="li">Envoyer une candidature sans votre accord.</span>
+            <span class="li">Lire votre boîte Gmail.</span>
             <span class="li">Montrer votre profil à des recruteurs.</span>
           </div>
         </section>
@@ -129,7 +166,7 @@ import { Icon } from '../../core/icons';
           <div class="k2">
             <div class="card"><h3 class="h16" id="h-rights">Vos droits</h3>
               <p class="b13" style="margin: 0">Une copie de vos données, une correction, la suppression de votre compte : écrivez-nous. Une personne vous répond.</p>
-              <span class="b13"><b>contact&#64;nextrole.example</b>&ngsp;<span class="c11 c-sec">· adresse d’exemple</span></span></div>
+              <nr-contact topic="account" /></div>
             <div class="card"><h3 class="h16">Ce texte <span class="badge">À valider</span></h3>
               <p class="b13" style="margin: 0">Une proposition. Un juriste le relira avant le lancement.</p></div>
           </div>
@@ -154,7 +191,10 @@ export class PrivacyPage {
     { what: 'Votre profil, vos CV, vos lettres', note: '', why: 'Écrire vos documents', until: 'Jusqu’à ce que vous les supprimiez' },
     { what: 'Vos projets GitHub', note: 'Seulement les dépôts publics que vous choisissez, dans le compte que vous donnez', why: 'Les ajouter à votre profil et les relire', until: 'Jusqu’à la suppression du compte' },
     { what: 'Vos offres et candidatures', note: '', why: 'Suivre vos démarches', until: 'Jusqu’à ce que vous les supprimiez' },
+    { what: 'L’accès à votre Gmail', note: 'Seulement si vous le connectez. Il permet d’envoyer, jamais de lire', why: 'Envoyer vos candidatures depuis votre adresse', until: 'Jusqu’à ce que vous le déconnectiez' },
+    { what: 'Votre CV en PDF pour les candidatures par e-mail', note: '', why: 'Le joindre à vos e-mails', until: 'Jusqu’à ce que vous le retiriez' },
     { what: 'Vos entraînements et leurs rapports', note: 'À l’oral : seul le texte est gardé, jamais le son', why: 'Voir vos progrès', until: 'Jusqu’à ce que vous les supprimiez' },
+    { what: 'Vos demandes à l’équipe', note: 'Votre message et nos réponses. Sans compte : aussi l’adresse que vous donnez', why: 'Vous répondre', until: 'Jusqu’à la suppression du compte. Sans compte : 12 mois' },
     { what: 'Messages et séances avec un coach', note: '', why: 'Préparer et suivre vos séances', until: 'Jusqu’à la suppression du compte' },
   ];
 }

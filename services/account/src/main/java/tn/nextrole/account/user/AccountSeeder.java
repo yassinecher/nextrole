@@ -52,7 +52,7 @@ class AccountSeeder implements ApplicationRunner {
             if (users.findCredentials(normalized).isPresent()) {
                 return 0;
             }
-            users.insert(normalized, encoder.encode(password), displayName, role);
+            users.insert(normalized, encoder.encode(password), displayName, role, true);
             return 1;
         });
     }

@@ -14,6 +14,8 @@ interface Prefs { email: boolean; sms: boolean; phone: string | null; language: 
 const MUTABLE = [
   { kind: 'coach_message', label: 'Nouveaux messages' },
   { kind: 'practice_report', label: 'Rapports d’entraînement prêts' },
+  { kind: 'auto_apply_review', label: 'Candidatures à relire' },
+  { kind: 'auto_apply_sent', label: 'Candidatures envoyées' },
   { kind: 'coach_approved', label: 'Validation du profil coach' },
 ];
 

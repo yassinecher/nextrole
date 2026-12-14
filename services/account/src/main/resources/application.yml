@@ -64,6 +64,8 @@ nextrole:
   account:
     cookie-secure: ${COOKIE_SECURE:true}
     open-registration: ${OPEN_REGISTRATION:false}
+    # A new account opens with a code sent to its address, as soon as e-mails really leave (Brevo below).
+    verify-email: ${VERIFY_EMAIL:true}
     internal-api-key: ${INTERNAL_API_KEY:}
     jwt-private-key: ${JWT_PRIVATE_KEY:}
     jwt-public-key: ${JWT_PUBLIC_KEY:}
@@ -87,6 +89,10 @@ nextrole:
       microsoft:
         client-id: ${MICROSOFT_CLIENT_ID:}
         client-secret: ${MICROSOFT_CLIENT_SECRET:}
+    # « Connecter Gmail » (scope gmail.send only): the Google client above plus MAIL_TOKEN_KEY, which seals the tokens.
+    gmail:
+      token-key: ${MAIL_TOKEN_KEY:}
+      daily-limit: ${GMAIL_DAILY_LIMIT:20}
 
   # §7 notifications: kept in the app; e-mail and SMS only through a provider put in .env (log = nothing leaves).
   notify:
@@ -96,7 +102,11 @@ nextrole:
     email-from: ${NOTIFY_EMAIL_FROM:}
     sms-sender: ${NOTIFY_SMS_SENDER:nextrole}
     public-base-url: ${PUBLIC_BASE_URL:http://localhost:3400}
+    # The team's mailboxes: help and bugs; coaches, partnerships and the rest (empty: the same one).
     support-email: ${SUPPORT_EMAIL:}
+    contact-email: ${CONTACT_EMAIL:}
+    # E-mails a day for nextrole itself: Brevo's free plan stops at 300.
+    daily-limit: ${NOTIFY_DAILY_LIMIT:300}
 
   # Konnect sandbox only; without the demo keys in .env, payments answer 503 and the rest works.
   payments:

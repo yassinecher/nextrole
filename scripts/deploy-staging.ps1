@@ -1,15 +1,15 @@
-# Deploys to staging: k3s on the medianet VPS, https://thenextrole.tech.
+# Deploys to staging: k3s on the nextrole Azure VM (Austria East, B2als_v2, 4 GB), https://thenextrole.tech.
 # Builds the images on this PC (as deploy-local.ps1), sends them over SSH (no registry), imports them
 # into k3s, then runs Helm through an SSH tunnel to the k3s API (127.0.0.1:16443 here).
-# Never touches medianet: only the k3s namespaces of nextrole.
+# Only touches the k3s namespace nextrole.
 # Usage: ./scripts/deploy-staging.ps1                      (every service)
 #        ./scripts/deploy-staging.ps1 -Services career,web
 #        ./scripts/deploy-staging.ps1 -Services web -SkipBuild -Tag dev-20261124151533
 param([string[]]$Services = @('account', 'gateway', 'ai', 'coach', 'career', 'web'), [string]$Tag, [switch]$SkipBuild)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$server = 'yassine@4.251.193.118'
-$key = Join-Path $HOME '.ssh\medianet'
+$server = 'yassine@74.148.59.114'
+$key = Join-Path $HOME '.ssh\nextrole_azure'
 $context = 'nextrole-staging'
 $env:KUBECONFIG = Join-Path $HOME '.kube\nextrole-staging.yaml'
 $helm = Join-Path $root '.tools\bin\helm.exe'

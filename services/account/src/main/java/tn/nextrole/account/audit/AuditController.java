@@ -1,14 +1,17 @@
 package tn.nextrole.account.audit;
 
 import java.util.List;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tn.nextrole.account.support.SupportService;
 import tn.nextrole.platform.events.Event;
 import tn.nextrole.platform.events.EventHandler;
 import tn.nextrole.platform.web.ApiException;
+import tools.jackson.databind.JsonNode;
 
 /** Admin: the journal (S21), 50 lines a page, most recent first. Runs as the admin (RLS). */
 @RestController
@@ -41,9 +44,11 @@ class AuditController {
     static class AuditEntries implements EventHandler {
 
         private final AuditLog audit;
+        private final SupportService support;
 
-        AuditEntries(AuditLog audit) {
+        AuditEntries(AuditLog audit, SupportService support) {
             this.audit = audit;
+            this.support = support;
         }
 
         @Override
@@ -54,6 +59,10 @@ class AuditController {
         @Override
         public void handle(Event event) {
             audit.record(event);
+            JsonNode entry = event.payload();
+            if ("coach.applied".equals(entry.path("action").asString("")) && entry.hasNonNull("actorId")) {
+                support.coachApplied(UUID.fromString(entry.get("actorId").asString()));
+            }
         }
     }
 }

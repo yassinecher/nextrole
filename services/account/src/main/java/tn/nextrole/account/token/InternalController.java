@@ -3,6 +3,7 @@ package tn.nextrole.account.token;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tn.nextrole.account.AccountProperties;
+import tn.nextrole.account.mail.GmailService;
 import tn.nextrole.account.session.SessionService;
 import tn.nextrole.account.user.UserRepository;
 import tn.nextrole.platform.db.Rls;
@@ -56,14 +58,16 @@ class InternalController {
     private final byte[] internalKey;
     private final UserRepository users;
     private final Rls rls;
+    private final GmailService gmail;
 
     InternalController(SessionService sessions, TokenService tokens, AccountProperties properties, UserRepository users,
-                       Rls rls) {
+                       Rls rls, GmailService gmail) {
         this.sessions = sessions;
         this.tokens = tokens;
         this.properties = properties;
         this.users = users;
         this.rls = rls;
+        this.gmail = gmail;
         this.internalKey = properties.internalApiKey().getBytes(StandardCharsets.UTF_8);
     }
 
@@ -80,6 +84,34 @@ class InternalController {
         TokenService.Issued issued = tokens.issue(user.userId(), user.role(),
                 AUDIENCES.getOrDefault(body.audience(), List.of(body.audience())));
         return new ExchangeResponse(issued.token(), issued.expiresIn(), user.userId(), user.role().dbName());
+    }
+
+    record BackgroundRequest(@NotNull UUID userId, @NotBlank @Size(max = 32) String purpose) {
+    }
+
+    record BackgroundToken(String token, long expiresIn, String role) {
+    }
+
+    /**
+     * career's « Candidatures automatiques », which the person turned on: a 5-minute token made for ai only, so that the
+     * letter is written in their name and counted in their allowance. Given only while their Gmail is connected and
+     * working: that connection is the switch of the whole automation.
+     */
+    @PostMapping("/tokens/background")
+    BackgroundToken background(@RequestHeader(name = KEY_HEADER, required = false) String key,
+                               @Valid @RequestBody BackgroundRequest body) {
+        requireKey(key);
+        if (!"auto_apply".equals(body.purpose())) {
+            throw ApiException.badRequest("unknown_purpose", "Usage inconnu.");
+        }
+        UserRepository.UserRow user = rls.asSystem(() -> users.findById(body.userId()))
+                .filter(u -> "active".equals(u.status()))
+                .orElseThrow(ApiException::notFound);
+        if (!gmail.working(user.id())) {
+            throw ApiException.conflict("gmail_not_connected", "Gmail n’est pas connecté.");
+        }
+        TokenService.Issued issued = tokens.issue(user.id(), user.role(), List.of("ai"));
+        return new BackgroundToken(issued.token(), issued.expiresIn(), user.role().dbName());
     }
 
     record NamesRequest(@NotEmpty @Size(max = 500) List<UUID> ids) {

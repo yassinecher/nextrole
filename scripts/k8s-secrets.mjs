@@ -96,10 +96,20 @@ const items = [
     E2E_COACH_PASSWORD: optional('E2E_COACH_PASSWORD'),
     GOOGLE_CLIENT_ID: optional('GOOGLE_CLIENT_ID'),
     GOOGLE_CLIENT_SECRET: optional('GOOGLE_CLIENT_SECRET'),
+    // Seals the Gmail access people give. Changing it disconnects every Gmail.
+    MAIL_TOKEN_KEY: optional('MAIL_TOKEN_KEY'),
     GITHUB_CLIENT_ID: optional('GITHUB_CLIENT_ID'),
     GITHUB_CLIENT_SECRET: optional('GITHUB_CLIENT_SECRET'),
     MICROSOFT_CLIENT_ID: optional('MICROSOFT_CLIENT_ID'),
     MICROSOFT_CLIENT_SECRET: optional('MICROSOFT_CLIENT_SECRET'),
+    // nextrole's own e-mails (codes, notifications, support). Empty provider: nothing leaves.
+    NOTIFY_EMAIL_PROVIDER: optional('NOTIFY_EMAIL_PROVIDER'),
+    NOTIFY_EMAIL_FROM: optional('NOTIFY_EMAIL_FROM'),
+    BREVO_API_KEY: optional('BREVO_API_KEY'),
+    SUPPORT_EMAIL: optional('SUPPORT_EMAIL'),
+    CONTACT_EMAIL: optional('CONTACT_EMAIL'),
+    NOTIFY_DAILY_LIMIT: optional('NOTIFY_DAILY_LIMIT') || '300',
+    VERIFY_EMAIL: optional('VERIFY_EMAIL') || 'true',
   }),
   secret('nextrole', 'gateway-env', { INTERNAL_API_KEY: need('INTERNAL_API_KEY') }),
   secret('nextrole', 'ai-env', {
