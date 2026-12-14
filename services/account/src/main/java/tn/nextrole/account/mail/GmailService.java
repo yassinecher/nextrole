@@ -17,6 +17,7 @@ import java.time.ZonedDateTime;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -68,7 +69,7 @@ public class GmailService {
     }
 
     /** @param attachment at most one PDF of 3 MB */
-    public record Mail(String purpose, String to, String subject, String text, Mime.Attachment attachment) {
+    public record Mail(String purpose, String to, String subject, String text, List<Mime.Attachment> attachments) {
     }
 
     /** A refusal of the connection, as a stable code for the page the browser comes back to. */
@@ -94,6 +95,7 @@ public class GmailService {
     static final String RECONNECT = "Google a fermé l’accès à votre Gmail. Reconnectez-le pour envoyer de nouveau.";
     private static final String UNAVAILABLE = "Gmail ne répond pas pour le moment. Réessayez dans quelques minutes.";
     private static final int MAX_ATTACHMENT = 3 * 1024 * 1024;
+    static final int MAX_ATTACHMENTS = 3;
     private static final ZoneId TUNIS = ZoneId.of("Africa/Tunis");
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Logger log = LoggerFactory.getLogger(GmailService.class);
@@ -276,10 +278,10 @@ public class GmailService {
         if (text.isBlank() || text.length() > 20000) {
             throw ApiException.badRequest("bad_text", "Le message est vide ou trop long.");
         }
-        Mime.Attachment file = mail.attachment();
-        if (file != null && (file.bytes() == null || file.bytes().length == 0 || file.bytes().length > MAX_ATTACHMENT
-                || !"application/pdf".equals(file.contentType()))) {
-            throw ApiException.badRequest("bad_attachment", "La pièce jointe doit être un PDF de 3 Mo au plus.");
+        List<Mime.Attachment> files = mail.attachments() == null ? List.of() : mail.attachments();
+        if (files.size() > MAX_ATTACHMENTS || files.stream().anyMatch(f -> f.bytes() == null || f.bytes().length == 0 || f.bytes().length > MAX_ATTACHMENT
+                || !"application/pdf".equals(f.contentType()))) {
+            throw ApiException.badRequest("bad_attachment", "Les pièces jointes doivent être des PDF de 3 Mo au plus.");
         }
         Link link = link(userId).orElseThrow(() -> ApiException.conflict("gmail_not_connected", "Connectez d’abord votre Gmail."));
         if (link.brokenAt() != null) {
@@ -293,7 +295,7 @@ public class GmailService {
         String name = rls.asSystem(() -> users.findById(userId)).map(UserRepository.UserRow::displayName).orElse("");
         byte[] raw;
         try {
-            raw = Mime.build(name, link.email(), to, null, subject, text, file, ZonedDateTime.now(TUNIS));
+            raw = Mime.build(name, link.email(), to, null, subject, text, files, ZonedDateTime.now(TUNIS));
         } catch (IllegalArgumentException e) {
             throw ApiException.badRequest("bad_message", "Ce message ne peut pas partir tel quel.");
         }
@@ -313,7 +315,7 @@ public class GmailService {
         return send(userId, new Mail("test", link.email(), "Test nextrole : votre Gmail est connecté",
                 "Bonjour,\n\nCe message vient de nextrole : votre Gmail est bien connecté.\n"
                         + "nextrole peut envoyer vos candidatures depuis cette adresse, et ne lit rien dans votre boîte.\n\n"
-                        + "Vous pouvez supprimer ce message.", null));
+                        + "Vous pouvez supprimer ce message.", List.of()));
     }
 
     private String deliver(UUID userId, Link link, byte[] raw, boolean retry) {

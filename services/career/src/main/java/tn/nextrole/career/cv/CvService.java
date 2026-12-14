@@ -2,6 +2,7 @@ package tn.nextrole.career.cv;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +16,7 @@ import tn.nextrole.career.clients.AccountClient;
 import tn.nextrole.career.clients.AiClient;
 import tn.nextrole.career.cv.CvRepository.CvRow;
 import tn.nextrole.career.cv.CvRepository.Meta;
+import tn.nextrole.career.path.Experience;
 import tn.nextrole.career.profile.ProfileService;
 import tn.nextrole.platform.db.Rls;
 import tn.nextrole.platform.web.ApiException;
@@ -72,6 +74,9 @@ public class CvService {
             - entries : pour chaque entrée du profil, avec le même id : le titre, et de 2 à 4 bullets qui commencent par
               un verbe d’action, une idée chacun. Mets en gras avec **…** au plus un outil ou un résultat clé par entrée.
               Pour une formation (kind education), le titre seulement, sans bullets.
+            - type : ce qu’est chaque entrée. « Mission freelance » et « Projet client » sont du travail d’indépendant : ne les présente
+              jamais comme un emploi dans une entreprise, ni dans le titre, ni dans le résumé. Un stage reste un stage. Si tu écris des
+              années d’expérience, prends celles de « experience », avec ses mots.
             - skillGroups : les compétences du profil, rangées en 2 à 5 groupes (par exemple Langages, Frameworks, Outils).
               N’en ajoute aucune.
             Chaque texte est {"fr":"…","en":"…"}, écrit comme dans un CV.
@@ -382,6 +387,29 @@ public class CvService {
         return CvView.of(row(userId, cvId), rest);
     }
 
+    /**
+     * The CV with every text in {@code lang}: what is written in the other language only is translated once and kept, the
+     * other language as it was. As it is when the AI does not answer: {@link #language} then says which one to print.
+     */
+    public CvView inLanguage(UUID userId, CvView cv, String lang) {
+        CvView now = cv;
+        try {
+            for (int i = 0; i < 2 && !CvTree.missing(CvTree.clean(now.tree()), lang).isEmpty(); i++) {
+                now = translate(userId, cv.id(), lang, now.version());
+            }
+        } catch (ApiException e) {
+            log.warn("The CV stays as it is, not translated: {} {}", e.status(), e.code());
+        }
+        return now;
+    }
+
+    /** {@code wanted}, or the other language when more of the CV is written in it: never a CV half in each. */
+    public static String language(JsonNode tree, String wanted) {
+        String other = "en".equals(wanted) ? "fr" : "en";
+        ObjectNode clean = CvTree.clean(tree);
+        return CvTree.missing(clean, wanted).size() > CvTree.missing(clean, other).size() ? other : wanted;
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private record Written(ObjectNode tree, String aiError) {
@@ -400,13 +428,18 @@ public class CvService {
         try {
             AiClient.Result result = ai.chat("cv.write", List.of(
                             new AiClient.Message("system", WRITE_SYSTEM),
-                            new AiClient.Message("user", "Profil du candidat :\n" + CvTree.facts(profile))),
+                            new AiClient.Message("user", "Profil du candidat :\n" + CvTree.facts(profile)
+                                    + "\nexperience : " + Experience.total(null, profile, YearMonth.now()).line("fr"))),
                     4000, 0.3, true, account.nameParts(userId));
             written = result.data();
             if (written == null || !written.isObject()) {
                 log.warn("Unusable CV from the AI");
                 aiError = WRITE_FALLBACK;
                 written = null;
+            } else if (!Experience.overstated(CvTree.pick(written.get("summary"), "fr") + "\n" + CvTree.pick(written.get("summary"), "en"),
+                    Experience.total(null, profile, YearMonth.now())).isEmpty()) {
+                // Freelance years written as years inside a company: no summary rather than a false one
+                ((ObjectNode) written).remove("summary");
             }
         } catch (ApiException e) {
             log.warn("No CV from the AI: {} {}", e.status(), e.code());

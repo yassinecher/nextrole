@@ -159,7 +159,7 @@ public class SearchService {
                   @Value("${career.search.max-age-days:30}") int maxAgeDays,
                   @Value("${career.search.auto-when-empty:true}") boolean autoWhenEmpty,
                   @Value("${career.search.check-after-days:7}") int checkAfterDays) {
-        this(jobs, profiles, cvs, rls, json, new Fetcher(), apify, cron, pagesPerRun, maxAgeDays, autoWhenEmpty);
+        this(jobs, profiles, cvs, rls, json, Fetcher.shared(), apify, cron, pagesPerRun, maxAgeDays, autoWhenEmpty);
         this.checkAfterDays = Math.max(1, Math.min(checkAfterDays, 60));
     }
 
@@ -433,12 +433,9 @@ public class SearchService {
         return s == null ? "" : s;
     }
 
-    /** « Vermeg SA », « VERMEG » → « vermeg ». */
+    /** « Vermeg SA », « VERMEG » → « vermeg » ({@link Companies}). */
     static String companyKey(String name) {
-        return java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "")
-                .toLowerCase(java.util.Locale.ROOT)
-                .replaceAll("\\b(sarl|suarl|sa|sas|ltd|llc|inc|gmbh|group|groupe)\\b", " ")
-                .replaceAll("[^a-z0-9]+", " ").strip();
+        return Companies.key(name);
     }
 
     /** One offer as the career assistant reads it: what the search shows, nothing more. */
@@ -463,33 +460,69 @@ public class SearchService {
                 .toList();
     }
 
-    /** One offer « Candidatures automatiques » may answer. */
-    public record Pick(UUID id, String title, String company, String location, int score) {
+    /**
+     * One offer judged for « Candidatures automatiques »: the same offer on several sites is one, with all its copies.
+     *
+     * @param titleKey the title written one way (« developpeur java »): the same position published again is recognised
+     */
+    public record Judged(UUID id, List<UUID> copies, String title, String titleKey, String company, int score, List<String> matched,
+                         List<String> missing, OfferFilter.Verdict verdict) {
     }
 
-    /** Below this match with the CV, an offer that names skills never gets an automatic application. */
-    static final int AUTO_MIN_SCORE = 40;
+    /** The open offers of the last {@code days} days, each with the reason that leaves it out or none, the closest to the CV first. */
+    public List<Judged> judge(UUID userId, OfferFilter.Wants wants, int days) {
+        Shown me = shown(profiles.doc(userId), cvs.find(userId).map(CvService.CvView::tree).orElse(null));
+        String text = Facts.norm(me.text());
+        Facts.Terms terms = Facts.terms(Facts.vocabulary(me.skills()));
+        LocalDate since = LocalDate.now(TUNIS).minusDays(days);
+        List<Judged> out = new ArrayList<>();
+        for (Prepared p : prepared()) {
+            JobRepository.Job j = p.lead();
+            if (!"all".equals(wants.zone()) && !wants.zone().equals(j.zone()) || p.published().isBefore(since)) {
+                continue;
+            }
+            Facts.Match m = Facts.match(p.offer(), j.title(), text, wants.jobs(), terms);
+            String place = p.copies().stream().map(x -> nz(x.location())).filter(l -> !l.isBlank()).findFirst().orElse("");
+            OfferFilter.Verdict v = OfferFilter.check(wants, new OfferFilter.Seen(j.title(), nz(j.employmentType()), j.zone(), p.contracts(),
+                    p.remote(), p.facts(), p.offer().text(), place, m));
+            out.add(new Judged(j.id(), p.copies().stream().map(JobRepository.Job::id).toList(), j.title(), Duplicates.title(j.title()),
+                    nz(j.company()), m.score(), m.matched(), m.missing(), v));
+        }
+        out.sort(Comparator.comparingInt(Judged::score).reversed());
+        return out;
+    }
 
-    /**
-     * The offers of the last two weeks for « Candidatures automatiques », in the order of the offers page: the title close
-     * to one of the chosen jobs, the CV matching well enough (an offer that names no skill is judged on its title alone),
-     * the contract and the place as chosen. Offers already in the person's applications are left out. zone: tunisia or all.
-     */
-    public List<Pick> forAutoApply(UUID userId, String zone, List<String> keywords, List<String> cities, List<String> contracts,
-                                   Map<UUID, UUID> applied, int limit) {
-        Filters f = new Filters("all".equals(zone) ? "all" : "tunisia", "all", "", "best", 14, false, "", true, "", "", More.NONE);
-        List<String> places = cities.stream().map(Text::words).filter(w -> !w.isBlank()).toList();
-        boolean remoteOk = places.stream().anyMatch(p -> REMOTE_WORDS.contains(p) || p.startsWith("teletravail"));
-        return forCandidate(userId, f, 0, 400, applied).items().stream()
-                .filter(r -> r.applicationId() == null)
-                .filter(r -> r.score() >= AUTO_MIN_SCORE || (r.matched().isEmpty() && r.missing().isEmpty()))
-                .filter(r -> keywords.isEmpty() ? r.fits() : Text.relevant(r.title(), keywords))
-                .filter(r -> contracts.isEmpty() || r.contracts().isEmpty() || r.contracts().stream().anyMatch(contracts::contains))
-                .filter(r -> places.isEmpty() || (remoteOk && r.remote())
-                        || places.stream().anyMatch(p -> (" " + Text.words(nz(r.location())) + " ").contains(" " + p + " ")))
-                .limit(limit)
-                .map(r -> new Pick(r.id(), r.title(), r.company(), r.location(), r.score()))
-                .toList();
+    /** The title of an offer written one way, to recognise the same position. */
+    public static String titleKey(String title) {
+        return Duplicates.title(title);
+    }
+
+    /** What the profile and the CV say of a person's skills: their names, and every line that may name one. */
+    private record Shown(List<String> skills, String text) {
+    }
+
+    private static Shown shown(JsonNode profile, JsonNode cv) {
+        List<String> own = new ArrayList<>();
+        profile.path("skills").forEach(s -> own.add(s.path("name").asString("")));
+        StringBuilder text = new StringBuilder();
+        own.forEach(s -> text.append(s).append('\n'));
+        for (JsonNode e : profile.path("entries")) {
+            text.append(e.path("title").asString("")).append('\n').append(e.path("text").asString("")).append('\n');
+            e.path("tools").forEach(t -> text.append(t.asString("")).append('\n'));
+            e.path("bullets").forEach(t -> text.append(t.asString("")).append('\n'));
+        }
+        if (cv != null) {
+            for (JsonNode s : cv.path("sections")) {
+                for (JsonNode i : s.path("items")) {
+                    i.path("terms").forEach(t -> {
+                        own.add(CvTree.pick(t, "fr"));
+                        text.append(CvTree.pick(t, "fr")).append('\n');
+                    });
+                    i.path("bullets").forEach(b -> text.append(CvTree.pick(b.get("text"), "fr")).append('\n'));
+                }
+            }
+        }
+        return new Shown(own, text.toString());
     }
 
     /** The offers of the last weeks, ranked against the candidate's CV and profile (S02, S25). */
@@ -515,26 +548,7 @@ public class SearchService {
         Set<UUID> inTitle = new java.util.HashSet<>();
         JsonNode profile = profiles.doc(userId);
         JsonNode cv = cvs.find(userId).map(CvService.CvView::tree).orElse(null);
-        List<String> own = new ArrayList<>();
-        profile.path("skills").forEach(s -> own.add(s.path("name").asString("")));
-        StringBuilder text = new StringBuilder();
-        own.forEach(s -> text.append(s).append('\n'));
-        for (JsonNode e : profile.path("entries")) {
-            text.append(e.path("title").asString("")).append('\n').append(e.path("text").asString("")).append('\n');
-            e.path("tools").forEach(t -> text.append(t.asString("")).append('\n'));
-            e.path("bullets").forEach(t -> text.append(t.asString("")).append('\n'));
-        }
-        if (cv != null) {
-            for (JsonNode s : cv.path("sections")) {
-                for (JsonNode i : s.path("items")) {
-                    i.path("terms").forEach(t -> {
-                        own.add(CvTree.pick(t, "fr"));
-                        text.append(CvTree.pick(t, "fr")).append('\n');
-                    });
-                    i.path("bullets").forEach(b -> text.append(CvTree.pick(b.get("text"), "fr")).append('\n'));
-                }
-            }
-        }
+        Shown me = shown(profile, cv);
         List<String> targets = new ArrayList<>();
         for (String k : List.of("target", "alsoOpen")) {
             for (String part : profile.path(k).asString("").split("[,;/]")) {
@@ -560,7 +574,7 @@ public class SearchService {
         Map<String, Integer> perLang = new HashMap<>();
         Map<String, Integer> perSkill = new HashMap<>();
         int[] stated = new int[3];
-        List<String> vocab = Facts.vocabulary(own);
+        List<String> vocab = Facts.vocabulary(me.skills());
         LocalDate today = LocalDate.now(TUNIS);
         String source = f.source() == null ? "" : f.source().strip();
         Map<String, Integer> perSource = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -573,7 +587,7 @@ public class SearchService {
         List<String> whereWords = new ArrayList<>(Text.queryWords(f.where()));
         boolean whereRemote = whereWords.removeIf(w -> REMOTE_WORDS.contains(w) || w.startsWith("teletravail"));
         whereWords.removeIf(w -> w.equals("en") || w.equals("ou"));
-        String candidate = Facts.norm(text.toString());
+        String candidate = Facts.norm(me.text());
         Facts.Terms terms = Facts.terms(vocab);
         List<Ranked> ranked = new ArrayList<>();
         Map<UUID, List<UUID>> copies = new HashMap<>();

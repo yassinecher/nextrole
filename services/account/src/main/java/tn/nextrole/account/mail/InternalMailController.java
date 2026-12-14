@@ -4,7 +4,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,10 +29,27 @@ class InternalMailController {
     record StatusView(boolean available, boolean connected, boolean broken, int sentToday, int dailyLimit) {
     }
 
-    /** @param attachmentBase64 one PDF, 3 MB at most */
+    /** One PDF, 3 MB at most. */
+    record FileBody(@NotBlank @Size(max = 160) String name, @NotBlank @Size(max = 4_400_000) String base64) {
+    }
+
+    /**
+     * @param attachments      the CV, then the letter
+     * @param attachmentName   with {@code attachmentBase64}: the one file of a career deployed before {@code attachments}, so
+     *                         that no mail leaves without its CV while the two versions run side by side
+     */
     record SendRequest(@NotNull UUID userId, @NotBlank @Size(max = 20) String purpose, @NotBlank @Size(max = 254) String to,
                        @NotBlank @Size(max = 300) String subject, @NotBlank @Size(max = 20000) String text,
+                       @Size(max = GmailService.MAX_ATTACHMENTS) List<@Valid @NotNull FileBody> attachments,
                        @Size(max = 160) String attachmentName, @Size(max = 4_400_000) String attachmentBase64) {
+
+        List<FileBody> files() {
+            if (attachments != null && !attachments.isEmpty()) {
+                return attachments;
+            }
+            return attachmentBase64 == null || attachmentBase64.isBlank() ? List.of()
+                    : List.of(new FileBody(attachmentName == null || attachmentName.isBlank() ? "CV.pdf" : attachmentName, attachmentBase64));
+        }
     }
 
     record Sent(String id) {
@@ -55,18 +74,14 @@ class InternalMailController {
     @PostMapping("/internal/gmail/send")
     Sent send(@RequestHeader(name = InternalKey.HEADER, required = false) String presented, @Valid @RequestBody SendRequest body) {
         key.require(presented);
-        Mime.Attachment attachment = null;
-        if (body.attachmentBase64() != null && !body.attachmentBase64().isBlank()) {
-            byte[] bytes;
+        List<Mime.Attachment> files = new ArrayList<>();
+        for (FileBody f : body.files()) {
             try {
-                bytes = Base64.getDecoder().decode(body.attachmentBase64());
+                files.add(new Mime.Attachment(f.name(), "application/pdf", Base64.getDecoder().decode(f.base64())));
             } catch (IllegalArgumentException e) {
                 throw ApiException.badRequest("bad_attachment", "La pièce jointe n’est pas lisible.");
             }
-            String name = body.attachmentName() == null || body.attachmentName().isBlank() ? "CV.pdf" : body.attachmentName();
-            attachment = new Mime.Attachment(name, "application/pdf", bytes);
         }
-        return new Sent(gmail.send(body.userId(),
-                new GmailService.Mail(body.purpose(), body.to(), body.subject(), body.text(), attachment)));
+        return new Sent(gmail.send(body.userId(), new GmailService.Mail(body.purpose(), body.to(), body.subject(), body.text(), files)));
     }
 }

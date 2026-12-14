@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import tn.nextrole.career.path.PathService;
 import tn.nextrole.platform.security.ActorContext;
 
 /** The signed-in candidate's applications (S07, S31, S06, S51, S33, S32). */
@@ -58,9 +59,11 @@ class ApplicationController {
     }
 
     private final ApplicationService applications;
+    private final PathService paths;
 
-    ApplicationController(ApplicationService applications) {
+    ApplicationController(ApplicationService applications, PathService paths) {
         this.applications = applications;
+        this.paths = paths;
     }
 
     private static UUID me() {
@@ -121,6 +124,18 @@ class ApplicationController {
         return applications.saveLetter(me(), id, b.text());
     }
 
+    /** What the offer asks for, how well the CV shows it, and the questions about the gaps. */
+    @GetMapping("/{id}/questions")
+    ApplicationService.Questions questions(@PathVariable UUID id) {
+        return applications.questions(me(), id);
+    }
+
+    /** The answers go to /api/career/paths/questions/…: one list of questions for the whole profile. */
+    @PostMapping("/{id}/questions")
+    ApplicationService.Questions ask(@PathVariable UUID id) {
+        return applications.ask(me(), id);
+    }
+
     @PostMapping("/{id}/follow-up")
     ApplicationService.Detail followUp(@PathVariable UUID id, @Valid @RequestBody(required = false) FollowUpBody b) {
         FollowUpBody f = b == null ? new FollowUpBody(null, null, null) : b;
@@ -137,9 +152,10 @@ class ApplicationController {
         return applications.prep(me(), id);
     }
 
-    /** coach reads the offer with the candidate's own token, to train on it (S32). */
+    /** coach reads the offer with the candidate's own token, to train on it (S32); the id of a job of « Mes métiers » works too. */
     @GetMapping("/{id}/offer")
     ApplicationService.OfferForPractice forPractice(@PathVariable UUID id) {
-        return applications.forPractice(id);
+        return applications.forPractice(id).orElseGet(() -> new ApplicationService.OfferForPractice(id, paths.title(me(), id), null, null,
+                paths.asOffer(me(), id), "fr", true));
     }
 }

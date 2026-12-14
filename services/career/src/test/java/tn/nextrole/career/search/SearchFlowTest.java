@@ -67,6 +67,8 @@ class SearchFlowTest extends ServiceIntegrationTest {
     @Autowired
     JobRepository jobs;
     @Autowired
+    CompanyRepository companies;
+    @Autowired
     ProfileService profiles;
     @Autowired
     CvService cvs;
@@ -230,6 +232,120 @@ class SearchFlowTest extends ServiceIntegrationTest {
         asked.clear();
         rls.asSystem(() -> search.checkOpen(new Sources.Budget(80, notes::add), notes::add));
         assertThat(asked).noneMatch(u -> u.contains(tag));
+    }
+
+    /** The web search: for a company whose site says nothing, counted, at most once in two months, and quiet after a refusal. */
+    @Test
+    void aWebSearchIsMadeOnceForACompanyWithoutAddress() {
+        tag = UUID.randomUUID().toString().substring(0, 8);
+        String found = "Zorkan" + tag;
+        String silent = "Mirvel" + tag;
+        String general = "Daltor" + tag;
+        Fetcher net = new Fetcher(new Fetcher.Transport() {
+            @Override
+            public Fetcher.Response get(URI uri, String accept) {
+                if (uri.toString().contains("groupe-zorkan" + tag + ".tn/carrieres")) {
+                    return new Fetcher.Response(200, null, "text/html", ("<html><title>Zorkan" + tag + "</title><p>Tunis. Envoyez votre CV à recrutement@groupe-zorkan"
+                            + tag + ".tn</p></html>").getBytes(StandardCharsets.UTF_8));
+                }
+                return new Fetcher.Response(404, null, "text/plain", new byte[0]);
+            }
+
+            @Override
+            public InetAddress[] resolve(String host) throws java.net.UnknownHostException {
+                return new InetAddress[] {InetAddress.getByAddress(host, new byte[] {93, (byte) 184, (byte) 216, 34})};
+            }
+        }, 0);
+        List<JsonNode> asked = new CopyOnWriteArrayList<>();
+        boolean[] refuses = {false};
+        WebSearch.Transport tavily = request -> {
+            asked.add(JSON.readTree(bodyOf(request)));
+            assertThat(request.uri()).hasToString("https://api.tavily.com/search");
+            if (refuses[0]) {
+                throw new IOException("réponse 432");
+            }
+            return bodyOf(request).contains(found) ? "{\"results\":[{\"url\":\"https://www.groupe-zorkan" + tag + ".tn/carrieres\",\"title\":\"" + found
+                    + "\",\"content\":\"Rejoignez-nous\"}]}" : "{\"results\":[]}";
+        };
+        CompanyContacts off = contacts(net, new WebSearch("tavily", "", 9000, companies, rls, null, tavily));
+        CompanyContacts on = contacts(net, new WebSearch("tavily", "k", 9000, companies, rls, null, tavily));
+
+        // Without a key: the company's site alone, nothing is asked
+        assertThat(off.search(found).status()).isEqualTo("no_site");
+        assertThat(asked).isEmpty();
+
+        // The key arrives: a company read the same day gets its web search at once, and no second one when the first gives the address
+        CompanyContacts.Company company = on.search(found);
+        assertThat(company.best().email()).isEqualTo("recrutement@groupe-zorkan" + tag + ".tn");
+        assertThat(company.site()).isEqualTo("https://www.groupe-zorkan" + tag + ".tn/");
+        assertThat(asked).hasSize(1);
+        assertThat(asked.getFirst().path("query").asString()).isEqualTo("\"" + found + "\" recrutement RH email Tunisie");
+        assertThat(asked.getFirst().path("country").asString()).isEqualTo("tunisia");
+        assertThat(asked.getFirst().path("search_depth").asString()).as("one credit").isEqualTo("basic");
+        on.search(found);
+        assertThat(asked).hasSize(1);
+
+        // Nothing on the web either: two searches for someone who asks, then none for two months
+        assertThat(on.search(silent).best()).isNull();
+        assertThat(asked).hasSize(3);
+        on.search(silent);
+        assertThat(asked).hasSize(3);
+
+        // At night: one search, only for a company here that has no address at all
+        rls.asSystem(() -> {
+            job("night", "Keejob", "Comptable", "Nuitor" + tag, "Tunis", "Sans adresse.", false, 0, null);
+            job("general", "Keejob", "Comptable", general, "Tunis", "Contact : info@daltor" + tag + ".tn", false, 0, null);
+        });
+        asked.clear();
+        on.pass();
+        assertThat(asked.stream().filter(q -> q.toString().contains("Nuitor" + tag))).hasSize(1);
+        assertThat(asked.stream().filter(q -> q.toString().contains(general))).isEmpty();
+        asked.clear();
+        on.pass();
+        assertThat(asked.stream().filter(q -> q.toString().contains(tag))).isEmpty();
+
+        // A refusal (wrong key, the provider's limit): not counted as a search of this company, and nothing is asked for an hour
+        refuses[0] = true;
+        assertThat(on.search(general).best().email()).isEqualTo("info@daltor" + tag + ".tn");
+        on.search(general);
+        assertThat(asked).hasSize(1);
+        refuses[0] = false;
+        assertThat(contacts(net, new WebSearch("tavily", "k", 9000, companies, rls, null, tavily)).search(general)).isNotNull();
+        assertThat(asked).as("asked again once the pause is over").hasSize(3);
+
+        // The month's number is reached: the site alone
+        assertThat(contacts(net, new WebSearch("tavily", "k", 1, companies, rls, null, tavily)).search("Pluvor" + tag).status()).isEqualTo("no_site");
+        assertThat(asked).hasSize(3);
+    }
+
+    private CompanyContacts contacts(Fetcher net, WebSearch web) {
+        return new CompanyContacts(companies, jobs, rls, net, web, 200, true);
+    }
+
+    private static String bodyOf(java.net.http.HttpRequest request) {
+        var body = java.net.http.HttpResponse.BodySubscribers.ofString(StandardCharsets.UTF_8);
+        request.bodyPublisher().orElseThrow().subscribe(new java.util.concurrent.Flow.Subscriber<>() {
+            @Override
+            public void onSubscribe(java.util.concurrent.Flow.Subscription s) {
+                body.onSubscribe(s);
+            }
+
+            @Override
+            public void onNext(java.nio.ByteBuffer b) {
+                body.onNext(List.of(b));
+            }
+
+            @Override
+            public void onError(Throwable t) {
+                body.onError(t);
+            }
+
+            @Override
+            public void onComplete() {
+                body.onComplete();
+            }
+        });
+        return body.getBody().toCompletableFuture().join();
     }
 
     // ---------------------------------------------------------------- helpers

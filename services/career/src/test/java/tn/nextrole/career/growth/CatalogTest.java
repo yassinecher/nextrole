@@ -15,12 +15,12 @@ class CatalogTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Set<String> ISSUERS = Set.of("AWS", "Microsoft", "NVIDIA", "Google Cloud", "Cisco", "Oracle", "CompTIA",
-            "Red Hat");
+            "Red Hat", "ISTQB", "The Linux Foundation", "HashiCorp", "Scrum.org", "freeCodeCamp", "Kaggle", "MongoDB", "Databricks");
 
     @Test
     void theRepositoryFileIsValid() {
         List<Catalog.Entry> all = new Catalog().all();
-        assertThat(all).hasSizeBetween(25, 40);
+        assertThat(all).hasSizeBetween(50, 90);
         for (Catalog.Entry e : all) {
             assertThat(e.url()).as(e.id()).startsWith("https://");
             assertThat(ISSUERS).as(e.id()).contains(e.issuer());

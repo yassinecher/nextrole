@@ -38,10 +38,11 @@ interface Home {
               <button class="btn btn-ghost btn-sm" type="button" (click)="more.set(!more())" [attr.aria-expanded]="more()">{{ more() ? 'Moins d’options' : 'Plus d’options' }}</button></div>
             <label class="field"><span class="lbl">Questions</span>
               <span class="sel"><select name="source" [(ngModel)]="source">
+                @for (j of jobs(); track j.id) { <option [value]="'offer:' + j.id">Pour un métier : {{ j.title }}</option> }
                 @for (o of offers(); track o.id) { <option [value]="'offer:' + o.id">Pour une offre : {{ o.title }}@if (o.company) { · {{ o.company }} }</option> }
                 <option value="general">Entretien général (questions classiques)</option>
               </select><svg nrIcon="chevron-down"></svg></span>
-              <span class="hint">{{ source.startsWith('offer:') ? 'Les questions partent de l’offre et de votre CV.' : 'Des questions classiques d’entretien.' }}
+              <span class="hint">{{ forJob() ? 'Les questions partent de ce que demande ce métier et de votre CV.' : source.startsWith('offer:') ? 'Les questions partent de l’offre et de votre CV.' : 'Des questions classiques d’entretien.' }}
                 Pour vos propres questions : <a routerLink="/app/entrainement/questions">Mes questions</a>.</span></label>
             <div class="field"><span class="lbl">Langue de l’entretien</span>
               <div class="seg" role="group" aria-label="Langue de l’entretien" style="flex-wrap: wrap; height: auto">
@@ -212,6 +213,8 @@ export class PracticeHome {
     { v: 'video' as const, label: 'Vidéo (caméra et micro)', icon: 'video' as const, text: 'Comme un entretien en visio. La vidéo reste dans ce navigateur.' },
   ];
   protected readonly offers = signal<{ id: string; title: string; company: string }[]>([]);
+  /** The jobs of « Mes métiers » the person aims at: a session may be about one of them, without any offer. */
+  protected readonly jobs = signal<{ id: string; title: string }[]>([]);
   protected language: SessionLang = 'fr';
   protected style: Style = 'guided';
   protected readonly european: { v: SessionLang; label: string }[] = [
@@ -248,7 +251,13 @@ export class PracticeHome {
   constructor() {
     void this.load();
     this.api.get<Exercise[]>('/api/coach/exercises').then((list) => this.exercises.set(list), () => this.exercises.set([]));
-    const wanted = inject(ActivatedRoute).snapshot.queryParamMap.get('offre');
+    const query = inject(ActivatedRoute).snapshot.queryParamMap;
+    const wanted = query.get('offre');
+    const job = query.get('metier');
+    this.api.get<{ paths: { id: string; title: string; status: string }[] }>('/api/career/paths').then((b) => {
+      this.jobs.set(b.paths.filter((p) => p.status === 'chosen' || p.id === job));
+      if (job && b.paths.some((p) => p.id === job)) this.source = 'offer:' + job;
+    }, () => undefined);
     this.api.get<{ items: { id: string; title: string; company: string; stage: string }[] }>('/api/career/applications').then((l) => {
       const open = l.items.filter((a) => a.stage !== 'rejected' && a.stage !== 'dropped').slice(0, 30);
       this.offers.set(open);
@@ -278,6 +287,10 @@ export class PracticeHome {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected forJob(): boolean {
+    return this.jobs().some((j) => this.source === 'offer:' + j.id);
   }
 
   private async load(): Promise<void> {

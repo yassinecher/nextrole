@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import tn.nextrole.platform.db.Rls;
 import tn.nextrole.platform.web.ApiException;
+import tools.jackson.databind.JsonNode;
 
 /**
  * §7: writes the notifications and the user's choices. A notification is always kept in the app; an e-mail or an SMS
@@ -52,6 +53,11 @@ public class Notifier {
      * kind the user turned off writes nothing. Returns the id, or null.
      */
     public UUID notify(UUID userId, String kind, Map<String, String> params, String link) {
+        return notify(userId, kind, params, link, null);
+    }
+
+    /** @param details the rows of a report, for its e-mail only; null for every other kind */
+    UUID notify(UUID userId, String kind, Map<String, String> params, String link, JsonNode details) {
         if (!Texts.KINDS.contains(kind)) {
             log.warn("Unknown notification kind {}", kind);
             return null;
@@ -73,8 +79,9 @@ public class Notifier {
                 return null;
             }
             Texts.Text text = Texts.of(kind, p.language(), params == null ? Map.of() : params);
-            UUID id = jdbc.sql("insert into notify.notifications (user_id, kind, title, body, link) values (?, ?, ?, ?, ?) returning id")
-                    .params(userId, kind, text.title(), text.body(), safeLink).query(UUID.class).single();
+            String rows = details != null && details.isArray() && !details.isEmpty() ? details.toString() : null;
+            UUID id = jdbc.sql("insert into notify.notifications (user_id, kind, title, body, link, details) values (?, ?, ?, ?, ?, cast(? as jsonb)) returning id")
+                    .params(userId, kind, text.title(), text.body(), safeLink, rows == null || rows.length() > 50_000 ? null : rows).query(UUID.class).single();
             if (p.email() && !"off".equals(properties.emailProvider()) && !"test".equals(kind) && !Texts.APP_ONLY.contains(kind)) {
                 delivery(id, "email");
             }

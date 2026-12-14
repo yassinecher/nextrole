@@ -33,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class Fetcher {
 
-    static final String USER_AGENT = "nextrole/0.1 (job search for job seekers; low volume)";
+    static final String USER_AGENT = "nextrole/0.1 (+https://thenextrole.tech; job search for job seekers; low volume)";
     private static final List<String> AGENTS = List.of("nextrole", "ClaudeBot", "anthropic-ai", "GPTBot", "CCBot",
             "Google-Extended", "PerplexityBot");
     private static final int MAX_BYTES = 5_000_000;
@@ -84,6 +84,15 @@ class Fetcher {
 
     Fetcher() {
         this(httpTransport(), 1000);
+    }
+
+    private static final class Shared {
+        private static final Fetcher ONE = new Fetcher();
+    }
+
+    /** The one every reader uses: one request a second per site, whoever asks. */
+    static Fetcher shared() {
+        return Shared.ONE;
     }
 
     Fetcher(Transport transport, long gapMillis) {

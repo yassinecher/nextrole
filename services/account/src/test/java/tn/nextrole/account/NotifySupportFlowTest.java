@@ -149,6 +149,30 @@ class NotifySupportFlowTest extends AccountIntegrationTest {
         return "Bearer " + token;
     }
 
+    /** career sends the facts of the day's applications: the e-mail lists them, the app keeps one short line. */
+    @Test
+    void theReportOfTheApplicationsLeavesWithItsDetails() {
+        String mail = "rapport-" + UUID.randomUUID().toString().substring(0, 8) + "@example.test";
+        String user = tokenFor(registerFrom("10.20.30.42", mail, "un-mot-de-passe-long"), "account");
+        String userId = claims(user).get("sub").asString();
+        EventHandler asked = handlers.stream().filter(h -> h.type().equals(Event.Types.NOTIFY)).findFirst().orElseThrow();
+        rls.asSystem(() -> asked.handle(new Event(UUID.randomUUID(), Event.Types.NOTIFY, OffsetDateTime.now(), JSON.readTree("""
+                {"userId":"%s","kind":"auto_apply_sent","params":{"count":"1"},"link":"/app/candidatures/auto",
+                 "applications":[{"title":"Développeur Java","company":"Vermeg","status":"sent","at":"2026-12-14T09:40:00+01:00","to":"rh@vermeg.test",
+                  "url":"https://jobs.test/1","cv":"tailored","version":3,"letter":true}]}""".formatted(userId)))));
+        JsonNode item = read(get("/api/account/notifications", "Authorization", bearer(user))).get("items").get(0);
+        assertThat(item.get("title").asString()).isEqualTo("Vos candidatures du jour");
+        assertThat(item.get("body").asString()).isEqualTo("Candidatures envoyées : 1.");
+        assertThat(item.has("details")).isFalse();
+        int before = BREVO.emails.size();
+        while (dispatcher.round() > 0) { }
+        assertThat(mailsTo(mail, before)).singleElement().satisfies(m -> {
+            assertThat(m.get("htmlContent").asString()).contains("Développeur Java · Vermeg", "rh@vermeg.test", "href=\"https://jobs.test/1\"",
+                    "/app/candidatures/auto");
+            assertThat(m.get("textContent").asString()).contains("Envoyée le 14/12 à 09:40 à rh@vermeg.test");
+        });
+    }
+
     @Test
     void notificationsFollowTheUsersChoicesAndSupportAnswersReachThem() {
         String mail = "aide-" + UUID.randomUUID().toString().substring(0, 8) + "@example.test";

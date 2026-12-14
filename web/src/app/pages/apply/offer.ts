@@ -6,12 +6,13 @@ import { Icon } from '../../core/icons';
 import { Ask, Confirm } from '../../core/modal';
 import { Lang } from '../career/model';
 import { ApplicationBase } from './base';
+import { OfferQuestions } from './offer-questions';
 import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind, STAGES, Stage, scored } from './model';
 
 /** S06: one offer, its tracking, its text, its CV of one page and its letter. Nothing is sent from here. */
 @Component({
   selector: 'nr-offer',
-  imports: [FormsModule, RouterLink, Icon, Confirm],
+  imports: [FormsModule, RouterLink, Icon, Confirm, OfferQuestions],
   styleUrl: '../../../design/boards/S06-offer.css',
   template: `
     <main class="main">
@@ -138,16 +139,15 @@ import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind, STAGES, Stage, sco
               <button class="btn btn-primary" type="button" [disabled]="!!busy()" (click)="saveTrack()">Enregistrer</button>
             </section>
 
-            <section class="card" aria-labelledby="h-match">
+            @if (a.source !== 'spontaneous') { <section class="card" aria-labelledby="h-match">
               <h2 class="h16" id="h-match">Ce que l’offre demande</h2>
               @if (scored(a.match)) {
                 <p class="b13"><b class="d28" style="font-size: 28px">{{ a.match.score }}&nbsp;%</b>&ngsp;<span class="c-sec">de correspondance avec votre CV</span></p>
               } @else if (!a.match.matched.length && !a.match.missing.length) {
                 <p class="b13 c-sec">L’offre ne cite aucune compétence précise.</p>
               }
-              @if (a.match.matched.length) { <p class="c11"><b>Dans votre CV :</b> {{ a.match.matched.join(', ') }}</p> }
-              @if (a.match.missing.length) { <p class="c11"><b>Absent :</b> {{ a.match.missing.join(', ') }}</p> }
-            </section>
+              <nr-offer-questions [applicationId]="a.id" [made]="a.cvMadeAt" />
+            </section> }
 
             <section class="card" aria-labelledby="h-prep">
               <h2 class="h16" id="h-prep">Préparer l’entretien</h2>

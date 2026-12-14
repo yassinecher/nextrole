@@ -40,31 +40,38 @@ class PathRulesTest {
         assertThat(Evidence.same("Java", "JavaScript")).isFalse();
     }
 
+    private static Experience.Total employed(double years) {
+        return new Experience.Total(years, years, 0, 0, 0);
+    }
+
     @Test
     void theYearsComeFromTheDatesAndAnInternshipCountsForHalf() {
         YearMonth today = YearMonth.of(2026, 12);
-        assertThat(Experience.months("02/2026 – 08/2026", "Développeur", today)).isEqualTo(7);
-        assertThat(Experience.months("02/2026 – 08/2026", "Stagiaire PFE", today)).isEqualTo(3.5);
-        assertThat(Experience.months("Depuis janvier 2025", "Développeur", today)).isEqualTo(24);
-        assertThat(Experience.months("2021 - 2023", "Développeur", today)).isEqualTo(24);
-        assertThat(Experience.months("", "Développeur", today)).isZero();
+        assertThat(Experience.months("02/2026 – 08/2026", today)).hasSize(7);
+        assertThat(Experience.months("Depuis janvier 2025", today)).hasSize(24);
+        assertThat(Experience.months("2021 - 2023", today)).hasSize(24);
+        assertThat(Experience.months("2021", today)).hasSize(6);
+        assertThat(Experience.months("8 ans", today)).hasSize(96);
+        assertThat(Experience.months("", today)).isEmpty();
+        assertThat(Experience.total(null, JSON.readTree("""
+                {"entries":[{"kind":"job","title":"Stagiaire PFE","dates":"01/2026 - 12/2026"}]}"""), today).development()).isEqualTo(0.5);
         JsonNode profile = JSON.readTree("""
                 {"entries":[{"kind":"job","title":"Développeur","dates":"01/2024 - 12/2025"},{"kind":"project","title":"X","dates":"2010 - 2020"}]}""");
-        assertThat(Experience.years(null, profile, today)).isEqualTo(2.0);
+        assertThat(Experience.total(null, profile, today).development()).isEqualTo(2.0);
     }
 
     @Test
     void theReadinessIsComputedAndNeverHidesAJob() {
         List<Readiness.Need> java = List.of(new Readiness.Need("Java", true), new Readiness.Need("Spring Boot", true),
                 new Readiness.Need("SQL", true), new Readiness.Need("REST", true), new Readiness.Need("Docker", false));
-        Readiness.Result ready = Readiness.of(java, ME, 1, 1, Map.of("Java", 12));
+        Readiness.Result ready = Readiness.of(java, ME, employed(1), 1, Map.of("Java", 12));
         assertThat(ready.level()).isEqualTo(Readiness.Level.ready);
         assertThat(ready.score()).isEqualTo(100);
         assertThat(ready.needs().getFirst().offers()).isEqualTo(12);
 
         List<Readiness.Need> ml = List.of(new Readiness.Need("Python", true), new Readiness.Need("Machine Learning", true),
                 new Readiness.Need("Statistiques", true), new Readiness.Need("Pandas", true), new Readiness.Need("SQL", false));
-        Readiness.Result far = Readiness.of(ml, ME, 0.5, 1, Map.of());
+        Readiness.Result far = Readiness.of(ml, ME, employed(0.5), 1, Map.of());
         assertThat(far.level()).isEqualTo(Readiness.Level.long_term);
         assertThat(far.missing()).extracting(Readiness.Row::name).containsExactly("Python", "Machine Learning", "Statistiques", "Pandas");
 
@@ -106,10 +113,55 @@ class PathRulesTest {
     }
 
     @Test
+    void severalAnswersMakeOneList() {
+        JsonNode near = JSON.readTree("""
+                {"paths":[{"title":"Développeur Full Stack","why":"","keywords":["Full Stack Developer"],"core":["Java","Angular","SQL"],"useful":["Docker","java"]}],
+                 "questions":[]}""");
+        JsonNode beside = JSON.readTree("""
+                {"paths":[{"title":"Full Stack Developer","core":["Java","Angular","SQL"]},{"title":"Ingénieur QA","core":["Tests unitaires","Selenium","SQL"]}],
+                 "questions":[{"key":"qa","question":"Avez-vous déjà écrit des tests Selenium ?","why":"","kind":"skill"}]}""");
+        Analysis.Read read = Analysis.read(Analysis.joined(List.of(near, beside)), FACTS, Facts.vocabulary(List.of()), ME, List.of(), null);
+        assertThat(read.paths()).extracting(Analysis.Path::title).as("the same job in English is not a second one")
+                .containsExactly("Développeur Full Stack", "Ingénieur QA");
+        assertThat(read.paths().getFirst().needs()).containsExactly(new Readiness.Need("Java", true), new Readiness.Need("Angular", true),
+                new Readiness.Need("SQL", true), new Readiness.Need("Docker", false));
+        assertThat(read.questions()).hasSize(1);
+        assertThat(Analysis.joined(List.of()).path("paths")).isEmpty();
+    }
+
+    @Test
+    void twoNamesOfOneJobAreOneJob() {
+        StringBuilder b = new StringBuilder("{\"paths\":[");
+        for (String title : List.of("Développeur Back-end Java / Spring Boot", "Ingénieur Backend Java / Spring Boot", "Ingénieur logiciel", "Architecte logiciel",
+                "Développeur Python", "DevOps Engineer", "Ingénieur DevOps / Plateforme")) {
+            b.append("{\"title\":\"").append(title).append("\",\"core\":[\"Linux/Shell\",\"Infrastructure as Code (Terraform/Ansible/Pulumi)\",\"AWS/GCP\"]},");
+        }
+        JsonNode ai = JSON.readTree(b.substring(0, b.length() - 1) + "]}");
+        Analysis.Read read = Analysis.read(ai, FACTS, Facts.vocabulary(List.of()), ME, List.of(), null);
+        assertThat(read.paths()).extracting(Analysis.Path::title).containsExactly("Développeur Back-end Java / Spring Boot", "Ingénieur logiciel",
+                "Architecte logiciel", "Développeur Python", "DevOps Engineer");
+        assertThat(read.paths().get(3).needs()).extracting(Readiness.Need::name).as("the technology of the title is asked for first")
+                .containsExactly("Python", "Linux/Shell", "Infrastructure as Code", "AWS/GCP");
+        assertThat(Analysis.read(ai, FACTS, Facts.vocabulary(List.of()), ME, List.of("developpeur-java", "ingenieur-devops"), null).paths())
+                .extracting(Analysis.Path::title).containsExactly("Ingénieur logiciel", "Architecte logiciel", "Développeur Python");
+    }
+
+    @Test
+    void oneOfTwoIsEnoughForASkillWrittenWithABar() {
+        Evidence e = Evidence.of("API en Spring Boot, images Docker, GitLab CI", List.of());
+        assertThat(e.find("Java/Spring Boot").by()).isEqualTo("Spring Boot");
+        assertThat(e.shows("AWS/GCP/Azure")).isFalse();
+        assertThat(e.find("CI/CD").by()).isEqualTo("GitLab CI");
+        assertThat(Evidence.same("Linux/Shell", "Linux")).isTrue();
+    }
+
+    @Test
     void titlesLoseTheLevelAndStudentOffersAreNotJobs() {
         assertThat(Analysis.title("Développeur React.js confirmé (H/F)")).isEqualTo("Développeur React.js");
         assertThat(Analysis.title("Stage de fin d'études Angular")).isNull();
         assertThat(Analysis.title("PFE - IA")).isNull();
+        assertThat(Analysis.title("Tech Lead")).isEqualTo("Tech Lead");
+        assertThat(Analysis.title("Senior Lead Developer")).isEqualTo("Developer");
         assertThat(Analysis.key("Développeur C# / .NET")).isEqualTo("developpeur-c-sharp-dotnet");
         assertThat(Analysis.titles("Développeur Full Stack, Développeur Java et Stage IA", "QA")).containsExactly("Développeur Full Stack",
                 "Développeur Java");
@@ -121,7 +173,7 @@ class PathRulesTest {
         Resources resources = read("/growth/resources.json", Resources.class);
         List<Readiness.Need> needs = List.of(new Readiness.Need("Docker", true), new Readiness.Need("Kubernetes", true),
                 new Readiness.Need("Terraform", true), new Readiness.Need("Linux", true), new Readiness.Need("Python", false));
-        Readiness.Result fit = Readiness.of(needs, ME, 0.5, 1, Map.of());
+        Readiness.Result fit = Readiness.of(needs, ME, employed(0.5), 1, Map.of());
         List<Roadmap.Candidate> candidates = Roadmap.candidates(fit, catalog, List.of("nous cherchons un profil cka", "terraform"));
         assertThat(candidates).extracting(c -> c.entry().id()).contains("lf-kcna", "lf-cka", "hashicorp-terraform-associate");
         assertThat(candidates.getFirst().entry().id()).as("the one real offers ask for comes first").isEqualTo("lf-cka");
@@ -154,7 +206,7 @@ class PathRulesTest {
 
     @Test
     void theInterviewKeepsOnlyUsableQuestionsAndShowsTheWeakPoints() {
-        Readiness.Result fit = Readiness.of(List.of(new Readiness.Need("Java", true), new Readiness.Need("Kubernetes", true)), ME, 1, 1, Map.of());
+        Readiness.Result fit = Readiness.of(List.of(new Readiness.Need("Java", true), new Readiness.Need("Kubernetes", true)), ME, employed(1), 1, Map.of());
         StringBuilder b = new StringBuilder("{\"questions\":[");
         for (int i = 0; i < 5; i++) {
             b.append("{\"kind\":\"technical\",\"skill\":\"Java\",\"question\":\"Question technique numéro ").append(i)
@@ -162,15 +214,21 @@ class PathRulesTest {
         }
         b.append("{\"kind\":\"behavioural\",\"skill\":\"\",\"question\":\"Parlez d'un conflit dans une équipe ?\",\"why\":\"w\",")
                 .append("\"answer\":\"Chez Google en 2019, vous avez dirigé 40 personnes et tout résolu.\"},{\"kind\":\"poeme\",\"question\":\"x\"}]}");
-        var interview = InterviewPrep.read(JSON.readTree(b.toString()), fit, FACTS, Facts.vocabulary(List.of()));
+        String behaviour = b.substring(b.indexOf("{\"kind\":\"behavioural\""));
+        String technical = b.substring(0, b.indexOf(",{\"kind\":\"behavioural\"")) + "]}";
+        // Two calls made together, the last one first: the questions come back kind by kind
+        var interview = InterviewPrep.read(List.of(JSON.readTree("{\"questions\":[" + behaviour), JSON.readTree(technical)), fit, FACTS, Facts.vocabulary(List.of()));
         assertThat(interview.path("questions")).hasSize(6);
         assertThat(interview.path("questions").get(5).path("answer").asString()).startsWith("Choisissez un vrai moment");
+        assertThat(InterviewPrep.read(List.of(JSON.readTree(b.toString().replace("Une réponse assez longue", "Le **Saga** et `Reservation` : ```a ** b``` assez longue"))),
+                fit, FACTS, Facts.vocabulary(List.of())).path("questions").get(0).path("answer").asString())
+                .as("marks go, code stays").startsWith("Le Saga et Reservation : ```a ** b``` assez");
         assertThat(InterviewPrep.mark(interview, 0, "review")).isTrue();
         assertThat(InterviewPrep.mark(interview, 1, "known")).isTrue();
         assertThat(InterviewPrep.mark(interview, 9, "known")).isFalse();
         assertThat(InterviewPrep.weak(interview, fit)).containsExactly("Java", "Kubernetes");
         assertThat(InterviewPrep.count(interview, "known")).isEqualTo(1);
-        assertThat(InterviewPrep.read(JSON.readTree("{\"questions\":[]}"), fit, FACTS, List.of())).isNull();
+        assertThat(InterviewPrep.read(List.of(JSON.readTree("{\"questions\":[]}")), fit, FACTS, List.of())).isNull();
     }
 
     @Test
@@ -183,12 +241,34 @@ class PathRulesTest {
         assertThat(MarketOffers.names("Software Engineer", List.of("Ingénieur logiciel"))).isTrue();
         assertThat(MarketOffers.names("Ingénieur mécanique", List.of("Ingénieur logiciel"))).isFalse();
         assertThat(MarketOffers.names("Machine Learning Engineer", List.of("Ingénieur Machine Learning"))).isTrue();
+        assertThat(MarketOffers.names("Développeur logiciel", List.of("Software Engineer"))).isTrue();
+        assertThat(MarketOffers.names("Senior Data Engineer", List.of("Ingénieur Données"))).isTrue();
+        assertThat(MarketOffers.names("Sports Data Collector", List.of("Ingénieur Données"))).isFalse();
+        assertThat(MarketOffers.names("Data Engineer", List.of("Data Analyst"))).isFalse();
+        assertThat(MarketOffers.names("Lead Technique – Applications IA", List.of("Consultant Technique", "Consultant IT"))).isFalse();
+        assertThat(MarketOffers.names("IT & Facilities Lead", List.of("Consultant IT"))).isFalse();
+        assertThat(MarketOffers.names("Consultant technique Java", List.of("Technical Consultant"))).isTrue();
+        assertThat(MarketOffers.names("Senior Tech Lead", List.of("Tech Lead"))).isTrue();
+        assertThat(MarketOffers.names("Site Technical Head", List.of("Tech Lead"))).isFalse();
+        assertThat(MarketOffers.names("Architecte technique senior", List.of("Architecte Logiciel"))).isFalse();
+        assertThat(MarketOffers.names("Superviseur QA/QC", List.of("Ingénieur QA"))).isFalse();
+        assertThat(MarketOffers.names("QA Engineer", List.of("Ingénieur QA"))).isTrue();
+        assertThat(MarketOffers.names("Comptable", List.of("Comptable"))).isTrue();
+        assertThat(MarketOffers.names("Commercial terrain", List.of("Commercial"))).isTrue();
+        assertThat(MarketOffers.names("Responsable qualité", List.of("Responsable Qualité"))).isTrue();
     }
 
     @Test
     void withoutTheAiAJobComesFromTheOffersAndNeverFromAList() {
         Market.Needs none = Market.needs(List.of("Soudeur"), List.of());
         assertThat(Analysis.fromMarket("Soudeur", none, ME)).isNull();
+
+        List<Market.SkillCount> asked = java.util.stream.Stream.of("Anglais", "Java", "Docker", "Kubernetes")
+                .map(s -> new Market.SkillCount(s, 5, 80, List.of())).toList();
+        assertThat(Analysis.fromMarket("Développeur Java", new Market.Needs(List.of(), 60, 1, false, asked, ""), ME)).as("one offer is not a job").isNull();
+        Analysis.Path java = Analysis.fromMarket("Développeur Java", new Market.Needs(List.of(), 60, 6, false, asked, ""), ME);
+        assertThat(java.needs()).extracting(Readiness.Need::name).as("a language is not what makes the job").containsExactly("Java", "Docker", "Kubernetes");
+        assertThat(java.by()).isEqualTo("market");
     }
 
     private static <T> T read(String file, Class<T> type) {

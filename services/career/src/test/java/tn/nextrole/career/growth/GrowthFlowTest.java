@@ -97,7 +97,7 @@ class GrowthFlowTest extends ServiceIntegrationTest {
         assertThat(gaps.get("proven").toString()).contains("\"skill\":\"Java\"", "\"skill\":\"Spring Boot\"");
         assertThat(gaps.get("gaps").get(0).get("skill").asString()).isEqualTo("Docker");
         assertThat(gaps.get("gaps").get(0).get("catalogue").toString()).contains("redhat-ex188-cloud-native");
-        assertThat(read(get("/api/career/growth/catalogue", token)).get("entries").size()).isBetween(25, 40);
+        assertThat(read(get("/api/career/growth/catalogue", token)).get("entries").size()).isBetween(50, 90);
         assertThat(read(get("/api/career/growth/targets", token)).get(0).get("role").asString()).isEqualTo(role);
         assertThat(get("/api/career/growth/plan", token).statusCode()).as("no plan yet").isEqualTo(204);
 

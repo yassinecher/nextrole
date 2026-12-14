@@ -238,6 +238,26 @@ if (auto.json && !auto.json.gmail?.connected) {
   check('candidat : rien ne se lance sans Gmail', (await candidate.call('POST', '/api/career/auto-apply/run', {})).status, 409);
 }
 check('sans session : candidatures automatiques refusées', (await anonymous.call('GET', '/api/career/auto-apply')).status, 401);
+const autoParts = await Promise.all(['items', 'left', 'runs', 'overview'].map((x) => candidate.call('GET', `/api/career/auto-apply/${x}`)));
+check('candidat : suivi des candidatures automatiques', autoParts.every((r) => r.status === 200) && autoParts[3].json.days?.length === 28, true);
+
+// « Mes métiers »: the board is read, nothing is generated (it costs AI)
+const paths = await candidate.call('GET', '/api/career/paths');
+check('candidat : mes métiers', paths.status === 200 && Array.isArray(paths.json.paths) && Array.isArray(paths.json.questions), true);
+check('candidat : métier inconnu', (await candidate.call('GET', '/api/career/paths/00000000-0000-4000-8000-000000000000')).status, 404);
+check('sans session : mes métiers refusés', (await anonymous.call('GET', '/api/career/paths')).status, 401);
+// What the profile says: company work, freelance work and internships counted apart
+const known = await candidate.call('GET', '/api/career/profile/overview');
+check('candidat : expérience comptée par type', known.status === 200 && 'experience' in known.json, true);
+check('sans session : expérience refusée', (await anonymous.call('GET', '/api/career/profile/overview')).status, 401);
+check('candidat : fiche d’une entreprise inconnue', (await candidate.call('GET', '/api/career/companies/zz-aucune-entreprise')).status, 404);
+check('sans session : fiche entreprise refusée', (await anonymous.call('GET', '/api/career/companies/zz')).status, 401);
+const firstOffer = offers.json?.items?.[0];
+if (firstOffer) {
+  const contact = await candidate.call('GET', `/api/career/search/${firstOffer.id}/contact`);
+  check('candidat : contact d’une offre', contact.status === 200 && Array.isArray(contact.json.contacts), true);
+  check('sans session : contact refusé', (await anonymous.call('GET', `/api/career/search/${firstOffer.id}/contact`)).status, 401);
+}
 check('de l’extérieur : envoi interne fermé', [403, 404, 405].includes((await anonymous.call('POST', '/internal/gmail/send', {})).status), true);
 // Phase 4: the career assistant. Its history is read; a message is not sent (it would use the candidate's AI allowance).
 const threads = await candidate.call('GET', '/api/career/assistant/threads');

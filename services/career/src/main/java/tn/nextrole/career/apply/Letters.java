@@ -16,7 +16,8 @@ final class Letters {
 
     static final String STYLE = "Write like a real person, plainly and specifically. Never use these words or phrases: "
             + "\"thrilled\", \"excited\", \"passionate\", \"leverage\", \"I am writing to\", \"dynamic\", \"synergy\", \"delve\", "
-            + "\"passionné\", \"dynamique\", \"motivé\", \"rigoureux\", \"je me permets\". No em dashes. No bullet points.";
+            + "\"passionné\", \"dynamique\", \"motivé\", \"rigoureux\", \"je me permets\". No em dashes. No bullet points. "
+            + "Freelance work is real experience, but it is never a job inside a company: call it freelance, and give no more years than the CANDIDATE block counts.";
 
     static final String LETTER_SYSTEM = "You write short cover letters for job applications. " + STYLE;
 

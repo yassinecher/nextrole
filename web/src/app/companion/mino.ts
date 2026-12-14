@@ -29,8 +29,11 @@ const BOX_H = 380;
 const GROUND = 6;
 /** What a click on him leaves alone: it belongs to the page under him. */
 const TAKEN = 'a, button, input, select, textarea, label, summary, [role="button"], [contenteditable=""], [contenteditable="true"]';
-/** The bars that stick to the bottom of the window (unsaved changes, the CV review): he stands on them. */
-const BARS = '.savebar, nr-cv-review .bar';
+/**
+ * What he stands on at the bottom of the window: the bars that stick there (unsaved changes, the CV review), and in a voice
+ * call the last button of the row, which comes under him on a phone.
+ */
+const FLOORS = '.savebar, nr-cv-review .bar, nr-practice-call .keys > :last-child, nr-voice-agent .va-bar > :last-child';
 /** The voice calls (practice, first interview) cover the page: he stays in front of them, calm. */
 const CALL = 'nr-practice-call .call, nr-voice-agent .va';
 /** The dark parts of the pages: over them he is drawn in chalk. */
@@ -331,12 +334,14 @@ export class Mino implements OnDestroy {
     c.toggle('nr-mino-off', this.mini());
   }
 
-  /** The top of the bar stuck under him, from the bottom of the window (px); 0: no bar, he stands on the window's edge. */
+  /** The top of what he stands on, from the bottom of the window (px); 0: nothing under him, he stands on the window's edge. */
   private findFloor(): void {
     let floor = 0;
-    document.querySelectorAll(BARS).forEach((el) => {
+    document.querySelectorAll(FLOORS).forEach((el) => {
       const r = el.getBoundingClientRect();
-      if (r.height && r.right > this.vw - 120 && Math.abs(innerHeight - r.bottom) < 24) floor = Math.max(floor, Math.round(innerHeight - r.top));
+      // a page bar is behind the call that covers it
+      if (this.inCall && !el.closest(CALL)) return;
+      if (r.height && r.right > this.vw - 120 && Math.abs(innerHeight - r.bottom) < 40) floor = Math.max(floor, Math.round(innerHeight - r.top));
     });
     if (floor === this.floor) return;
     this.floor = floor;
@@ -407,6 +412,11 @@ export class Mino implements OnDestroy {
   }
 
   // ----- his corner -----
+
+  /** The object of his corner is there: not with his rock only, nor above the buttons of a call (a phone has no room). */
+  private hasObject(): boolean {
+    return this.size !== 'rock' && !(this.inCall && this.floor > 0);
+  }
 
   private envNow(): number {
     const r = this.e.env.ramp;
@@ -757,7 +767,7 @@ export class Mino implements OnDestroy {
   /** Does his drawing (himself, his rock, the object of his corner) cover this part of the screen? */
   private covers(r: { left: number; top: number; right: number; bottom: number }): boolean {
     const K = this.K;
-    const left = this.vw - this.homeR + Math.min(this.e.x, this.size === 'rock' ? 0 : ITEMX) - 28 * K;
+    const left = this.vw - this.homeR + Math.min(this.e.x, this.hasObject() ? ITEMX : 0) - 28 * K;
     const top = this.vh - GROUND - (96 + Math.max(this.e.liftA, this.e.liftB)) * K;
     return r.right > left && r.bottom > top && r.left < this.vw && r.top < this.vh;
   }
@@ -943,7 +953,7 @@ export class Mino implements OnDestroy {
     const amount = s.amt === 1 ? k : s.amt === -1 ? 1 - k : s.amt === 2 ? 1 : 0;
     const me: Look = { pose, face: s.face || 'calm', prop: s.prop || '', look, lookY, dir: e.dir, lift, gag: s.gag || '', bubble: s.bubble || '', amount, anchor: ((e.anchorX - x) * e.dir) / K, body: !e.hidden, still: calm };
     const ch = this.rig.draw(me, t);
-    const envOn = this.size !== 'rock' && !!e.env.prop;
+    const envOn = this.hasObject() && !!e.env.prop;
     const en = envOn ? this.envRig.draw({ pose: 'stand', face: 'calm', prop: e.env.prop, look: 0, lookY: 0, dir: 1, lift: 0, gag: '', bubble: '', amount: this.envNow(), anchor: ITEMX / K, body: false, still: calm, snap: e.env.snap }, t) : null;
     const co = corner(e.env.grow, t, calm);
     for (const L of this.dark ? this.layers : this.layers.slice(0, 1)) {

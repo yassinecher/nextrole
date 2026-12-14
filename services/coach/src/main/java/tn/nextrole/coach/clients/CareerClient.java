@@ -22,7 +22,7 @@ import tools.jackson.databind.JsonNode;
 @Component
 public class CareerClient {
 
-    public record Offer(UUID id, String title, String company, String city, String text, String language) {
+    public record Offer(UUID id, String title, String company, String city, String text, String language, Boolean job) {
     }
 
     private static final Logger log = LoggerFactory.getLogger(CareerClient.class);

@@ -90,7 +90,20 @@ career:
     # Indeed has no site for Tunisia: remote offers of Indeed France by default.
     indeed-country: ${CAREER_APIFY_INDEED_COUNTRY:FR}
     indeed-location: ${CAREER_APIFY_INDEED_LOCATION:Télétravail}
-  # « Candidatures automatiques »: every 10 minutes, the people whose hour has come get their run of the day.
+  # The companies' public addresses for applications: a few companies every night, those of the newest offers first.
+  contacts:
+    cron: ${CAREER_CONTACTS_CRON:0 20 4 * * *}
+    per-pass: ${CAREER_CONTACTS_PER_PASS:40}
+    look: ${CAREER_CONTACTS_LOOK:true}
+  # A web search for the companies whose own site gives no address for applications, through an official API: « tavily »
+  # (1 000 free searches a month), « brave » or « apify » (Google's public results, with APIFY_TOKEN, paid per page). Off
+  # without a provider; never more than per-month searches, the night taking two thirds at most. Only a company's name is sent.
+  web-search:
+    provider: ${CAREER_WEB_SEARCH:}
+    key: ${CAREER_WEB_SEARCH_KEY:}
+    per-month: ${CAREER_WEB_SEARCH_PER_MONTH:900}
+  # « Candidatures automatiques »: every 10 minutes the people whose search of the day has not been made, every 2 minutes
+  # the mails whose moment has come, every 10 minutes the reports.
   auto-apply:
     scheduled: ${CAREER_AUTO_APPLY:true}
 

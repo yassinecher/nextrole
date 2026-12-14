@@ -78,6 +78,8 @@ export const routes: Routes = [
       { path: 'candidatures/:id/cv', title: 'CV pour cette offre', loadComponent: () => import('./pages/apply/offer-cv').then((m) => m.OfferCvPage) },
       { path: 'candidatures/:id/relance', title: 'Relancer', loadComponent: () => import('./pages/apply/follow-up').then((m) => m.FollowUpPage) },
       { path: 'candidatures/:id/preparer', title: 'Préparer l’entretien', loadComponent: () => import('./pages/apply/prep').then((m) => m.InterviewPrep) },
+      { path: 'metiers', title: 'Mes métiers', loadComponent: () => import('./pages/paths/board').then((m) => m.PathsBoard) },
+      { path: 'metiers/:id', title: 'Métier', loadComponent: () => import('./pages/paths/path').then((m) => m.PathPage) },
       { path: 'progresser', title: 'Besoins du marché', loadComponent: () => growth().then((m) => m.GrowthMarket) },
       { path: 'progresser/manques', title: 'Mes manques', loadComponent: () => growth().then((m) => m.GrowthGaps) },
       { path: 'progresser/certifications', title: 'Certifications', loadComponent: () => growth().then((m) => m.GrowthCertifications) },

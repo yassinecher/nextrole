@@ -54,6 +54,12 @@ public final class Tasks {
                     "Un JSON court : lit les exigences de plusieurs offres et dit lesquelles vont au candidat."),
             new Task("apply.package", "Candidatures automatiques : lettre et e-mail",
                     "Un JSON court : la lettre et l’e-mail d’une offre, vérifiés contre le CV."),
+            new Task("company.read", "Entreprise : ce qu’elle fait, d’après son site",
+                    "Un petit JSON : activité, technologies, métiers cités. Vérifié contre les pages, gardé 90 jours pour tous."),
+            new Task("apply.questions", "Candidature : questions tirées d’une offre",
+                    "Un JSON court : au plus 4 questions sur ce que l’offre demande et que le CV ne montre pas assez."),
+            new Task("github.project", "Profil : un dépôt GitHub décrit pour le CV",
+                    "Un JSON moyen : ce qui est vraiment fait dans le dépôt, avec le fichier qui le prouve. Vérifié par le code."),
             new Task("assistant.plan", "Assistant carrière : quoi lire pour répondre",
                     "Très court, en JSON. Sans chaîne propre, le modèle le plus rapide passe en premier."),
             new Task("assistant.answer", "Assistant carrière : réponse",
@@ -61,7 +67,7 @@ public final class Tasks {
 
     /** Somebody waits for the answer in front of the screen, as in a conversation. */
     private static final Set<String> LIVE = Set.of("onboarding.interview", "practice.questions", "practice.feedback", LISTEN, "cv.chat",
-            "assistant.plan", "assistant.answer", "career.answer");
+            "assistant.plan", "assistant.answer", "career.answer", "apply.questions", "github.project");
 
     private Tasks() {
     }

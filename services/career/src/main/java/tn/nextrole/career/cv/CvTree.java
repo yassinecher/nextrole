@@ -9,8 +9,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import tn.nextrole.career.apply.Facts;
 import tn.nextrole.career.profile.ProfileDoc;
+import tn.nextrole.career.profile.Work;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -250,6 +253,7 @@ public final class CvTree {
             for (String k : List.of("id", "kind", "title", "org", "dates", "text")) {
                 o.put(k, e.path(k).asString(""));
             }
+            o.put("type", Work.LABELS.getOrDefault(e.path("type").asString(""), ""));
             o.set("bullets", e.path("bullets").deepCopy());
             o.set("tools", e.path("tools").deepCopy());
         }
@@ -297,13 +301,133 @@ public final class CvTree {
         }
         tree.set("summary", bilingual(w.get("summary"), "", lang));
         ArrayNode sections = tree.putArray("sections");
-        entries(sections, p, byId, "job", "experience", "jobs", "Expériences", "Experience", lang);
-        entries(sections, p, byId, "project", "projects", "projects", "Projets", "Projects", lang);
-        entries(sections, p, byId, "education", "education", "education", "Formation", "Education", lang);
+        // Freelance work has its own title, first when the person has never been employed: the CV never mixes the two
+        boolean employed = p.path("entries").valueStream().anyMatch(e -> Work.EMPLOYMENT.equals(e.path("type").asString("")));
+        Predicate<JsonNode> forClients = e -> Work.freelance(e.path("type").asString(""));
+        if (!employed) {
+            entries(sections, p, byId, forClients, FREELANCE, "jobs", "Missions freelance", "Freelance work", lang);
+        }
+        entries(sections, p, byId, e -> "job".equals(e.path("kind").asString("")) && !forClients.test(e), "experience", "jobs", "Expériences",
+                "Experience", lang);
+        if (employed) {
+            entries(sections, p, byId, forClients, FREELANCE, "jobs", "Missions freelance", "Freelance work", lang);
+        }
+        entries(sections, p, byId, e -> "project".equals(e.path("kind").asString("")) && !forClients.test(e), "projects", "projects", "Projets",
+                "Projects", lang);
+        entries(sections, p, byId, e -> "education".equals(e.path("kind").asString("")), "education", "education", "Formation", "Education", lang);
         skills(sections, p, w.path("skillGroups"), lang);
         languages(sections, p);
         tree.putObject("hidden");
         return clean(tree);
+    }
+
+    /** True for the section of freelance work, whatever its id. */
+    public static boolean freelance(JsonNode section) {
+        return "jobs".equals(section.path("type").asString("")) && Work.FREELANCE.equals(Work.guess("job", section.path("id").asString("") + " "
+                + pick(section.get("title"), "fr") + " " + pick(section.get("title"), "en"), "", "").type());
+    }
+
+    /**
+     * Puts the sections of a few accepted entries (made by {@link #fromProfile}) into another CV. An item the CV already has
+     * gets the bullets and the tools it misses, nothing it says is replaced; a skill written somewhere is not repeated.
+     */
+    static void add(ObjectNode tree, JsonNode sections, String lang) {
+        ArrayNode all = tree.withArray("sections");
+        for (JsonNode more : sections) {
+            String type = more.path("type").asString("");
+            ObjectNode into = null;
+            int after = -1;
+            for (int n = 0; n < all.size(); n++) {
+                JsonNode s = all.get(n);
+                if (type.equals(s.path("type").asString("")) && !"key-skills".equals(s.path("id").asString(""))) {
+                    after = n;
+                    if (into == null && freelance(s) == freelance(more)) {
+                        into = (ObjectNode) s;
+                    }
+                }
+            }
+            if ("skills".equals(type)) {
+                skills(tree, all, into, more, lang);
+                continue;
+            }
+            List<JsonNode> fresh = new ArrayList<>();
+            for (JsonNode i : more.path("items")) {
+                ObjectNode same = same(all, i, lang);
+                if (same == null) {
+                    fresh.add(i);
+                } else {
+                    complete(same, i, lang);
+                }
+            }
+            if (fresh.isEmpty()) {
+                continue;
+            }
+            if (into == null) {
+                into = (ObjectNode) more.deepCopy();
+                into.putArray("items");
+                all.insert(after < 0 ? Math.min(1, all.size()) : after + 1, into);
+            }
+            ArrayNode items = into.withArray("items");
+            for (int n = fresh.size() - 1; n >= 0; n--) {
+                items.insert(0, fresh.get(n).deepCopy());
+            }
+        }
+    }
+
+    private static void skills(ObjectNode tree, ArrayNode all, ObjectNode into, JsonNode more, String lang) {
+        String known = Facts.norm(JSON.writeValueAsString(tree.path("sections")));
+        ArrayNode items = JSON.createArrayNode();
+        for (JsonNode i : more.path("items")) {
+            List<JsonNode> fresh = i.path("terms").valueStream().filter(t -> !Facts.hasIn(known, pick(t, lang))).toList();
+            if (!fresh.isEmpty()) {
+                ObjectNode line = (ObjectNode) i.deepCopy();
+                ArrayNode terms = line.putArray("terms");
+                fresh.forEach(terms::add);
+                items.add(line);
+            }
+        }
+        if (items.isEmpty()) {
+            return;
+        }
+        if (into == null) {
+            into = (ObjectNode) more.deepCopy();
+            into.putArray("items");
+            all.add(into);
+        }
+        items.forEach(into.withArray("items")::add);
+    }
+
+    private static ObjectNode same(ArrayNode sections, JsonNode item, String lang) {
+        for (JsonNode s : sections) {
+            for (JsonNode i : s.path("items")) {
+                String name = Facts.norm(name(i, lang));
+                if (i.path("id").asString("-").equals(item.path("id").asString("")) || !name.isBlank() && name.equals(Facts.norm(name(item, lang)))) {
+                    return (ObjectNode) i;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String name(JsonNode item, String lang) {
+        for (String f : List.of("title", "name", "degree")) {
+            if (!pick(item.get(f), lang).isBlank()) {
+                return pick(item.get(f), lang);
+            }
+        }
+        return "";
+    }
+
+    private static void complete(ObjectNode item, JsonNode more, String lang) {
+        String said = Facts.norm(JSON.writeValueAsString(item)).replace("**", "");
+        ArrayNode bullets = item.withArray("bullets");
+        more.path("bullets").valueStream().filter(b -> !said.contains(Facts.norm(pick(b.get("text"), lang)).replace("**", ""))).limit(4)
+                .forEach(b -> bullets.add(b.deepCopy()));
+        ArrayNode terms = item.withArray("terms");
+        more.path("terms").valueStream().filter(t -> !Facts.hasIn(said, pick(t, lang))).forEach(terms::add);
+        if (item.path("url").asString("").isBlank() && !more.path("url").asString("").isBlank()) {
+            item.set("url", more.get("url"));
+        }
     }
 
     /** A blank CV: the header and the usual sections, without items. */
@@ -333,16 +457,22 @@ public final class CvTree {
         return clean(tree);
     }
 
-    private static void entries(ArrayNode sections, JsonNode p, Map<String, JsonNode> byId, String kind, String id,
+    /** The id of the section of freelance work. */
+    public static final String FREELANCE = "freelance";
+
+    private static void entries(ArrayNode sections, JsonNode p, Map<String, JsonNode> byId, Predicate<JsonNode> which, String id,
                                 String type, String fr, String en, String lang) {
         ArrayNode items = JSON.createArrayNode();
         for (JsonNode e : p.path("entries")) {
-            if (!kind.equals(e.path("kind").asString())) {
+            if (!which.test(e)) {
                 continue;
             }
             JsonNode w = byId.getOrDefault(e.path("id").asString(), JSON.createObjectNode());
             ObjectNode item = items.addObject();
             item.put("id", e.path("id").asString());
+            if (!e.path("repo").asString("").isBlank()) {
+                item.put("url", e.path("repo").asString(""));
+            }
             String org = e.path("org").asString("");
             String place = e.path("place").asString("");
             JsonNode title = bilingual(w.get("title"), e.path("title").asString(""), lang);
@@ -365,7 +495,14 @@ public final class CvTree {
                 }
                 default -> {
                     item.set("title", title);
-                    item.put("where", org.isBlank() || place.isBlank() ? org + place : org + " · " + place);
+                    String where = org.isBlank() || place.isBlank() ? org + place : org + " · " + place;
+                    // An internship says it is one, even when its title does not
+                    if (Work.INTERNSHIP.equals(e.path("type").asString("")) && !Work.guess("job", pick(title, lang), org, "").sure()) {
+                        item.putObject("where").put("fr", where.isBlank() ? "Stage" : where + " · Stage")
+                                .put("en", where.isBlank() ? "Internship" : where + " · Internship");
+                    } else {
+                        item.put("where", where);
+                    }
                     item.put("date", e.path("dates").asString(""));
                     item.set("bullets", bullets(w, e, lang));
                     item.set("terms", e.path("tools").deepCopy());

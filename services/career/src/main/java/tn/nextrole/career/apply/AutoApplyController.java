@@ -33,7 +33,10 @@ import tn.nextrole.platform.security.ActorContext;
 import tn.nextrole.platform.web.ApiException;
 import tn.nextrole.platform.web.RateLimiter;
 
-/** « Candidatures automatiques »: the person's settings, their CV as a PDF, the daily run and what waits for them. */
+/**
+ * « Candidatures automatiques »: the person's choices, the daily search, the applications it prepared with their CV and letter,
+ * what they approve, what is planned and what left, the offers left aside and the overview.
+ */
 @RestController
 @RequestMapping("/api/career/auto-apply")
 class AutoApplyController {
@@ -44,11 +47,30 @@ class AutoApplyController {
                         @NotNull @Size(max = 20) List<@NotNull @Size(max = 200) String> keywords,
                         @NotNull @Size(max = 20) List<@NotNull @Size(max = 200) String> cities,
                         @NotNull @Size(max = 10) List<@NotNull @Size(max = 20) String> contracts,
-                        @NotNull @Pattern(regexp = "offer|fr|en") String lang) {
+                        @NotNull @Pattern(regexp = "offer|fr|en") String lang,
+                        @NotNull @Size(max = 20) List<@NotNull @Size(max = 200) String> excluded,
+                        @NotNull @Size(max = 5) List<@NotNull @Size(max = 20) String> modes,
+                        @NotNull @Pattern(regexp = "any|full|part") String hours,
+                        @NotNull @Min(7) @Max(18) Integer fromHour, @NotNull @Min(8) @Max(20) Integer toHour,
+                        @NotNull @Size(min = 1, max = 7) List<@NotNull @Min(1) @Max(7) Integer> days,
+                        @NotNull @Size(min = 3, max = 60) String timezone, @NotNull @Min(1) @Max(3) Integer perCompany,
+                        @NotNull @Pattern(regexp = "tailored|file") String cvMode, @NotNull Boolean report,
+                        Boolean spontaneous) {
     }
 
-    /** What is left out stays as it was prepared. */
-    record MailBody(@Size(max = 254) String to, @Size(max = 200) String subject, @Size(max = 8000) String body) {
+    /** What is left out stays as it was prepared; an empty letter: none goes with the mail. */
+    record MailBody(@Size(max = 254) String to, @Size(max = 200) String subject, @Size(max = 8000) String body, @Size(max = 6000) String letter) {
+
+        static AutoApplyService.Edit edit(MailBody b) {
+            return b == null ? AutoApplyService.Edit.NONE : new AutoApplyService.Edit(b.to(), b.subject(), b.body(), b.letter());
+        }
+    }
+
+    /** email: a recruitment address the person found themself. */
+    record AddressBody(@Size(max = 254) String email) {
+    }
+
+    record IdsBody(@NotNull @Size(min = 1, max = 30) List<@NotNull UUID> ids) {
     }
 
     private static final int MAX_PDF = 2 * 1024 * 1024;
@@ -75,7 +97,8 @@ class AutoApplyController {
     AutoApplyService.View save(@Valid @RequestBody SettingsBody b) {
         limits.check("auto-apply-save:" + me(), 60, Duration.ofHours(1));
         return service.save(me(), new AutoApplyRepository.Settings(b.enabled(), b.mode(), b.perDay(), b.hour(), b.zone(), b.withoutEmail(),
-                b.keywords(), b.cities(), b.contracts(), b.lang()));
+                b.keywords(), b.cities(), b.contracts(), b.lang(), b.excluded(), b.modes(), b.hours(), b.fromHour(), b.toHour(), b.days(),
+                b.timezone(), b.perCompany(), b.cvMode(), b.report(), Boolean.TRUE.equals(b.spontaneous())));
     }
 
     @PostMapping("/cv")
@@ -91,10 +114,13 @@ class AutoApplyController {
 
     @GetMapping("/cv")
     ResponseEntity<byte[]> cv() {
-        AutoApplyRepository.Pdf pdf = service.pdf(me());
+        return file(service.pdf(me()), ContentDisposition.attachment());
+    }
+
+    private static ResponseEntity<byte[]> file(AutoApplyRepository.Pdf pdf, ContentDisposition.Builder how) {
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(pdf.name(), StandardCharsets.UTF_8).build().toString())
+                .header(HttpHeaders.CONTENT_DISPOSITION, how.filename(pdf.name(), StandardCharsets.UTF_8).build().toString())
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .body(pdf.bytes());
     }
@@ -117,10 +143,88 @@ class AutoApplyController {
         return service.items(me());
     }
 
+    /** The searches made, the last first. */
+    @GetMapping("/runs")
+    List<AutoApplyRepository.Run> runs() {
+        return service.runs(me());
+    }
+
+    /** « Écartées »: the offers looked at and left aside, with the reason. */
+    @GetMapping("/left")
+    List<AutoApplyRepository.Left> left() {
+        return service.left(me());
+    }
+
+    @GetMapping("/overview")
+    AutoApplyService.Overview overview() {
+        return service.overview(me());
+    }
+
+    /** « Préparer une candidature » for one offer: its CV, its letter and its mail, which wait for the person. */
+    @PostMapping("/offers/{jobId}")
+    AutoApplyRepository.Item prepare(@PathVariable UUID jobId, @Valid @RequestBody(required = false) AddressBody b) {
+        limits.check("auto-apply-one:" + me(), 15, Duration.ofHours(1));
+        return service.prepare(me(), jobId, b == null ? null : b.email());
+    }
+
+    /** The CV and the letter exactly as they leave (or as they left). */
+    @GetMapping("/items/{id}/cv.pdf")
+    ResponseEntity<byte[]> itemCv(@PathVariable UUID id) {
+        return file(service.cvOf(id), ContentDisposition.inline());
+    }
+
+    @GetMapping("/items/{id}/letter.pdf")
+    ResponseEntity<byte[]> itemLetter(@PathVariable UUID id) {
+        return file(service.letterOf(id), ContentDisposition.inline());
+    }
+
+    @PutMapping("/items/{id}")
+    AutoApplyRepository.Item edit(@PathVariable UUID id, @Valid @RequestBody MailBody b) {
+        limits.check("auto-apply-edit:" + me(), 120, Duration.ofHours(1));
+        return service.edit(me(), id, MailBody.edit(b));
+    }
+
+    /** The person's yes: the mail leaves in their hours. */
+    @PostMapping("/items/{id}/approve")
+    AutoApplyRepository.Item approve(@PathVariable UUID id, @Valid @RequestBody(required = false) MailBody b) {
+        limits.check("auto-apply-send:" + me(), 60, Duration.ofHours(1));
+        return service.approve(me(), id, MailBody.edit(b));
+    }
+
+    @PostMapping("/items/approve")
+    List<AutoApplyRepository.Item> approve(@Valid @RequestBody IdsBody b) {
+        limits.check("auto-apply-send:" + me(), 60, Duration.ofHours(1));
+        return service.approve(me(), b.ids());
+    }
+
+    @PostMapping("/items/{id}/remake")
+    AutoApplyRepository.Item remake(@PathVariable UUID id) {
+        limits.check("auto-apply-one:" + me(), 15, Duration.ofHours(1));
+        return service.remake(me(), id);
+    }
+
+    /** « J’ai trouvé une adresse » for an offer prepared without one. */
+    @PostMapping("/items/{id}/address")
+    AutoApplyRepository.Item address(@PathVariable UUID id, @Valid @RequestBody AddressBody b) {
+        limits.check("auto-apply-one:" + me(), 15, Duration.ofHours(1));
+        return service.addressed(me(), id, b.email());
+    }
+
+    @PostMapping("/items/{id}/hold")
+    AutoApplyRepository.Item hold(@PathVariable UUID id) {
+        return service.hold(id);
+    }
+
     @PostMapping("/items/{id}/send")
     AutoApplyRepository.Item send(@PathVariable UUID id, @Valid @RequestBody(required = false) MailBody b) {
-        limits.check("auto-apply-send:" + me(), 40, Duration.ofHours(1));
-        return b == null ? service.send(me(), id, null, null, null) : service.send(me(), id, b.to(), b.subject(), b.body());
+        limits.check("auto-apply-send:" + me(), 60, Duration.ofHours(1));
+        return service.send(me(), id, MailBody.edit(b));
+    }
+
+    /** « Le mail est revenu »: the address does not work. */
+    @PostMapping("/items/{id}/bounced")
+    AutoApplyRepository.Item bounced(@PathVariable UUID id) {
+        return service.bounced(me(), id);
     }
 
     @PostMapping("/items/{id}/applied")

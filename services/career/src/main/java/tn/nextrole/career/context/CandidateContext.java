@@ -1,5 +1,6 @@
 package tn.nextrole.career.context;
 
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -10,12 +11,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import tn.nextrole.career.cv.CvService;
 import tn.nextrole.career.cv.CvTree;
+import tn.nextrole.career.path.Experience;
 import tn.nextrole.career.profile.ProfileService;
+import tn.nextrole.career.profile.Work;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -84,6 +88,15 @@ public class CandidateContext {
             "sent", new String[] {"envoyée", "sent"}, "interview", new String[] {"entretien", "interview"},
             "offer", new String[] {"proposition reçue", "offer received"}, "rejected", new String[] {"refusée", "rejected"},
             "dropped", new String[] {"abandonnée", "dropped"});
+    private record Group(String label, Predicate<Entry> which) {
+    }
+
+    /** What was done inside a company, for clients, as a student and alone: never in one list. */
+    private static final List<Group> GROUPS = List.of(new Group("company", e -> Work.EMPLOYMENT.equals(e.type())),
+            new Group("freelance", e -> Work.freelance(e.type())), new Group("jobs", e -> "job".equals(e.kind()) && e.type().isEmpty()),
+            new Group("internships", e -> Work.INTERNSHIP.equals(e.type())), new Group("education", e -> "education".equals(e.kind())),
+            new Group("personal", e -> Work.PERSONAL.equals(e.type())), new Group("academic", e -> Work.ACADEMIC.equals(e.type())),
+            new Group("projects", e -> "project".equals(e.kind()) && e.type().isEmpty()));
     /** Labels: French, English. */
     private static final Map<String, String[]> L = Map.ofEntries(
             Map.entry("goals", new String[] {"Ce que le candidat cherche :", "What the candidate looks for:"}),
@@ -97,6 +110,13 @@ public class CandidateContext {
             Map.entry("background", new String[] {"Parcours du candidat :", "Candidate background:"}),
             Map.entry("headline", new String[] {"Titre du CV", "CV headline"}),
             Map.entry("summary", new String[] {"Résumé", "Summary"}),
+            Map.entry("experience", new String[] {"Expérience datée", "Dated experience"}),
+            Map.entry("company", new String[] {"Emplois en entreprise", "Jobs inside a company"}),
+            Map.entry("freelance", new String[] {"Missions freelance, pour des clients (pas un emploi en entreprise)",
+                    "Freelance work, for clients (not a job inside a company)"}),
+            Map.entry("internships", new String[] {"Stages", "Internships"}),
+            Map.entry("personal", new String[] {"Projets personnels", "Personal projects"}),
+            Map.entry("academic", new String[] {"Projets d’études", "Academic projects"}),
             Map.entry("jobs", new String[] {"Expériences", "Experience"}),
             Map.entry("education", new String[] {"Formation", "Education"}),
             Map.entry("projects", new String[] {"Projets", "Projects"}),
@@ -141,7 +161,7 @@ public class CandidateContext {
 
     // ---------------------------------------------------------------- building (no I/O: tested alone)
 
-    private record Entry(String id, String kind, String title, String org, String place, String dates, List<String> bullets,
+    private record Entry(String id, String kind, String type, String title, String org, String place, String dates, List<String> bullets,
                          List<String> tools) {
         boolean detailed() {
             return !bullets.isEmpty();
@@ -169,6 +189,8 @@ public class CandidateContext {
         List<String> background = new ArrayList<>();
         String headline = cv == null ? "" : CvTree.pick(cv.path("header").get("title"), lang);
         line(background, label("headline", l), headline);
+        Experience.Total worked = Experience.total(cv, p, YearMonth.now());
+        line(background, label("experience", l), worked.development() > 0 ? worked.line(lang) : "");
         line(background, label("summary", l), cv == null ? "" : cut(CvTree.pick(cv.get("summary"), lang), 600));
         Map<String, List<Entry>> entries = new LinkedHashMap<>();
         for (String kind : List.of("job", "education", "project")) {
@@ -178,17 +200,17 @@ public class CandidateContext {
         Set<String> languages = new LinkedHashSet<>();
         List<String> others = new ArrayList<>();
         if (cv != null) {
-            fromCv(cv, lang, entries, skills, languages, others);
+            fromCv(cv, p, lang, entries, skills, languages, others);
         }
         if (p != null) {
             fromProfile(p, l, entries, skills, languages);
         }
-        for (String[] k : new String[][] {{"job", "jobs"}, {"education", "education"}, {"project", "projects"}}) {
-            List<Entry> list = entries.get(k[0]);
+        for (Group g : GROUPS) {
+            List<Entry> list = entries.values().stream().flatMap(List::stream).filter(g.which()).toList();
             if (list.isEmpty()) {
                 continue;
             }
-            background.add(label(k[1], l) + " :");
+            background.add(label(g.label(), l) + " :");
             for (Entry e : list) {
                 background.add("- " + String.join(" · ", nonBlank(e.title(), e.org(), e.place(), e.dates())));
                 for (String b : e.bullets().stream().limit(4).toList()) {
@@ -243,7 +265,24 @@ public class CandidateContext {
                 .limit(40).toList();
     }
 
-    private static void fromCv(JsonNode cv, String lang, Map<String, List<Entry>> entries, Set<String> skills,
+    /** What the profile says an entry of the CV is, else what its own words say. */
+    private static String type(JsonNode profile, JsonNode section, String kind, String id, String title, String org) {
+        for (JsonNode e : profile == null ? List.<JsonNode>of() : profile.path("entries").valueStream().toList()) {
+            if (id.equals(e.path("id").asString("-")) || norm(e.path("title").asString("")).equals(norm(title))
+                    && kind.equals(e.path("kind").asString(""))) {
+                return type(e);
+            }
+        }
+        Work.Guess g = Work.guess(kind, title, org, "");
+        return "job".equals(kind) && !g.sure() && CvTree.freelance(section) ? Work.FREELANCE : g.type();
+    }
+
+    private static String type(JsonNode e) {
+        return Work.settle(e.path("kind").asString(""), e.path("type").asString(""), e.path("typeSure").asBoolean(false), e.path("title").asString(""),
+                e.path("org").asString(""), e.path("text").asString("")).type();
+    }
+
+    private static void fromCv(JsonNode cv, JsonNode profile, String lang, Map<String, List<Entry>> entries, Set<String> skills,
                                Set<String> languages, List<String> others) {
         JsonNode hidden = cv.path("hidden");
         for (JsonNode s : cv.path("sections")) {
@@ -269,9 +308,9 @@ public class CandidateContext {
                         add(bullets, CvTree.pick(i.get("text"), lang));
                         List<String> tools = new ArrayList<>();
                         i.path("terms").forEach(t -> add(tools, CvTree.pick(t, lang)));
-                        entries.get(kind).add(new Entry(i.path("id").asString(""), kind, title,
-                                first(CvTree.pick(i.get("where"), lang), CvTree.pick(i.get("school"), lang)),
-                                CvTree.pick(i.get("place"), lang), CvTree.pick(i.get("date"), lang), bullets, tools));
+                        String org = first(CvTree.pick(i.get("where"), lang), CvTree.pick(i.get("school"), lang));
+                        String id = i.path("id").asString("");
+                        entries.get(kind).add(new Entry(id, kind, type(profile, s, kind, id, title, org), title, org, CvTree.pick(i.get("place"), lang), CvTree.pick(i.get("date"), lang), bullets, tools));
                     }
                 }
                 case "skills" -> items.forEach(i -> i.path("terms").forEach(t -> addSkill(skills, CvTree.pick(t, lang))));
@@ -302,7 +341,7 @@ public class CandidateContext {
                 continue;
             }
             String id = e.path("id").asString("");
-            boolean onCv = list.stream().anyMatch(x -> (!id.isBlank() && id.equals(x.id())) || norm(x.title()).equals(norm(title)));
+            boolean onCv = entries.values().stream().flatMap(List::stream).anyMatch(x -> (!id.isBlank() && id.equals(x.id())) || norm(x.title()).equals(norm(title)));
             if (onCv) {
                 continue;
             }
@@ -313,7 +352,7 @@ public class CandidateContext {
             }
             List<String> tools = new ArrayList<>();
             e.path("tools").forEach(t -> add(tools, t.asString("")));
-            list.add(new Entry(id, kind, title, e.path("org").asString(""), e.path("place").asString(""),
+            list.add(new Entry(id, kind, type(e), title, e.path("org").asString(""), e.path("place").asString(""),
                     e.path("dates").asString(""), bullets, tools));
         }
         p.path("skills").forEach(s -> addSkill(skills, s.path("name").asString("")));

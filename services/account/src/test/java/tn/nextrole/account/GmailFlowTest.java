@@ -135,7 +135,8 @@ class GmailFlowTest extends AccountIntegrationTest {
         assertThat(mail.header("Subject")).startsWith("=?UTF-8?B?");
         assertThat(mail.text()).isEqualTo("Madame, Monsieur,\r\n\r\nVoici ma candidature.");
         assertThat(mail.message()).contains("Content-Type: application/pdf; name=\"CV - Amira.pdf\"",
-                Base64.getEncoder().encodeToString(pdf));
+                Base64.getEncoder().encodeToString(pdf), "Content-Type: application/pdf; name=\"Lettre - Amira.pdf\"",
+                Base64.getEncoder().encodeToString("%PDF-1.7 a letter".getBytes(StandardCharsets.US_ASCII)));
 
         var status = read(internal("/internal/gmail/status", json("userId", p.id().toString())));
         assertThat(status.get("connected").asBoolean()).isTrue();
@@ -146,6 +147,7 @@ class GmailFlowTest extends AccountIntegrationTest {
         int before = GMAIL.sent.size();
         assertThat(code(internal("/internal/gmail/send", application(p, "not an address", pdf)))).isEqualTo("bad_address");
         assertThat(code(internal("/internal/gmail/send", application(p, "a@example.com, b@example.com", pdf)))).isEqualTo("bad_address");
+        assertThat(code(internal("/internal/gmail/send", application(p, "rh@example.com", new byte[3 * 1024 * 1024 + 1])))).isEqualTo("bad_attachment");
         assertThat(GMAIL.sent).hasSize(before);
 
         // daily-limit is 4 in the tests
@@ -310,7 +312,8 @@ class GmailFlowTest extends AccountIntegrationTest {
     private static String application(Someone p, String to, byte[] pdf) {
         String base = json("userId", p.id().toString(), "purpose", "application", "to", to, "subject", "Candidature : Développeuse Java",
                 "text", "Madame, Monsieur,\n\nVoici ma candidature.");
-        return pdf == null ? base : base.substring(0, base.length() - 1) + ",\"attachmentName\":\"CV - Amira.pdf\",\"attachmentBase64\":\""
-                + Base64.getEncoder().encodeToString(pdf) + "\"}";
+        return pdf == null ? base : base.substring(0, base.length() - 1) + ",\"attachments\":[{\"name\":\"CV - Amira.pdf\",\"base64\":\""
+                + Base64.getEncoder().encodeToString(pdf) + "\"},{\"name\":\"Lettre - Amira.pdf\",\"base64\":\""
+                + Base64.getEncoder().encodeToString("%PDF-1.7 a letter".getBytes(StandardCharsets.US_ASCII)) + "\"}]}";
     }
 }

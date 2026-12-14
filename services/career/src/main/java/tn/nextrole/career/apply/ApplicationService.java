@@ -3,6 +3,7 @@ package tn.nextrole.career.apply;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -10,6 +11,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -24,6 +26,9 @@ import tn.nextrole.career.context.CandidateContext;
 import tn.nextrole.career.cv.CvService;
 import tn.nextrole.career.cv.CvService.CvView;
 import tn.nextrole.career.cv.CvTree;
+import tn.nextrole.career.path.Evidence;
+import tn.nextrole.career.path.Experience;
+import tn.nextrole.career.cv.target.ProfileQuestions;
 import tn.nextrole.career.profile.ProfileService;
 import tn.nextrole.career.search.JobRepository;
 import tn.nextrole.platform.web.ApiException;
@@ -61,7 +66,8 @@ public class ApplicationService {
     record ListView(List<Card> items, Stats stats, Integer cvVersion) {
     }
 
-    record Match(int score, List<String> matched, List<String> missing) {
+    /** experience: the years asked against the person's two figures, development and company; never part of the score. */
+    record Match(int score, List<String> matched, List<String> missing, Experience.Compared experience) {
     }
 
     record Detail(UUID id, String title, String company, String city, String url, String source, UUID jobId,
@@ -82,8 +88,17 @@ public class ApplicationService {
     record Track(String stage, LocalDate sentAt, String nextKind, OffsetDateTime nextAt, String nextNote, String notes) {
     }
 
+    /**
+     * « Ce que cette offre demande »: each need with how well the CV shows it, and the questions about the gaps.
+     *
+     * @param asked the questions were looked for
+     * @param stale an answer entered the profile after the CV and the letter were made
+     */
+    record Questions(boolean asked, boolean stale, List<OfferQuestions.Need> needs, Experience.Compared experience, List<ProfileQuestions.View> questions) {
+    }
+
     /** What coach copies into a training session on this offer (S32 « S’entraîner sur cette offre »). */
-    public record OfferForPractice(UUID id, String title, String company, String city, String text, String language) {
+    public record OfferForPractice(UUID id, String title, String company, String city, String text, String language, boolean job) {
     }
 
     static final String READ_SYSTEM = """
@@ -131,10 +146,11 @@ public class ApplicationService {
     private final RateLimiter limits;
     private final JsonMapper json;
     private final CandidateContext context;
+    private final ProfileQuestions questions;
 
     ApplicationService(ApplicationRepository repo, JobRepository jobs, CvService cvs, ProfileService profiles, AiClient ai,
                        AccountClient account, TransactionTemplate tx, RateLimiter limits, JsonMapper json,
-                       CandidateContext context) {
+                       CandidateContext context, ProfileQuestions questions) {
         this.repo = repo;
         this.jobs = jobs;
         this.cvs = cvs;
@@ -145,6 +161,7 @@ public class ApplicationService {
         this.limits = limits;
         this.json = json;
         this.context = context;
+        this.questions = questions;
     }
 
     // ---------------------------------------------------------------- list and detail
@@ -213,7 +230,12 @@ public class ApplicationService {
         }
         double share = asked.isEmpty() ? 0.4 : (double) matched.size() / asked.size();
         double title = Facts.titleCloseness(a.title(), targets(userId));
-        return new Match((int) Math.round(Math.min(1.0, share * 0.8 + title * 0.2) * 100), matched, missing);
+        return new Match((int) Math.round(Math.min(1.0, share * 0.8 + title * 0.2) * 100), matched, missing,
+                Experience.compare(experience(userId, cv), Experience.asked(a.title(), a.text())));
+    }
+
+    private Experience.Total experience(UUID userId, JsonNode cv) {
+        return Experience.total(cv, profiles.doc(userId), YearMonth.now());
     }
 
     // ---------------------------------------------------------------- adding and editing
@@ -261,6 +283,24 @@ public class ApplicationService {
             return x;
         });
         return get(userId, id);
+    }
+
+    /**
+     * « Candidature spontanée »: an application to a company that has published no suitable offer.
+     *
+     * @param about what stands for the offer: what the company says of itself ({@link Spontaneous#text})
+     */
+    UUID createSpontaneous(UUID userId, String title, String company, String site, String about, List<String> skills, String email, String lang) {
+        limits.check("apply-add:" + userId, 40, Duration.ofHours(1));
+        ArrayNode asked = json.createArrayNode();
+        skills.stream().limit(12).forEach(asked::add);
+        var row = new ApplicationRepository.NewRow(cut(title, 200), cut(company, 160), "", cleanUrl(site), "spontaneous", null, null,
+                cut(about, 20000), lang, asked, email);
+        return tx.execute(s -> {
+            UUID x = repo.create(userId, row);
+            repo.event(x, userId, "added", "Candidature spontanée préparée");
+            return x;
+        });
     }
 
     /** The title, company, city, language and skills of a pasted offer, read by the AI; null when it does not answer. */
@@ -361,8 +401,9 @@ public class ApplicationService {
     Detail makeCv(UUID userId, UUID id, String langChoice) {
         limits.check("apply-cv:" + userId, 30, Duration.ofHours(1));
         Row a = row(id);
-        CvView main = mainCv(userId);
-        String lang = lang(langChoice, a.language());
+        String wanted = lang(langChoice, a.language());
+        CvView main = cvs.inLanguage(userId, mainCv(userId), wanted);
+        String lang = CvService.language(main.tree(), wanted);
         List<String> vocab = vocabulary(userId, main.tree());
         OfferCv.Offer offer = offerOf(a);
         JsonNode plan = null;
@@ -382,6 +423,10 @@ public class ApplicationService {
             aiError = "quota_reached".equals(e.code()) ? e.getMessage() : CV_FALLBACK;
         }
         OfferCv.Plan built = OfferCv.build(main.tree(), lang, offer, skillsOf(a, vocab), plan, vocab);
+        if (!lang.equals(wanted)) {
+            built.view().withArray("notes").add("en".equals(wanted) ? "Votre CV n’a pas pu être traduit en anglais : il reste en français."
+                    : "Votre CV n’a pas pu être traduit en français : il reste en anglais.");
+        }
         tx.executeWithoutResult(s -> {
             repo.saveCv(id, built.tree(), built.view(), lang, main.version());
             repo.event(id, userId, "cv", "CV pour cette offre créé depuis la version " + main.version());
@@ -423,6 +468,101 @@ public class ApplicationService {
         return get(userId, id);
     }
 
+    /** What « Candidatures automatiques » sends for one offer. check: what the texts state and the CV does not show. */
+    record Written(String subject, String mail, String letter, String lang, List<String> check, List<String> shown, List<String> missing) {
+    }
+
+    /**
+     * The e-mail and the letter of one application, written in one call from the CV made for this offer. A first version that
+     * states something the CV does not show, or that could be for any company, is written again once. The letter is kept with
+     * the application.
+     */
+    Written makeMail(UUID userId, UUID id, String langChoice) {
+        limits.check("apply-letter:" + userId, 30, Duration.ofHours(1));
+        Row a = row(id);
+        CvView main = mainCv(userId);
+        String lang = lang(langChoice, a.cvLang() != null ? a.cvLang() : a.language());
+        JsonNode source = a.cv() != null && lang.equals(a.cvLang()) ? a.cv() : main.tree();
+        OfferCv.Offer offer = offerOf(a);
+        JsonNode header = main.tree().path("header");
+        String name = CvTree.pick(header.get("name"), lang);
+        List<String> vocab = vocabulary(userId, main.tree());
+        String facts = OfferCv.allText(main.tree()) + "\n" + candidateText(userId, main.tree());
+        List<String> asked = skillsOf(a, vocab);
+        List<String> shown = asked.stream().filter(s -> Facts.has(facts, s)).toList();
+        String candidate = context.of(userId, lang, source).text(CandidateContext.PROFILE);
+        List<String> names = account.nameParts(userId);
+        Experience.Total years = experience(userId, main.tree());
+        boolean spontaneous = "spontaneous".equals(a.source());
+        MailAndLetter.Draft best = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            JsonNode data;
+            try {
+                data = ai.chat("apply.package", List.of(new AiClient.Message("system", MailAndLetter.SYSTEM),
+                                new AiClient.Message("user", spontaneous
+                                        ? MailAndLetter.spontaneous(candidate, offer, shown, lang, best == null ? List.of() : best.notes())
+                                        : MailAndLetter.prompt(candidate, offer, shown, a.foundOn(), lang, best == null ? List.of() : best.notes()))),
+                        1400, attempt == 0 ? 0.4 : 0.2, true, names).data();
+            } catch (ApiException e) {
+                if (best != null && best.letter() != null) {
+                    break;
+                }
+                log.warn("No mail and letter from the AI: {} {}", e.status(), e.code());
+                if ("quota_reached".equals(e.code())) {
+                    throw e;
+                }
+                throw ApiException.unavailable("ai_unavailable", AI_DOWN);
+            }
+            MailAndLetter.Draft draft = MailAndLetter.read(data, offer, a.foundOn(), facts, vocab, name, years);
+            best = MailAndLetter.better(best, draft);
+            if (best.notes().isEmpty()) {
+                break;
+            }
+        }
+        if (best.letter() == null) {
+            throw ApiException.unavailable("ai_bad_reply", AI_DOWN);
+        }
+        String letter = cut(Letters.finish(best.letter(), name), 6000);
+        String mail = best.mail() != null ? best.mail()
+                : spontaneous ? MailAndLetter.plainSpontaneous(offer, lang) : MailAndLetter.plainMail(offer, a.foundOn(), lang);
+        ArrayNode problems = json.createArrayNode();
+        best.unknown().forEach(problems::add);
+        tx.executeWithoutResult(s -> {
+            repo.saveLetter(id, letter, lang, problems, false);
+            repo.event(id, userId, "letter", "Lettre créée");
+        });
+        return new Written(spontaneous ? MailAndLetter.spontaneousSubject(a.title(), name, lang) : MailAndLetter.subject(a.title(), a.text(), name, lang),
+                MailAndLetter.signed(mail, name, CvTree.pick(header.get("phone"), lang)), letter, lang, best.unknown(), shown,
+                asked.stream().filter(s -> !shown.contains(s)).toList());
+    }
+
+    /** What a text of the person states and their CV does not show, after they changed it. */
+    List<String> check(UUID userId, UUID id, String mail, String letter) {
+        Row a = row(id);
+        JsonNode found = problems(Letters.withoutGreeting(mail) + "\n" + (letter == null ? "" : Letters.withoutGreeting(letter)), mainCv(userId).tree(),
+                userId, offerOf(a));
+        return found.valueStream().map(w -> w.asString("")).filter(w -> !w.isBlank()).limit(8).toList();
+    }
+
+    /**
+     * The CV that leaves with one application.
+     *
+     * @param tailored true when it was made for this offer
+     * @param version  the version of the main CV it comes from
+     */
+    record Papers(JsonNode cv, String lang, boolean tailored, Integer version) {
+    }
+
+    /** The application's own CV; the main one when it has none (or when the application is gone: {@code id} null). */
+    Papers papers(UUID userId, UUID id) {
+        Row a = id == null ? null : repo.find(id).orElse(null);
+        if (a != null && a.cv() != null) {
+            return new Papers(a.cv(), "en".equals(a.cvLang()) ? "en" : "fr", true, a.cvFromVersion());
+        }
+        CvView main = mainCv(userId);
+        return new Papers(main.tree(), a != null && "en".equals(a.letterLang()) ? "en" : "fr", false, main.version());
+    }
+
     Detail saveLetter(UUID userId, UUID id, String text) {
         Row a = row(id);
         CvView main = mainCv(userId);
@@ -434,11 +574,70 @@ public class ApplicationService {
 
     private JsonNode problems(String text, JsonNode cv, UUID userId, OfferCv.Offer offer) {
         String name = CvTree.pick(cv.path("header").get("name"), "fr");
-        String allowed = String.join("\n", offer.title(), offer.company(), offer.city(), name);
+        String allowed = String.join("\n", offer.title(), offer.company(), offer.city(), name, MailAndLetter.OWN_WORDS);
         ArrayNode out = json.createArrayNode();
-        Facts.unknownIn(text, OfferCv.allText(cv) + "\n" + candidateText(userId, cv), vocabulary(userId, cv), allowed)
-                .forEach(out::add);
+        List<String> vocab = vocabulary(userId, cv);
+        Facts.unknownIn(text, OfferCv.allText(cv) + "\n" + candidateText(userId, cv), vocab, allowed).stream()
+                .filter(u -> !MailAndLetter.ofTheEmployer(text, u, offer, vocab)).forEach(out::add);
+        // « 8 » is already there when the CV shows no such number: the sentence says nothing more
+        List<String> numbers = out.valueStream().map(x -> x.asString("")).filter(x -> x.matches("\\d+")).toList();
+        Experience.overstated(text, experience(userId, cv)).stream().filter(s -> numbers.stream().noneMatch(s::contains)).forEach(s -> out.add(cut(s, 120)));
         return out;
+    }
+
+    // ---------------------------------------------------------------- the questions of this offer
+
+    Questions questions(UUID userId, UUID id) {
+        Row a = row(id);
+        JsonNode cv = cvs.find(userId).map(CvView::tree).orElse(null);
+        List<OfferQuestions.Need> needs = needs(userId, a, cv);
+        ProfileQuestions.OfOffer own = questions.ofOffer(userId, id);
+        List<ProfileQuestions.View> all = new ArrayList<>(own.questions());
+        // A question still open from another offer, about something this one asks for too
+        if (own.asked()) {
+            questions.waiting(userId, null).stream().filter(q -> !id.equals(q.applicationId())).filter(q -> needs.stream().anyMatch(n ->
+                    !"shown".equals(n.level()) && Facts.has((q.need() == null ? "" : q.need()) + " " + q.question(), n.name()))).limit(3).forEach(all::add);
+        }
+        return new Questions(own.asked(), own.stale(), needs, Experience.compare(experience(userId, cv), Experience.asked(a.title(), a.text())), all);
+    }
+
+    /** Reads what this very offer asks for and asks, as a recruiter would, about what the CV does not show. Once; « Chercher d’autres questions » again. */
+    Questions ask(UUID userId, UUID id) {
+        limits.check("apply-questions:" + userId, 30, Duration.ofHours(1));
+        Row a = row(id);
+        OfferCv.Offer offer = offerOf(a);
+        JsonNode cv = cvs.find(userId).map(CvView::tree).orElse(null);
+        JsonNode profile = profiles.doc(userId);
+        List<OfferQuestions.Need> needs = needs(userId, a, cv);
+        List<String> asked = questions.asked(userId);
+        List<ProfileQuestions.Ask> asks = new ArrayList<>();
+        ProfileQuestions.Ask type = ProfileQuestions.typeQuestion(profile);
+        if (type != null) {
+            asks.add(type);
+        }
+        if (!OfferQuestions.nothingToAsk(needs) && !a.text().isBlank()) {
+            JsonNode data = null;
+            try {
+                data = ai.chat("apply.questions", List.of(new AiClient.Message("system", OfferQuestions.SYSTEM), new AiClient.Message("user",
+                                OfferQuestions.prompt(offer, needs, context.of(userId, "fr", cv).text(EnumSet.of(CandidateContext.Part.BACKGROUND)), asked))),
+                        900, 0.3, true, account.nameParts(userId)).data();
+            } catch (ApiException e) {
+                log.warn("The questions of an offer come from its words only: {} {}", e.status(), e.code());
+            }
+            asks.addAll(OfferQuestions.read(data, offer, needs, asked));
+        }
+        ProfileQuestions.Ask team = OfferQuestions.team(Experience.compare(experience(userId, cv), Experience.asked(a.title(), a.text())));
+        if (team != null && asks.size() < OfferQuestions.MAX) {
+            asks.add(team);
+        }
+        tx.executeWithoutResult(s -> questions.addForOffer(userId, id, asks));
+        return questions(userId, id);
+    }
+
+    private List<OfferQuestions.Need> needs(UUID userId, Row a, JsonNode cv) {
+        JsonNode profile = profiles.doc(userId);
+        return OfferQuestions.needs(a.title(), a.text(), Evidence.of(ProfileQuestions.facts(cv, profile), List.of()),
+                Evidence.of(OfferQuestions.worked(cv, profile), List.of()));
     }
 
     // ---------------------------------------------------------------- follow-up and preparation
@@ -561,9 +760,8 @@ public class ApplicationService {
     }
 
     /** The offer of one application, for a training session in coach (with the candidate's own token). */
-    OfferForPractice forPractice(UUID id) {
-        Row a = row(id);
-        return new OfferForPractice(a.id(), a.title(), a.company(), a.city(), cut(a.text(), 6000), a.language());
+    Optional<OfferForPractice> forPractice(UUID id) {
+        return repo.find(id).map(a -> new OfferForPractice(a.id(), a.title(), a.company(), a.city(), cut(a.text(), 6000), a.language(), false));
     }
 
     // ---------------------------------------------------------------- helpers
@@ -608,6 +806,12 @@ public class ApplicationService {
     }
 
     /** What the candidate shows: the CV's words and the profile's skills, tools and entries. */
+    /** What the person's CV and profile show, skill by skill. */
+    Evidence evidence(UUID userId) {
+        JsonNode cv = mainCv(userId).tree();
+        return Evidence.of(OfferCv.allText(cv) + "\n" + candidateText(userId, cv), List.of());
+    }
+
     private String candidateText(UUID userId, JsonNode cv) {
         StringBuilder b = new StringBuilder(cv == null ? "" : OfferCv.allText(cv));
         JsonNode p = profiles.doc(userId);

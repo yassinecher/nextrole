@@ -10,10 +10,24 @@ import { Toaster } from '../../core/toast';
 import { CvImport } from './cv-import';
 import { ReviewOffer } from './review-offer';
 import { COUNTRY_LABEL } from '../apply/model';
+import { ExperienceView } from '../paths/experience';
+import { ExperienceTotal, LEVEL, Level as Readiness } from '../paths/model';
 import {
-  CONTRACTS, Contract, Entry, EntryKind, InterviewView, KINDS, LEVELS, Link, ProfileDoc, ProfileView, Skill, WORK_MODES, WorkMode,
+  CONTRACTS, Contract, Earlier, Entry, InterviewView, LEVELS, Link, ProfileDoc, ProfileView, Skill, WORK_MODES, WORK_TYPES, WorkMode, WorkType,
   clone, label,
 } from './model';
+
+/** What the answers, the CV and the repositories add up to: /api/career/profile/overview. */
+interface Overview {
+  experience: ExperienceTotal; experienceText: string; sections: Record<string, number>; skills: number; skillsShown: number;
+  sources: { cv: number; said: number; github: number; confirmed: number; toConfirm: number };
+  repositories: { name: string; owner: string; url: string; technologies: string[]; own: boolean; contributors: number | null; readAt: string }[];
+  jobs: { id: string; title: string; score: number | null; readiness: Readiness | null; known: number; asked: number; review: string[] }[];
+  questions: number; hasCv: boolean;
+}
+
+/** Where an entry comes from, in the person's words. */
+const ORIGIN: Record<string, string> = { cv: 'Lu dans votre CV', github: 'Vu dans un dépôt GitHub', interview: 'Dit dans l’entretien de départ' };
 
 /** The tabs of « Profil et CV » (S26, S05, S27, S50). */
 @Component({
@@ -44,6 +58,9 @@ abstract class ProfileBase {
   protected readonly busy = signal(false);
   protected readonly name = computed(() => this.auth.user()?.displayName ?? '');
 
+  /** Called after each change that the server kept. */
+  protected kept(): void {}
+
   constructor() {
     void this.api.get<ProfileView>('/api/career/profile')
       .then((p) => {
@@ -65,6 +82,7 @@ abstract class ProfileBase {
     this.busy.set(true);
     try {
       this.profile.set(await this.api.put<ProfileView>('/api/career/profile', doc));
+      this.kept();
       if (ok) this.toaster.ok(ok);
       return true;
     } catch (e) {
@@ -85,8 +103,26 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
 /** S26: the profile: what the candidate looks for, the path, their own words, what is left to fill. */
 @Component({
   selector: 'nr-profile-page',
-  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, ProfileTabs, CvImport, ReviewOffer],
+  imports: [FormsModule, RouterLink, Icon, Modal, Confirm, ProfileTabs, CvImport, ReviewOffer, ExperienceView],
   styleUrl: '../../../design/boards/S26-profile.css',
+  styles: `
+    .grp { margin: 6px 0 10px; font: 600 13px/18px var(--font); color: var(--text-secondary); }
+    .grp:not(:first-child) { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-default); }
+    .sure { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: var(--r-md); background: var(--bg-warning); font: 500 12px/16px var(--font); color: var(--text-warning); }
+    .was { margin-top: 2px; }
+    /* The lines of an entry are an ordinary list, not steps of the timeline */
+    .tln ul li { display: list-item; padding-bottom: 0; }
+    .tln ul li:not(:last-child)::after { content: none; }
+    .was summary { cursor: pointer; }
+    @media (max-width: 600px) {
+      .tln > li { grid-template-columns: 12px 1fr; row-gap: 2px; }
+      .tln > li > .when { grid-column: 2; text-align: start; }
+      .tln > li > .pt { grid-column: 1; grid-row: 1; }
+      .tln > li > div { grid-column: 2; }
+      .tln > li:not(:last-child)::after { inset-inline-start: 5px; }
+    }
+    .was > div { margin-top: 6px; padding: 10px 12px; border-radius: var(--r-md); background: var(--bg-subtle); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+  `,
   template: `
     <main class="main">
       <nr-profile-tabs />
@@ -177,13 +213,30 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
                 <p class="c11 c-sec">Ces réglages guideront la recherche et le classement des offres.</p>
               }
             </section>
+            @if (overview(); as o) {
+              @if (o.experience.development > 0 || o.experience.internshipMonths > 0) {
+                <section class="card" aria-labelledby="h-exp">
+                  <div><h2 class="h16" id="h-exp">Votre expérience</h2>
+                    <p class="b13 c-sec" style="margin: 2px 0 0">Comptée à partir des dates de votre parcours. Le travail en freelance et l’emploi en entreprise restent séparés, dans votre CV comme dans les offres.</p></div>
+                  <nr-experience [figures]="o.experience" />
+                  @if (o.experience.toConfirm > 0) { <p class="callout warn" style="margin: 0"><svg nrIcon="info"></svg><span>Certaines lignes ne disent pas si vous étiez salarié ou en freelance. Précisez-le dans votre parcours.</span></p> }
+                  @if (o.experience.elsewhere > 0) { <p class="c11 c-sec" style="margin: 0">Vos années dans un autre métier ne sont pas comptées ici.</p> }
+                </section>
+              }
+            }
             <section class="card" aria-labelledby="h-path">
               <div class="card-h"><h2 class="h16" id="h-path">Parcours</h2>
                 <button class="btn btn-secondary btn-sm" type="button" (click)="newEntry()"><svg nrIcon="plus"></svg>Ajouter</button></div>
+              @if (unread(); as n) {
+                <p class="callout" style="margin: 0"><svg nrIcon="file-text"></svg><span class="grow">{{ plural(n, 'information lue', 'informations lues') }} dans votre CV, que vous n’avez pas encore confirmée{{ n > 1 ? 's' : '' }}.</span>
+                  <button class="btn btn-secondary btn-sm" type="button" [disabled]="busy()" (click)="confirmAll()">Tout est juste</button></p>
+              }
               @if (d.entries.length) {
+                <div>@for (g of groups(); track g.label) {
+                <h3 class="grp">{{ g.label }}</h3>
                 <ol class="tln">
-                  @for (e of d.entries; track e.id) {
-                    <li><span class="when">{{ e.dates || kind(e.kind) }}</span><span class="pt" aria-hidden="true"></span>
+                  @for (e of g.entries; track e.id) {
+                    <li><span class="when">{{ e.dates || 'Sans date' }}</span><span class="pt" aria-hidden="true"></span>
                       <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
                         <div class="row between" style="align-items: flex-start"><b class="t13">{{ e.title }}{{ e.org ? ' · ' + e.org : '' }}{{ e.place ? ', ' + e.place : '' }}</b>
                           <span class="row" style="gap: 2px; flex: none">
@@ -193,9 +246,23 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
                         @if (e.text) { <span class="p12 c-sec">{{ e.text }}</span> }
                         @if (e.bullets.length) { <ul class="p12 c-sec" style="margin: 0; padding-inline-start: 18px">@for (b of e.bullets; track $index) { <li>{{ b }}</li> }</ul> }
                         @if (e.tools.length) { <div class="row wrap">@for (t of e.tools; track t) { <span class="chip static">{{ t }}</span> }</div> }
+                        @if (e.kind !== 'education' && !e.typeSure) {
+                          <div class="sure" role="group" [attr.aria-label]="'Dans quel cadre : ' + e.title"><span>Dans quel cadre ?</span>
+                            @for (t of typesOf(e); track t.v) { <button class="btn btn-secondary btn-sm" type="button" [disabled]="busy()" (click)="setType(e, t.v)">{{ t.label }}</button> }</div>
+                        }
+                        <span class="c11 c-sec">{{ origin(e) }}@if (e.repo) { · <a [href]="e.repo" target="_blank" rel="noopener noreferrer">dépôt GitHub</a> }</span>
+                        @if (e.earlier?.[0]; as w) {
+                          <details class="was c11 c-sec"><summary>Voir la version d’avant</summary><div>
+                            <b>{{ w.title }}{{ w.org ? ' · ' + w.org : '' }}</b>
+                            @if (w.text) { <span>{{ w.text }}</span> }
+                            @if (w.bullets.length) { <ul style="margin: 0; padding-inline-start: 18px">@for (b of w.bullets; track $index) { <li>{{ b }}</li> }</ul> }
+                            @if (w.tools.length) { <span>{{ w.tools.join(', ') }}</span> }
+                            <button class="btn btn-ghost btn-sm" type="button" [disabled]="busy()" (click)="restore(e, w)"><svg nrIcon="undo"></svg>Reprendre cette version</button></div></details>
+                        }
                       </div></li>
                   }
                 </ol>
+                }</div>
               } @else {
                 <p class="b13 c-sec">Pas encore d’expérience, de projet ou de formation. L’entretien de départ les remplit avec vous, ou ajoutez-les ici.</p>
               }
@@ -226,6 +293,37 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
               <div class="row wrap">@for (s of d.skills; track s.name) { <span class="chip static">{{ s.name }}</span> } @empty { <span class="b13 c-sec">Aucune pour l’instant.</span> }</div>
               <a class="btn btn-secondary btn-sm" routerLink="/app/profil/competences">Voir le détail</a>
             </section>
+            @if (overview(); as o) {
+              @if (o.jobs.length) {
+                <section class="card" aria-labelledby="h-jobs">
+                  <div class="card-h"><h2 class="h16" id="h-jobs">Vos métiers visés</h2><span class="c11m c-sec">{{ o.jobs.length }}</span></div>
+                  @for (j of o.jobs; track j.id) {
+                    <div class="lrow tight"><svg nrIcon="briefcase"></svg><div class="grow"><a [routerLink]="['/app/metiers', j.id]"><b class="t13">{{ j.title }}</b></a>
+                      <p class="p12 c-sec" style="margin: 0">{{ j.readiness ? LEVEL[j.readiness].label : 'Pas encore évalué' }}@if (j.asked) { · entretien : {{ j.known }} réponse{{ j.known > 1 ? 's' : '' }} prête{{ j.known > 1 ? 's' : '' }} sur {{ j.asked }} }</p>
+                      @if (j.review.length) { <p class="p12 c-sec" style="margin: 0">À revoir : {{ j.review.join(', ') }}</p> }</div></div>
+                  }
+                </section>
+              }
+              @if (o.repositories.length) {
+                <section class="card" aria-labelledby="h-repo">
+                  <div class="card-h"><h2 class="h16" id="h-repo">Dépôts GitHub lus</h2><span class="c11m c-sec">{{ o.repositories.length }}</span></div>
+                  @for (r of o.repositories.slice(0, 6); track r.url) {
+                    <div class="lrow tight"><svg nrIcon="code"></svg><div class="grow" style="min-width: 0"><a [href]="r.url" target="_blank" rel="noopener noreferrer"><b class="t13" style="overflow-wrap: anywhere">{{ r.name }}</b></a>
+                      <p class="p12 c-sec" style="margin: 0">{{ r.technologies.slice(0, 5).join(', ') }}@if ((r.contributors ?? 1) > 1) { · en équipe, {{ r.contributors }} contributeurs }@if (!r.own) { · au nom de {{ r.owner }} }</p></div></div>
+                  }
+                </section>
+              }
+              @if (o.sources.cv + o.sources.said + o.sources.github > 0) {
+                <section class="card" aria-labelledby="h-src">
+                  <h2 class="h16" id="h-src">D’où vient votre profil</h2>
+                  @if (o.sources.cv) { <div class="lrow tight"><svg nrIcon="file-text"></svg><span class="b13 grow">Lu dans votre CV</span><b class="b13">{{ o.sources.cv }}</b></div> }
+                  @if (o.sources.said) { <div class="lrow tight"><svg nrIcon="message"></svg><span class="b13 grow">Dit par vous</span><b class="b13">{{ o.sources.said }}</b></div> }
+                  @if (o.sources.github) { <div class="lrow tight"><svg nrIcon="code"></svg><span class="b13 grow">Vu dans vos dépôts GitHub</span><b class="b13">{{ o.sources.github }}</b></div> }
+                  @if (o.sources.toConfirm) { <div class="lrow tight"><svg nrIcon="info"></svg><span class="b13 grow">À confirmer</span><b class="b13">{{ o.sources.toConfirm }}</b></div> }
+                  <p class="p12 c-sec" style="margin: 0">Les propositions de l’IA n’entrent ici qu’avec votre accord.</p>
+                </section>
+              }
+            }
             <section class="card" aria-labelledby="h-lnk">
               <div class="card-h"><h2 class="h16" id="h-lnk">Liens et portfolio</h2><span class="c11m c-sec">{{ d.links.length }}</span></div>
               @for (l of d.links; track l.id) {
@@ -254,14 +352,15 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
       <nr-modal [title]="x.isNew ? 'Ajouter au parcours' : 'Modifier'" [width]="620" (closed)="entryDraft.set(null)">
         <div style="display: flex; flex-direction: column; gap: 12px">
           <div class="grid2" style="gap: 10px">
-            <label class="field"><span class="lbl">Type</span><span class="sel"><select [(ngModel)]="x.entry.kind">
-              @for (k of kinds; track k.v) { <option [value]="k.v">{{ k.label }}</option> }</select><svg nrIcon="chevron-down"></svg></span></label>
+            <label class="field"><span class="lbl">Type</span><span class="sel"><select [ngModel]="x.entry.type ?? ''" (ngModelChange)="pickType(x, $event)">
+              @if (!x.entry.type) { <option value="">Choisissez</option> }
+              @for (k of types; track k.v) { <option [value]="k.v">{{ k.label }}</option> }</select><svg nrIcon="chevron-down"></svg></span></label>
             <label class="field"><span class="lbl">Dates</span><span class="input"><input [(ngModel)]="x.entry.dates" maxlength="60" placeholder="2024 – 2025"></span></label>
           </div>
-          <label class="field"><span class="lbl">{{ x.entry.kind === 'education' ? 'Diplôme' : x.entry.kind === 'project' ? 'Nom du projet' : 'Poste' }}</span>
+          <label class="field"><span class="lbl">{{ x.entry.kind === 'education' ? (x.entry.type === 'certification' ? 'Certification' : 'Diplôme') : x.entry.kind === 'project' ? 'Nom du projet' : 'Poste' }}</span>
             <span class="input"><input [(ngModel)]="x.entry.title" maxlength="160"></span></label>
           <div class="grid2" style="gap: 10px">
-            <label class="field"><span class="lbl">{{ x.entry.kind === 'education' ? 'École' : x.entry.kind === 'project' ? 'Cadre (école, entreprise, perso)' : 'Entreprise' }}</span>
+            <label class="field"><span class="lbl">{{ x.entry.kind === 'education' ? (x.entry.type === 'certification' ? 'Organisme' : 'École') : x.entry.type === 'client' || x.entry.type === 'freelance' ? 'Client (facultatif)' : x.entry.type === 'academic' ? 'École' : x.entry.kind === 'project' ? 'Cadre (facultatif)' : 'Entreprise' }}</span>
               <span class="input"><input [(ngModel)]="x.entry.org" maxlength="120"></span></label>
             <label class="field"><span class="lbl">Ville</span><span class="input"><input [(ngModel)]="x.entry.place" maxlength="80"></span></label>
           </div>
@@ -273,7 +372,7 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
         </div>
         <div class="row" style="justify-content: flex-end">
           <button class="btn btn-ghost" type="button" (click)="entryDraft.set(null)">Annuler</button>
-          <button class="btn btn-primary" type="button" [disabled]="busy() || !x.entry.title.trim()" (click)="saveEntry(x)">Enregistrer</button>
+          <button class="btn btn-primary" type="button" [disabled]="busy() || !x.entry.title.trim() || !x.entry.type" (click)="saveEntry(x)">Enregistrer</button>
         </div>
       </nr-modal>
     }
@@ -292,7 +391,22 @@ export class ProfilePage extends ProfileBase {
   protected readonly contractList = CONTRACTS;
   protected readonly countryLabel = COUNTRY_LABEL;
   protected readonly countryList = Object.entries(COUNTRY_LABEL).map(([v, label]) => ({ v, label }));
-  protected readonly kinds = KINDS;
+  protected readonly types = WORK_TYPES;
+  protected readonly plural = plural;
+  protected readonly LEVEL = LEVEL;
+  protected readonly overview = signal<Overview | null>(null);
+
+  /** The entries by what they are; those nobody has placed yet come first, to be answered. */
+  protected readonly groups = computed(() => {
+    const all = this.profile()?.doc.entries ?? [];
+    const of = WORK_TYPES.map((t) => ({ label: t.many, entries: all.filter((e) => e.type === t.v) }));
+    return [{ label: 'À préciser', entries: all.filter((e) => !WORK_TYPES.some((t) => t.v === e.type)) }, ...of].filter((g) => g.entries.length);
+  });
+  /** Read in the imported CV and not confirmed yet. */
+  protected readonly unread = computed(() => {
+    const d = this.profile()?.doc;
+    return d ? [...d.entries, ...d.skills].filter((x) => x.source === 'cv' && !x.confirmed).length : 0;
+  });
 
   protected readonly headline = computed(() => {
     const d = this.profile()?.doc;
@@ -315,11 +429,18 @@ export class ProfilePage extends ProfileBase {
 
   constructor() {
     super();
+    this.kept();
     void this.api.get<InterviewView>('/api/career/interview').then((i) => this.interviewActive.set(i.status === 'active')).catch(() => undefined);
+  }
+
+  /** The summary follows the profile; without it the page still works. */
+  protected override kept(): void {
+    void this.api.get<Overview>('/api/career/profile/overview').then((o) => this.overview.set(o)).catch(() => undefined);
   }
 
   protected imported(p: ProfileView): void {
     this.profile.set(p);
+    this.kept();
     this.importing.set(false);
     this.reviewOffer.set(true);
   }
@@ -357,7 +478,7 @@ export class ProfilePage extends ProfileBase {
 
   protected newEntry(): void {
     this.entryDraft.set({
-      entry: { id: crypto.randomUUID(), kind: 'job', title: '', org: '', place: '', dates: '', text: '', bullets: [], tools: [], source: 'profile' },
+      entry: { id: crypto.randomUUID(), kind: 'job', type: '', title: '', org: '', place: '', dates: '', text: '', bullets: [], tools: [], source: 'profile' },
       bullets: '', tools: '', isNew: true,
     });
   }
@@ -370,11 +491,48 @@ export class ProfilePage extends ProfileBase {
     const doc = this.doc();
     const entry: Entry = {
       ...x.entry,
+      typeSure: true,
+      confirmed: true,
       bullets: x.entry.kind === 'education' ? [] : x.bullets.split('\n').map((b) => b.trim()).filter(Boolean),
       tools: x.entry.kind === 'education' ? [] : x.tools.split(',').map((t) => t.trim()).filter(Boolean),
     };
     doc.entries = x.isNew ? [...doc.entries, entry] : doc.entries.map((e) => (e.id === entry.id ? entry : e));
     if (await this.save(doc)) this.entryDraft.set(null);
+  }
+
+  protected pickType(x: EntryDraft, v: WorkType | ''): void {
+    x.entry.type = v;
+    x.entry.kind = WORK_TYPES.find((t) => t.v === v)?.kind ?? x.entry.kind;
+  }
+
+  protected typesOf(e: Entry): typeof WORK_TYPES {
+    return WORK_TYPES.filter((t) => t.kind === e.kind);
+  }
+
+  protected origin(e: Entry): string {
+    const from = ORIGIN[e.source] ?? 'Dit par vous';
+    return e.source === 'cv' ? `${from}${e.confirmed ? ', confirmé par vous' : ', à confirmer'}` : from;
+  }
+
+  /** One click: what the person says of their own work is final. */
+  protected setType(e: Entry, type: WorkType): Promise<boolean> {
+    const doc = this.doc();
+    doc.entries = doc.entries.map((x) => (x.id === e.id ? { ...x, type, typeSure: true, confirmed: true } : x));
+    return this.save(doc, 'C’est noté');
+  }
+
+  protected confirmAll(): Promise<boolean> {
+    const doc = this.doc();
+    doc.entries = doc.entries.map((x) => ({ ...x, confirmed: true }));
+    doc.skills = doc.skills.map((x) => ({ ...x, confirmed: true }));
+    return this.save(doc, 'C’est noté');
+  }
+
+  protected restore(e: Entry, was: Earlier): Promise<boolean> {
+    const doc = this.doc();
+    const { title, org, dates, text, bullets, tools } = was;
+    doc.entries = doc.entries.map((x) => (x.id === e.id ? { ...x, title, org, dates, text, bullets: [...bullets], tools: [...tools] } : x));
+    return this.save(doc, 'Version d’avant reprise');
   }
 
   protected removeEntry(e: Entry): void {
@@ -398,10 +556,6 @@ export class ProfilePage extends ProfileBase {
     const doc = this.doc();
     doc.checks = doc.checks.filter((c) => c.id !== id);
     await this.save(doc, '');
-  }
-
-  protected kind(k: EntryKind): string {
-    return label(KINDS, k);
   }
 
   protected contracts(d: ProfileDoc): string {

@@ -94,6 +94,7 @@ create table career.company_contacts
     checked_at  timestamptz not null default now(),
     constraint company_contacts_email unique (company_key, email)
 );
+create index company_contacts_email_idx on career.company_contacts (email);
 
 -- Where the offer's site says more about the company, and the official site when the source gives it.
 alter table career.jobs
@@ -101,6 +102,9 @@ alter table career.jobs
     add column company_site text check (length(company_site) <= 300);
 
 -- 3. « Candidatures automatiques »: finer choices, then a plan of sendings in working hours instead of one fixed hour.
+--    The hour only says when the day's search may start: early, so that the applications are ready when the person gets up.
+alter table career.auto_apply alter column hour set default 7;
+update career.auto_apply set hour = 7;
 alter table career.auto_apply
     add column excluded    jsonb   not null default '[]'::jsonb
         check (jsonb_typeof(excluded) = 'array' and pg_column_size(excluded) < 4000),
@@ -116,6 +120,8 @@ alter table career.auto_apply
     add column cv_mode     text    not null default 'tailored' check (cv_mode in ('tailored', 'file')),
     add column report      boolean not null default true,
     add constraint auto_apply_window check (to_hour > from_hour);
+-- Whoever already lets the mails leave unread keeps the CV file they chose.
+update career.auto_apply set cv_mode = 'file' where mode = 'auto' and cv_pdf is not null;
 
 create table career.auto_apply_runs
 (
@@ -162,7 +168,11 @@ alter table career.auto_apply_items
     add column approved_at timestamptz,
     add column send_at     timestamptz,
     add column reported_at timestamptz,
+    -- The addresses a mail of this application came back from: the person is never proposed them again.
+    add column bounced     text[] not null default '{}' check (cardinality(bounced) <= 10),
     add constraint auto_apply_items_planned check (status <> 'planned' or (send_at is not null and channel = 'mail'));
+-- What left before the reports existed is not reported.
+update career.auto_apply_items set reported_at = now() where status in ('sent', 'failed');
 create index auto_apply_items_due_idx on career.auto_apply_items (send_at) where status = 'planned';
 create index auto_apply_items_company_idx on career.auto_apply_items (user_id, company_key);
 create index auto_apply_items_run_idx on career.auto_apply_items (run_id) where run_id is not null;

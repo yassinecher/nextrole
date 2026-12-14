@@ -50,6 +50,22 @@ public class JobRepository {
                 .list();
     }
 
+    /** The newest offer of a company, closed or not; the sites write its name in several ways. */
+    Optional<Job> newestOf(String companyKey) {
+        return of(Set.of(companyKey), 400, 1).stream().findFirst();
+    }
+
+    /** The offers of these companies ({@link Companies#key}) in the last {@code days} days, closed ones too, the newest first. */
+    public List<Job> of(Set<String> companyKeys, int days, int limit) {
+        String[] names = jdbc.sql("select distinct company from career.jobs where found_at > now() - make_interval(days => ?) and company <> ''")
+                .param(days).query(String.class).list().stream().filter(n -> companyKeys.contains(Companies.key(n))).toArray(String[]::new);
+        return names.length == 0 ? List.of() : jdbc.sql("select " + JOB + " from career.jobs where company = any(?) "
+                        + "and found_at > now() - make_interval(days => ?) order by found_at desc limit ?")
+                .params(names, days, limit)
+                .query(this::jobRow)
+                .list();
+    }
+
     /** The offers found in the last {@code days} days, the newest first. */
     List<Job> recent(int days, int limit) {
         return jdbc.sql("select " + JOB + " from career.jobs where found_at > now() - make_interval(days => ?) "
@@ -177,13 +193,37 @@ public class JobRepository {
         for (Sources.Found j : jobs) {
             added += jdbc.sql("""
                             insert into career.jobs (key, source, zone, title, company, location, url, description, employment_type,
-                                                     remote, apply_email, posted_at, valid_through, run_id)
-                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (key) do nothing""")
+                                                     remote, apply_email, posted_at, valid_through, run_id, company_page, company_site)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (key) do nothing""")
                     .params(j.key(), j.source(), j.zone(), j.title(), j.company(), j.location(), j.url(), j.description(),
-                            j.employmentType(), j.remote(), j.applyEmail(), j.postedAt(), j.validThrough(), runId)
+                            j.employmentType(), j.remote(), j.applyEmail(), j.postedAt(), j.validThrough(), runId, j.companyPage(),
+                            j.companySite())
                     .update();
         }
         return added;
+    }
+
+    /** Where the offer's site says more of the company. */
+    record CompanyLinks(String page, String site) {
+    }
+
+    CompanyLinks companyLinks(UUID id) {
+        return jdbc.sql("select company_page, company_site from career.jobs where id = ?").param(id)
+                .query((rs, n) -> new CompanyLinks(rs.getString(1), rs.getString(2))).optional().orElse(null);
+    }
+
+    void companyPage(UUID id, String page) {
+        jdbc.sql("update career.jobs set company_page = ? where id = ?").params(Text.cut(page, 400), id).update();
+    }
+
+    /** The newest open offers that give no address themselves: their companies' contacts are looked for. */
+    List<Job> withoutContact(int limit) {
+        return jdbc.sql("select " + JOB + " from career.jobs where apply_email is null and company <> '' and closed_at is null "
+                        + "and (valid_through is null or valid_through >= current_date) and found_at > now() - interval '30 days' "
+                        + "order by found_at desc limit ?")
+                .param(limit)
+                .query(this::jobRow)
+                .list();
     }
 
     record Counts(int jobs, int lastDay, int tunisia, int world) {
@@ -254,7 +294,7 @@ public class JobRepository {
                 .list();
     }
 
-    /** The words the members look for: their target jobs and keywords (as system, no name). */
+    /** The words the members look for: their target jobs, their keywords and the jobs chosen in « Mes métiers » (as system, no name). */
     List<String> memberKeywords() {
         return jdbc.sql("""
                         select distinct trim(k) as k from (
@@ -262,7 +302,12 @@ public class JobRepository {
                           from career.profiles
                           union all
                           select jsonb_array_elements_text(case when jsonb_typeof(doc->'keywords') = 'array' then doc->'keywords' else '[]'::jsonb end)
-                          from career.profiles) words
+                          from career.profiles
+                          union all
+                          select jsonb_array_elements_text(case when jsonb_typeof(analysis->'keywords') = 'array' then analysis->'keywords' else '[]'::jsonb end)
+                          from career.paths where status = 'chosen'
+                          union all
+                          select jsonb_array_elements_text(keywords) from career.auto_apply where enabled) words
                         where length(trim(k)) between 2 and 60 limit 300""")
                 .query(String.class)
                 .list();

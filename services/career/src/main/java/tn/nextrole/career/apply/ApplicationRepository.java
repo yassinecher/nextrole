@@ -122,6 +122,10 @@ class ApplicationRepository {
                         where id = ?""")
                 .params(letter, lang, json.writeValueAsString(problems), edited, edited, id)
                 .update();
+        // The same letter waits with the mail of « Candidatures automatiques »
+        jdbc.sql("update career.auto_apply_items set letter = ? where application_id = ? and letter is not null and status in ('review', 'planned', 'failed')")
+                .params(letter, id)
+                .update();
     }
 
     void saveFollowUp(UUID id, JsonNode followUp) {

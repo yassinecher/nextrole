@@ -2,6 +2,7 @@
 // from the « mockrole » cookie (candidate, coach, admin), and a fake onboarding interview. Every other
 // call goes to the local cluster and answers 401, so the pages show their error states. No real
 // account is used.
+const jobsMock = require('./proxy.mock.jobs.cjs');
 const THEMES = ['Ce que vous cherchez', 'Votre formation', 'Vos expériences', 'Vos projets', 'Vos compétences', 'Contrat et rythme'];
 const INTERVIEW = {
   id: 'mock', language: 'fr', status: 'active', createdAt: '2026-11-25T10:00:00Z', finishedAt: null,
@@ -192,31 +193,7 @@ function abroadDetail(code) {
   return c && { country: c, checked: ABROAD.checked, centres: ABROAD.centres, advice: ABROAD.advice, done: [...ABROAD_DONE] };
 }
 
-// « Candidatures automatiques » (layout only): a person who starts (cookie mockauto=new), or one whose daily run is on.
-const LETTER = 'Madame, Monsieur,\n\nVotre annonce demande un développeur Java et Angular. J’ai construit deux applications avec ces outils pendant mon projet de fin d’études.\n\nJe serais heureux d’en parler avec vous.\n\nCordialement,\nCompte de démo';
-const AITEM = (n, o) => Object.assign({ id: 'aaaaaaaa-0000-4000-9000-00000000000' + n, jobId: null, applicationId: 'bbbbbbbb-0000-4000-9000-00000000000' + n, channel: 'mail',
-  title: 'Développeur Java', company: 'Entreprise Exemple', url: 'https://example.com/' + n, to: 'recrutement@example.com', subject: 'Candidature : Développeur Java',
-  body: LETTER + '\n\nPièce jointe : mon CV (PDF).', checkWords: [], status: 'review', error: null, createdAt: '2026-12-12T08:05:00Z', sentAt: null }, o);
-const AUTO = {
-  items: [AITEM(1, {}), AITEM(2, { title: 'Ingénieur logiciel full-stack (Spring Boot, Angular, PostgreSQL)', company: 'Société Démonstration', to: 'contact@example.com', checkWords: ['Kubernetes', 'anglais courant'], error: 'check_address' }),
-    AITEM(3, { channel: 'site', title: 'Développeur web confirmé', company: 'Agence Test', to: null, subject: null, body: LETTER }),
-    AITEM(4, { title: 'Développeur back-end', company: 'Studio Exemple', status: 'failed', error: 'gmail_unavailable' }),
-    AITEM(5, { title: 'Analyste développeur', company: 'Atelier Exemple', status: 'sent', sentAt: '2026-12-11T08:10:00Z' }),
-    AITEM(6, { title: 'Intégrateur web', company: 'Agence Test', channel: 'site', to: null, status: 'skipped' })],
-  settings: { enabled: true, mode: 'review', perDay: 3, hour: 9, zone: 'tunisia', withoutEmail: true, keywords: ['Développeur Java', 'Développeur full-stack'], cities: ['Tunis'], contracts: ['cdi'], lang: 'offer' },
-  pdf: { name: 'CV - Compte de démo.pdf', size: 184320, at: '2026-12-10T10:00:00Z' }, gmail: true,
-};
 const fresh = (req) => /mockauto=new/.test(req.headers.cookie || '');
-const autoView = (req) => {
-  const n = fresh(req);
-  const s = n ? { ...AUTO.settings, enabled: false, keywords: [], cities: [], contracts: [] } : AUTO.settings;
-  const gmail = { available: true, connected: n ? false : AUTO.gmail, broken: false, sentToday: n ? 0 : 1, dailyLimit: 20 };
-  const pdf = n ? null : AUTO.pdf;
-  return { settings: s, cvPdf: pdf, gmail, missing: [...(gmail.connected ? [] : ['gmail']), ...(pdf ? [] : ['cv_pdf']), ...(s.keywords.length ? [] : ['keywords'])],
-    running: false, lastRunAt: n ? null : '2026-12-12T08:02:00Z', lastResult: n ? null : { status: 'done', offers: 4, review: 3, site: 1, sent: 0, failed: 0 },
-    nextRunAt: s.enabled ? '2026-12-13T08:00:00Z' : null, waiting: n ? 0 : 4, suggested: { keywords: ['Développeur full-stack'], cities: ['Tunis'] } };
-};
-
 function json(res, body) {
   res.setHeader('Content-Type', 'application/json');
   res.end(JSON.stringify(body));
@@ -231,22 +208,8 @@ module.exports = {
     bypass(req, res) {
       if (req.url === '/api/account/gmail' && req.method === 'GET') return json(res, fresh(req) ? { available: true, connected: false, email: null, connectedAt: null, broken: false, sentToday: 0, dailyLimit: 20 }
         : { available: true, connected: true, email: 'demo@example.com', connectedAt: '2026-12-10T09:00:00Z', broken: false, sentToday: 1, dailyLimit: 20 });
-      if (req.url.startsWith('/api/career/auto-apply')) {
-        const [, , , , part, id, action] = req.url.split('/');
-        const item = AUTO.items.find((x) => x.id === id);
-        if (part === 'items' && item) {
-          Object.assign(item, action === 'skip' ? { status: 'skipped', error: null } : { status: 'sent', error: null, sentAt: new Date().toISOString() });
-          return json(res, item);
-        }
-        if (part === 'items') return json(res, fresh(req) ? [] : AUTO.items);
-        if (req.method === 'PUT') {
-          return new Promise((done) => {
-            let text = '';
-            req.on('data', (c) => (text += c)).on('end', () => { AUTO.settings = JSON.parse(text); done(json(res, autoView(req))); });
-          });
-        }
-        return json(res, autoView(req));
-      }
+      const jobs = jobsMock(req, res, json);
+      if (jobs !== undefined) return jobs;
       if (req.url.startsWith('/api/career/assistant/')) {
         if (req.method === 'DELETE') { res.statusCode = 204; res.end(); return false; }
         if (req.method === 'POST') return json(res, { threadId: 'th-1', title: THREADS[0].title, messages: A_MSGS });

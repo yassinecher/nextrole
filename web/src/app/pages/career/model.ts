@@ -10,12 +10,18 @@ export type WorkMode = 'onsite' | 'hybrid' | 'remote';
 export type Contract = 'cdi' | 'cdd' | 'sivp' | 'stage' | 'alternance' | 'freelance';
 export type Level = '' | 'native' | 'fluent' | 'professional' | 'intermediate' | 'basic';
 export type EntryKind = 'education' | 'job' | 'project';
+/** What an entry really is: a job in a company and freelance work are never the same thing. */
+export type WorkType = 'employment' | 'internship' | 'freelance' | 'client' | 'personal' | 'academic' | 'diploma' | 'certification';
+/** How an entry was before it was completed, and what completed it. */
+export interface Earlier { title: string; org: string; dates: string; text: string; bullets: string[]; tools: string[]; source: string; by: string; at: string }
 
 export interface Entry {
   id: string; kind: EntryKind; title: string; org: string; place: string; dates: string; text: string;
   bullets: string[]; tools: string[]; source: string;
+  /** typeSure: its words or the person say the type; confirmed: the person said that the entry is right. */
+  type?: WorkType | ''; typeSure?: boolean; confirmed?: boolean; repo?: string; earlier?: Earlier[];
 }
-export interface Skill { name: string; group: string; evidence: string; onCv: boolean; source: string }
+export interface Skill { name: string; group: string; evidence: string; onCv: boolean; source: string; confirmed?: boolean }
 export interface Language { name: string; level: Level }
 export interface Link { id: string; label: string; url: string; onCv: boolean }
 export interface Quote { text: string; source: string }
@@ -86,6 +92,17 @@ export const LEVELS: { v: Level; label: string }[] = [
 export const KINDS: { v: EntryKind; label: string }[] = [
   { v: 'job', label: 'Expérience' }, { v: 'project', label: 'Projet' }, { v: 'education', label: 'Formation' },
 ];
+/** The types of entry, in the order of the profile; many: the title of their group. */
+export const WORK_TYPES: { v: WorkType; kind: EntryKind; label: string; many: string }[] = [
+  { v: 'employment', kind: 'job', label: 'Emploi en entreprise', many: 'Emplois en entreprise' },
+  { v: 'freelance', kind: 'job', label: 'Mission freelance', many: 'Missions freelance' },
+  { v: 'internship', kind: 'job', label: 'Stage', many: 'Stages' },
+  { v: 'client', kind: 'project', label: 'Projet pour un client', many: 'Projets pour des clients' },
+  { v: 'personal', kind: 'project', label: 'Projet personnel', many: 'Projets personnels' },
+  { v: 'academic', kind: 'project', label: 'Projet d’études', many: 'Projets d’études' },
+  { v: 'diploma', kind: 'education', label: 'Diplôme', many: 'Formation' },
+  { v: 'certification', kind: 'education', label: 'Certification', many: 'Certifications' },
+];
 export const label = <T extends string>(list: { v: T; label: string }[], v: T) => list.find((x) => x.v === v)?.label ?? v;
 export const levelLabel = (v: Level) => (v ? label(LEVELS, v).toLowerCase() : '');
 
@@ -150,7 +167,8 @@ export const SECTION_LABELS: Record<SectionType, string> = {
 /** A draft of the CV from the profile, before the AI writes it (S24): the profile's words, one language. */
 export function draft(p: ProfileDoc, name: string, email: string, lang: Lang): CvTree {
   const t = (s: string): Text => (s ? { [lang]: s } : '');
-  const items = (kind: EntryKind): CvItem[] => p.entries.filter((e) => e.kind === kind).map((e) => kind === 'education'
+  const freelance = (e: Entry) => e.type === 'freelance' || e.type === 'client';
+  const items = (kind: EntryKind, which = (e: Entry) => e.kind === kind && !freelance(e)): CvItem[] => p.entries.filter(which).map((e) => kind === 'education'
     ? { id: e.id, degree: t(e.title), school: e.org, place: e.place, date: e.dates }
     : {
       id: e.id, [kind === 'job' ? 'title' : 'name']: t(e.title),
@@ -161,7 +179,11 @@ export function draft(p: ProfileDoc, name: string, email: string, lang: Lang): C
   const add = (id: string, type: SectionType, fr: string, en: string, list: CvItem[]) => {
     if (list.length) sections.push({ id, type, title: { fr, en }, items: list });
   };
+  // As the server writes it: freelance work has its own title, first when the person has never been employed
+  const employed = p.entries.some((e) => e.type === 'employment');
+  if (!employed) add('freelance', 'jobs', 'Missions freelance', 'Freelance work', items('job', freelance));
   add('experience', 'jobs', 'Expériences', 'Experience', items('job'));
+  if (employed) add('freelance', 'jobs', 'Missions freelance', 'Freelance work', items('job', freelance));
   add('projects', 'projects', 'Projets', 'Projects', items('project'));
   add('education', 'education', 'Formation', 'Education', items('education'));
   const groups = new Map<string, string[]>();

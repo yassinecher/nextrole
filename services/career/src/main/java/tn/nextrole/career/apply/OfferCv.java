@@ -1,5 +1,6 @@
 package tn.nextrole.career.apply;
 
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -7,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import tn.nextrole.career.cv.CvTree;
+import tn.nextrole.career.path.Evidence;
+import tn.nextrole.career.path.Experience;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -165,7 +168,8 @@ public final class OfferCv {
         String summary = ai == null ? "" : clean(ai.path("summary").asString(""));
         if (!summary.isBlank()) {
             int limit = Math.max(280, (int) Math.round(CvTree.pick(cv.get("summary"), lang).length() * 1.15));
-            List<String> unknown = Facts.unknownIn(summary, source, vocabulary, "");
+            List<String> unknown = new ArrayList<>(Facts.unknownIn(summary, source, vocabulary, ""));
+            unknown.addAll(Experience.overstated(summary, Experience.total(cv, null, YearMonth.now())));
             if (summary.length() > limit) {
                 notes.add("Le résumé proposé par l’IA était trop long : votre résumé est gardé.");
             } else if (!unknown.isEmpty()) {
@@ -281,8 +285,10 @@ public final class OfferCv {
         // What the offer asks for, and what the CV does not show.
         ArrayNode skills = JSON.createArrayNode();
         Set<String> gaps = new LinkedHashSet<>();
+        Evidence evidence = Evidence.of(source, List.of());
         for (String s : skillsAsked) {
-            boolean ok = Facts.has(source, s);
+            // « GitLab CI » shows « CI/CD »: not a gap
+            boolean ok = evidence.shows(s);
             skills.addObject().put("name", s).put("ok", ok);
             if (!ok) {
                 gaps.add(s);

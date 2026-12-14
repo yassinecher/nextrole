@@ -19,6 +19,7 @@ import org.springframework.web.client.RestClientResponseException;
 import tn.nextrole.account.AccountProperties;
 import tn.nextrole.platform.db.Rls;
 import tn.nextrole.platform.web.ServiceClients;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Sends the pending e-mails and SMS in the background, a few at a time. A failure is tried again later (1, 4, 9, 16
@@ -29,8 +30,8 @@ import tn.nextrole.platform.web.ServiceClients;
 @Component
 public class Dispatcher {
 
-    record Due(UUID id, String channel, int attempts, String title, String body, String link, String email, boolean confirmed,
-               String phone, String language) {
+    record Due(UUID id, String channel, int attempts, String title, String body, String link, String details, String email,
+               boolean confirmed, String phone, String language) {
     }
 
     static final int MAX_ATTEMPTS = 5;
@@ -43,17 +44,19 @@ public class Dispatcher {
     private final NotifyProperties properties;
     private final AccountProperties account;
     private final Mailer mailer;
+    private final JsonMapper json;
     /** For the SMS. */
     private final RestClient brevo;
 
     Dispatcher(JdbcClient jdbc, Rls rls, PlatformTransactionManager transactions, NotifyProperties properties,
-               AccountProperties account, Mailer mailer) {
+               AccountProperties account, Mailer mailer, JsonMapper json) {
         this.jdbc = jdbc;
         this.rls = rls;
         this.tx = new TransactionTemplate(transactions);
         this.properties = properties;
         this.account = account;
         this.mailer = mailer;
+        this.json = json;
         this.brevo = ServiceClients.create(properties.brevoBaseUrl(), Duration.ofSeconds(15));
     }
 
@@ -74,7 +77,7 @@ public class Dispatcher {
     public int round() {
         Integer done = rls.asSystem(() -> tx.execute(status -> {
             List<Due> due = jdbc.sql("""
-                            select d.id, d.channel, d.attempts, n.title, n.body, n.link, u.email,
+                            select d.id, d.channel, d.attempts, n.title, n.body, n.link, n.details::text as details, u.email,
                                    u.email_verified_at is not null as confirmed, p.phone, coalesce(p.language, u.locale) as language
                             from notify.deliveries d
                             join notify.notifications n on n.id = d.notification_id
@@ -84,7 +87,7 @@ public class Dispatcher {
                             order by d.next_at limit 10
                             for update of d skip locked""")
                     .query((rs, n) -> new Due(rs.getObject("id", UUID.class), rs.getString("channel"), rs.getInt("attempts"),
-                            rs.getString("title"), rs.getString("body"), rs.getString("link"), rs.getString("email"),
+                            rs.getString("title"), rs.getString("body"), rs.getString("link"), rs.getString("details"), rs.getString("email"),
                             rs.getBoolean("confirmed"), rs.getString("phone"), rs.getString("language"))).list();
             for (Due d : due) {
                 deliver(d);
@@ -146,6 +149,9 @@ public class Dispatcher {
 
     private MailPage page(Due d) {
         MailPage page = MailPage.of(d.language(), properties.publicBaseUrl(), d.title()).line(d.body());
+        if (d.details() != null) {
+            ApplicationsReport.fill(page, d.language(), json.readTree(d.details()));
+        }
         if (d.link() != null) {
             page.button(OPEN.getOrDefault(d.language(), OPEN.get("fr")), d.link());
         }

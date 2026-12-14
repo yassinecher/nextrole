@@ -7,11 +7,12 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * One RFC 5322 message, ASCII only, for Gmail's {@code messages.send}: a plain text body in UTF-8 (base64) and at most
- * one attachment. Non-ASCII words in headers become RFC 2047 encoded words; no header can carry a line break, so
+ * One RFC 5322 message, ASCII only, for Gmail's {@code messages.send}: a plain text body in UTF-8 (base64) and its
+ * attachments (the CV, the letter). Non-ASCII words in headers become RFC 2047 encoded words; no header can carry a line break, so
  * nothing written by a person or an offer can add a header.
  */
 final class Mime {
@@ -34,7 +35,7 @@ final class Mime {
     }
 
     static byte[] build(String fromName, String from, String to, String replyTo, String subject, String text,
-                        Attachment attachment, ZonedDateTime date) {
+                        List<Attachment> attachments, ZonedDateTime date) {
         if (!validAddress(from) || !validAddress(to) || (replyTo != null && !validAddress(replyTo))) {
             throw new IllegalArgumentException("Bad address");
         }
@@ -48,13 +49,13 @@ final class Mime {
         }
         m.append("Subject: ").append(word(oneLine(subject))).append(CRLF);
         String body = BODY.encodeToString(oneBreak(text).getBytes(StandardCharsets.UTF_8));
-        if (attachment == null) {
+        if (attachments.isEmpty()) {
             m.append("Content-Type: text/plain; charset=UTF-8").append(CRLF);
             m.append("Content-Transfer-Encoding: base64").append(CRLF).append(CRLF);
             m.append(body).append(CRLF);
             return m.toString().getBytes(StandardCharsets.US_ASCII);
         }
-        if (!CONTENT_TYPE.matcher(attachment.contentType()).matches()) {
+        if (attachments.stream().anyMatch(a -> !CONTENT_TYPE.matcher(a.contentType()).matches())) {
             throw new IllegalArgumentException("Bad content type");
         }
         String boundary = "nr_" + HexFormat.of().formatHex(random(12));
@@ -63,16 +64,18 @@ final class Mime {
         m.append("Content-Type: text/plain; charset=UTF-8").append(CRLF);
         m.append("Content-Transfer-Encoding: base64").append(CRLF).append(CRLF);
         m.append(body).append(CRLF);
-        m.append("--").append(boundary).append(CRLF);
-        String ascii = asciiName(attachment.name());
-        m.append("Content-Type: ").append(attachment.contentType()).append("; name=\"").append(ascii).append('"').append(CRLF);
-        m.append("Content-Disposition: attachment; filename=\"").append(ascii).append('"');
-        if (!ascii.equals(oneLine(attachment.name()))) {
-            m.append(";").append(CRLF).append(" filename*=UTF-8''").append(percent(oneLine(attachment.name())));
+        for (Attachment a : attachments) {
+            m.append("--").append(boundary).append(CRLF);
+            String ascii = asciiName(a.name());
+            m.append("Content-Type: ").append(a.contentType()).append("; name=\"").append(ascii).append('"').append(CRLF);
+            m.append("Content-Disposition: attachment; filename=\"").append(ascii).append('"');
+            if (!ascii.equals(oneLine(a.name()))) {
+                m.append(";").append(CRLF).append(" filename*=UTF-8''").append(percent(oneLine(a.name())));
+            }
+            m.append(CRLF);
+            m.append("Content-Transfer-Encoding: base64").append(CRLF).append(CRLF);
+            m.append(BODY.encodeToString(a.bytes())).append(CRLF);
         }
-        m.append(CRLF);
-        m.append("Content-Transfer-Encoding: base64").append(CRLF).append(CRLF);
-        m.append(BODY.encodeToString(attachment.bytes())).append(CRLF);
         m.append("--").append(boundary).append("--").append(CRLF);
         return m.toString().getBytes(StandardCharsets.US_ASCII);
     }

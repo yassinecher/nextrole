@@ -6,10 +6,12 @@ import { Api, Params, messageOf } from '../../core/api';
 import { fmtDay, initials, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Toaster } from '../../core/toast';
-import { CONTRACT_LABEL, COUNTRY_LABEL, CompaniesView, Contract, Detail, EXP_LABEL, Facet, Insight, LANG_LABEL, MODE_LABEL, Ranked, SearchView, scored } from './model';
+import { CONTRACT_LABEL, COUNTRY_LABEL, CompaniesView, Contract, Detail, EXP_LABEL, Facet, Insight, LANG_LABEL, MODE_LABEL, Ranked, SearchView, companySlug, scored } from './model';
 import { pageOf, Pager } from '../../core/pager';
 import { offerDate } from './dates';
 import { FilterMenu, FilterOption } from './filter-menu';
+import { CompanyLook } from './company-look';
+import { OfferContact } from './contact';
 
 type Zone = 'all' | 'tunisia' | 'world';
 
@@ -47,7 +49,7 @@ const CARD_STYLES = `
 /** One offer, as job sites show it: title, company and city, contract and remote, date, source, why it fits. */
 @Component({
   selector: 'nr-job-card',
-  imports: [RouterLink, Icon],
+  imports: [RouterLink, Icon, OfferContact],
   styles: CARD_STYLES,
   template: `
     @let j = job();
@@ -107,12 +109,14 @@ const CARD_STYLES = `
             @if (busy()) { <span class="spin"></span> } {{ addLabel() }}</button>
         }
         <a class="btn btn-ghost btn-sm" [href]="j.url" target="_blank" rel="noopener noreferrer"><svg nrIcon="external"></svg>Voir l’annonce</a>
+        <button class="btn btn-ghost btn-sm" type="button" [attr.aria-label]="'Contact de recrutement : ' + j.title" (click)="contact.set(true)"><svg nrIcon="mail"></svg>Contact</button>
         @if (!j.summary || (!j.why && !j.needsProfile)) {
           <button class="btn btn-ghost btn-sm" type="button" [disabled]="explaining()" (click)="explain.emit(j)">
             @if (explaining()) { <span class="spin"></span> } @else { <svg nrIcon="sparkle"></svg> }{{ j.summary ? 'Pourquoi elle me va ?' : 'Résumé IA' }}</button>
         }
       </div>
     </article>
+    @if (contact()) { <nr-offer-contact [jobId]="j.id" (closed)="contact.set(false)" /> }
   `,
 })
 export class JobCard {
@@ -123,6 +127,7 @@ export class JobCard {
   /** The AI's summary and « pourquoi elle vous va »: asked once, then kept on the server. */
   readonly explain = output<Ranked>();
   readonly explaining = input(false);
+  protected readonly contact = signal(false);
   protected readonly fmtDay = fmtDay;
   protected readonly contractLabel = CONTRACT_LABEL;
   protected readonly modeLabel = MODE_LABEL;
@@ -224,7 +229,7 @@ const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source', 'pays', 'mod
 /** S02: the offers of the deep search, with a search bar and filters as on usual job sites. */
 @Component({
   selector: 'nr-job-search',
-  imports: [FormsModule, RouterLink, Icon, JobCard, Pager, FilterMenu],
+  imports: [FormsModule, RouterLink, Icon, JobCard, Pager, FilterMenu, CompanyLook],
   styleUrl: '../../../design/boards/S02-job-search.css',
   styles: `
     .bar { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto; gap: 8px; padding: 12px; }
@@ -336,7 +341,8 @@ const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source', 'pays', 'mod
             }
           </div>
           <nr-pager [total]="c.items.length" [size]="pageSize" [(page)]="companyPage" label="Pages des entreprises" />
-          <p class="c11 c-sec">Le radar n’apprend que des offres publiées. Il ne visite pas les sites des entreprises et ne devine aucune adresse e-mail.</p>
+          <nr-company-look heading="Trouver une autre entreprise" />
+          <p class="c11 c-sec">La page d’une entreprise montre ses offres et, si vous le demandez, ce que dit son site public. Aucune adresse n’est devinée.</p>
         } @else if (companiesError()) {
           <div class="card state" role="alert">
             <h3>Les entreprises n’ont pas pu être chargées</h3>
@@ -619,13 +625,6 @@ function read(m: ParamMap): Filters {
     ville: get('ville', 60), source: get('source', 60), tri: get('tri') === 'recent' ? 'recent' : '',
     page: Number.isFinite(page) && page > 1 ? Math.min(page - 1, 1000) : 0,
   };
-}
-
-/** The employer page's address, as the server makes it: lower case, single dashes, letters and digits kept. */
-export function companySlug(name: string): string {
-  const key = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/\b(sarl|sa|suarl|sas|ltd|llc|inc|gmbh|group|groupe)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
-  return key.replace(/ /g, '-');
 }
 
 /** S25: step 3 of the start, the first offers for the new profile. */

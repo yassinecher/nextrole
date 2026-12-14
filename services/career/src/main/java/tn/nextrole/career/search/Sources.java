@@ -31,7 +31,13 @@ final class Sources {
 
     record Found(String key, String source, String zone, String title, String company, String location, String url,
                  String description, String employmentType, boolean remote, String applyEmail, LocalDate postedAt,
-                 LocalDate validThrough) {
+                 LocalDate validThrough, String companyPage, String companySite) {
+
+        /** Where the source says more of the company: its page there, and its official site. */
+        Found with(String page, String site) {
+            return new Found(key, source, zone, title, company, location, url, description, employmentType, remote, applyEmail, postedAt,
+                    validThrough, page == null || page.length() > 400 ? null : page, site == null || site.length() > 300 ? null : site);
+        }
     }
 
     /** A shared limit on new pages per run: a few dozen pages, never a whole site. */
@@ -144,8 +150,9 @@ final class Sources {
                 continue;
             }
             out.add(job("linkedin:" + id, "LinkedIn", null, title, j.path("companyName").asString(""), j.path("location").asString(""),
-                    url, description, j.path("employmentType").asString(""), j.path("workRemoteAllowed").asBoolean(false), null,
-                    posted, null));
+                    url, description, j.path("employmentType").asString(""), j.path("workRemoteAllowed").asBoolean(false),
+                    Text.applyEmail(description), posted, null)
+                    .with(null, ContactPages.root(j.path("companyWebsite").asString(""))));
         }
         return out;
     }
@@ -236,7 +243,7 @@ final class Sources {
         String z = zone != null ? zone : TUNISIA.matcher(loc).find() ? "tunisia" : "world";
         return new Found(Text.cut(key, 200), Text.cut(source, 60), z, Text.cut(title, 300), Text.cut(company, 200), loc,
                 Text.cut(url, 800), Text.cut(description, 20000), Text.cut(employmentType, 120), remote, applyEmail, postedAt,
-                validThrough);
+                validThrough, null, null);
     }
 
     // ---------------------------------------------------------------- schema.org JobPosting
@@ -286,7 +293,7 @@ final class Sources {
     }
 
     record KeejobOffer(String title, String company, String location, String employmentType, boolean remote,
-                       LocalDate postedAt, LocalDate validThrough, boolean active, String description) {
+                       LocalDate postedAt, LocalDate validThrough, boolean active, String description, String companyPage) {
     }
 
     static KeejobOffer parseKeejobOffer(String md) {
@@ -303,7 +310,13 @@ final class Sources {
                 Pattern.compile("t[ée]l[ée]travail", Pattern.CASE_INSENSITIVE).matcher(field.apply("Mode de travail")).find(),
                 Text.date(field.apply("Date de publication")), Text.date(field.apply("Date d'expiration")),
                 !Pattern.compile("expir|ferm|pourvu", Pattern.CASE_INSENSITIVE).matcher(field.apply("Statut")).find(),
-                stripMarkdown(description));
+                stripMarkdown(description), link(field.apply("Entreprise")));
+    }
+
+    /** « [VERMEG](https://…/entreprises/12/vermeg/) » → the link. */
+    private static String link(String markdown) {
+        Matcher m = Pattern.compile("\\]\\((https://www\\.keejob\\.com/[^)\\s]+)\\)").matcher(markdown);
+        return m.find() ? m.group(1) : null;
     }
 
     private static List<Found> keejob(Fetcher fetcher, Options o) throws IOException {
@@ -328,7 +341,7 @@ final class Sources {
                 jobs.add(job(key, "Keejob", "tunisia", blankTo(offer.title(), x.title()), blankTo(offer.company(), x.company()),
                         blankTo(offer.location(), x.location()), x.mdUrl().replaceAll("\\.md$", "/"), offer.description(),
                         offer.employmentType(), offer.remote(), Text.applyEmail(offer.description()),
-                        offer.postedAt() != null ? offer.postedAt() : x.postedAt(), offer.validThrough()));
+                        offer.postedAt() != null ? offer.postedAt() : x.postedAt(), offer.validThrough()).with(offer.companyPage(), null));
             } catch (Fetcher.Refused e) {
                 // robots.txt or a blocked site: skipped without noise
             } catch (IOException | RuntimeException e) {

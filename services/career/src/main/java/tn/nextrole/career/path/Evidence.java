@@ -123,11 +123,22 @@ public final class Evidence {
         return find(skill).ok();
     }
 
-    /** The skill as written, then its other names. */
+    /** Names with a bar that are one thing, not a choice between two. */
+    private static final Set<String> ONE_THING = Set.of("ci/cd", "ui/ux", "ux/ui", "tcp/ip", "pl/sql", "a/b testing", "h/f");
+
+    /** The skill as written, then its other names; « AWS/Azure » is met by either. */
     static List<String> names(String skill) {
         String n = Facts.norm(skill);
         List<String> out = new ArrayList<>();
         out.add(skill);
+        if (n.contains("/") && ONE_THING.stream().noneMatch(n::contains)) {
+            for (String part : skill.split("\\s*/\\s*")) {
+                if (!part.isBlank()) {
+                    out.addAll(names(part));
+                }
+            }
+            return out;
+        }
         for (List<String> group : SAME) {
             if (group.stream().anyMatch(x -> Facts.norm(x).equals(n))) {
                 out.addAll(group);
@@ -137,13 +148,13 @@ public final class Evidence {
     }
 
     /** True when both words name the same skill (« K8s », « Kubernetes »). */
-    static boolean same(String a, String b) {
+    public static boolean same(String a, String b) {
         String n = Facts.norm(b);
         return names(a).stream().anyMatch(x -> Facts.norm(x).equals(n));
     }
 
     /** True when {@code tool} shows {@code skill}: the same thing, or a tool that needs it. */
-    static boolean covers(String tool, String skill) {
+    public static boolean covers(String tool, String skill) {
         return same(tool, skill) || Evidence.of(tool, List.of()).shows(skill);
     }
 }

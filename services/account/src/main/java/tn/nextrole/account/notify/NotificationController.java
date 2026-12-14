@@ -124,7 +124,7 @@ class NotificationController {
                 }
             }
             notifier.notify(UUID.fromString(p.get("userId").asString()), p.get("kind").asString(), params,
-                    p.hasNonNull("link") ? p.get("link").asString() : null);
+                    p.hasNonNull("link") ? p.get("link").asString() : null, p.get("applications"));
         }
     }
 

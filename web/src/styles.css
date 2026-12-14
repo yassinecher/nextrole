@@ -184,8 +184,8 @@ p.callout:not(:has(> svg, > .spin, > .btn, > .grow)) {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
 }
-/* Most laptops leave 600 to 750 px of height: the menu closes up, so that it fits without scrolling. */
-@media (min-width: 901px) and (max-height: 860px) {
+/* Most laptops leave 600 to 900 px of height: the menu closes up, so that it fits without scrolling. */
+@media (min-width: 901px) and (max-height: 1000px) {
   .app > .side {
     --menu-gap: 14px;
     gap: 12px;
@@ -198,7 +198,13 @@ p.callout:not(:has(> svg, > .spin, > .btn, > .grow)) {
     height: 38px;
   }
 }
-@media (min-width: 901px) and (max-height: 720px) {
+/* The card that only says « Gratuit » leaves its place to the links. */
+@media (min-width: 901px) and (max-height: 830px) {
+  .app > .side .promo:not(:has(a)) {
+    display: none;
+  }
+}
+@media (min-width: 901px) and (max-height: 740px) {
   .app > .side .nav a {
     height: 36px;
   }

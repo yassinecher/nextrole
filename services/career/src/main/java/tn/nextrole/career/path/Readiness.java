@@ -25,8 +25,12 @@ public final class Readiness {
         }
     }
 
+    /**
+     * @param years      all the development work, freelance included
+     * @param experience the same years split (company, freelance, internships) against what the job asks
+     */
     public record Result(int score, Level level, int coreShown, int core, int usefulShown, int useful, double years,
-                         double yearsAsked, List<Row> needs) {
+                         double yearsAsked, List<Row> needs, Experience.Compared experience) {
 
         public List<Row> missing() {
             return needs.stream().filter(n -> !n.shown()).toList();
@@ -36,7 +40,7 @@ public final class Readiness {
     private Readiness() {
     }
 
-    public static Result of(List<Need> needs, Evidence evidence, double years, double yearsAsked, Map<String, Integer> offers) {
+    public static Result of(List<Need> needs, Evidence evidence, Experience.Total years, double yearsAsked, Map<String, Integer> offers) {
         List<Row> rows = new ArrayList<>();
         int core = 0;
         int coreShown = 0;
@@ -55,10 +59,12 @@ public final class Readiness {
         }
         double coreShare = core == 0 ? 0 : (double) coreShown / core;
         double usefulShare = useful == 0 ? coreShare : (double) usefulShown / useful;
-        double experience = yearsAsked <= 0 ? 1 : Math.min(1, years / yearsAsked);
+        // Freelance years count, for less than years inside a company: the job's page says both figures
+        Experience.Compared compared = Experience.compare(years, new Experience.Asked(yearsAsked, "unsaid"));
+        double experience = yearsAsked <= 0 ? 1 : Math.min(1, compared.credited() / yearsAsked);
         int score = (int) Math.round(100 * (0.65 * coreShare + 0.15 * usefulShare + 0.20 * experience));
-        return new Result(score, level(coreShare, Math.max(0, yearsAsked - years)), coreShown, core, usefulShown, useful, years,
-                yearsAsked, List.copyOf(rows));
+        return new Result(score, level(coreShare, Math.max(0, yearsAsked - compared.credited())), coreShown, core, usefulShown, useful,
+                years.development(), yearsAsked, List.copyOf(rows), compared);
     }
 
     /** {@code shortYears}: the years still missing. Offers for « 1 an » are open to somebody who has some months. */

@@ -69,7 +69,7 @@ try {
 # 3. Helm through a tunnel (opened here unless one is already up)
 $tunnel = $null
 if (-not (Test-NetConnection 127.0.0.1 -Port 16443 -InformationLevel Quiet -WarningAction SilentlyContinue)) {
-  $tunnel = Start-Process ssh -ArgumentList @('-i', $key, '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-N', '-L', '16443:127.0.0.1:6443', $server) -WindowStyle Hidden -PassThru
+  $tunnel = Start-Process ssh -ArgumentList @('-i', "`"$key`"", '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-N', '-L', '16443:127.0.0.1:6443', $server) -WindowStyle Hidden -PassThru
   # The tunnel can take more than a few seconds (2026-12-07: Helm found it closed after 4 s).
   for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Seconds 2

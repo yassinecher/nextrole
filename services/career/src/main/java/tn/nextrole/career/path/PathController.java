@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 import tn.nextrole.career.cv.target.ProfileQuestions;
 import tn.nextrole.career.growth.GrowthService;
 import tn.nextrole.platform.security.ActorContext;
+import tools.jackson.databind.JsonNode;
 
 /** « Mes métiers »: the jobs, their roadmap, their interview, and the questions that complete the profile. */
 @RestController
@@ -40,7 +41,11 @@ class PathController {
     record AnswerRequest(String answer) {
     }
 
-    record KeepRequest(String text, List<String> skills) {
+    /** entry: the job or the project as the person corrected it; toCv: the main CV gets it too, as a new version. */
+    record KeepRequest(String text, List<String> skills, JsonNode entry, Boolean toCv) {
+    }
+
+    record RepoRequest(String url) {
     }
 
     private final PathService paths;
@@ -125,11 +130,22 @@ class PathController {
         return questions.improve(me(), id, request.answer());
     }
 
+    /** The follow-up that waits: a button, a repository or words; an empty answer passes it. */
+    @PostMapping("/questions/{id}/follow")
+    ProfileQuestions.View follow(@PathVariable UUID id, @RequestBody AnswerRequest request) {
+        return questions.follow(me(), id, request.answer());
+    }
+
+    /** « Ajouter un dépôt GitHub »: a public repository as proof of the project. */
+    @PostMapping("/questions/{id}/repo")
+    ProfileQuestions.View repo(@PathVariable UUID id, @RequestBody RepoRequest request) {
+        return questions.prove(me(), id, request.url());
+    }
+
     /** « Ajouter à mon profil ». */
     @PostMapping("/questions/{id}/keep")
-    List<ProfileQuestions.View> keep(@PathVariable UUID id, @RequestBody KeepRequest request) {
-        questions.keep(me(), id, request.text(), request.skills());
-        return questions.waiting(me(), null);
+    ProfileQuestions.Kept keep(@PathVariable UUID id, @RequestBody KeepRequest request) {
+        return questions.keep(me(), id, request.text(), request.skills(), request.entry(), Boolean.TRUE.equals(request.toCv()));
     }
 
     @PostMapping("/questions/{id}/skip")

@@ -12,7 +12,11 @@ import org.springframework.web.util.HtmlUtils;
  */
 public final class MailPage {
 
-    private record Block(String kind, String text, String link) {
+    private record Block(String kind, String text, String link, String label) {
+
+        Block(String kind, String text, String link) {
+            this(kind, text, link, null);
+        }
     }
 
     private static final Map<String, String> TAGLINE = Map.of("fr", "Votre prochain poste", "ar", "وظيفتك القادمة", "en", "Your next job");
@@ -53,6 +57,18 @@ public final class MailPage {
         return this;
     }
 
+    /** A short title above a group of cards. */
+    public MailPage heading(String text) {
+        blocks.add(new Block("heading", text, null));
+        return this;
+    }
+
+    /** One thing of a list: its title, a few lines, and a link to a page outside nextrole ({@code url} null: none). */
+    public MailPage card(String title, List<String> lines, String label, String url) {
+        blocks.add(new Block("card", title + "\n" + String.join("\n", lines), url, label));
+        return this;
+    }
+
     public MailPage code(String code) {
         blocks.add(new Block("code", code, null));
         return this;
@@ -87,6 +103,10 @@ public final class MailPage {
                 case "quote" -> """
                         <p dir="auto" style="margin:0 0 16px;padding:12px 16px;background:#f3f5f3;border-%s:3px solid #a9cdb7;border-radius:8px;%sfont-size:14px;line-height:22px;color:#182c25">%s</p>
                         """.formatted(start, font, lines(b.text()));
+                case "heading" -> """
+                        <h2 dir="auto" style="margin:20px 0 10px;%sfont-size:15px;line-height:22px;font-weight:600;color:#173a2c">%s</h2>
+                        """.formatted(font, esc(b.text()));
+                case "card" -> card(b, font);
                 case "note" -> """
                         <p dir="auto" style="margin:0 0 10px;%sfont-size:13px;line-height:20px;color:#5f6b65">%s</p>
                         """.formatted(font, lines(b.text()));
@@ -117,12 +137,27 @@ public final class MailPage {
                 """.formatted(language, dir, esc(title), start, esc(baseUrl), font, body, small, footer);
     }
 
+    private static String card(Block b, String font) {
+        String[] lines = b.text().split("\n");
+        StringBuilder in = new StringBuilder("<strong style=\"font-weight:600;color:#182c25\">" + esc(lines[0]) + "</strong>");
+        for (int i = 1; i < lines.length; i++) {
+            in.append("<br><span style=\"font-size:13px;color:#5f6b65\">").append(esc(lines[i])).append("</span>");
+        }
+        if (b.link() != null) {
+            in.append("<br>").append(link(b.link(), b.label(), "font-size:13px;color:#1f6b4a"));
+        }
+        return """
+                <table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px"><tr><td dir="auto" style="padding:11px 14px;background:#f7f9f7;border:1px solid #e2e8e3;border-radius:10px;%sfont-size:14px;line-height:21px;color:#182c25">%s</td></tr></table>
+                """.formatted(font, in);
+    }
+
     public String text() {
         StringBuilder out = new StringBuilder(title).append("\n\n");
         for (Block b : blocks) {
             out.append(switch (b.kind()) {
                 case "button" -> b.text() + " : " + b.link();
                 case "quote" -> "> " + b.text().replace("\r\n", "\n").replace("\n", "\n> ");
+                case "card" -> "- " + b.text().replace("\n", "\n  ") + (b.link() == null ? "" : "\n  " + b.link());
                 default -> b.text();
             }).append("\n\n");
         }

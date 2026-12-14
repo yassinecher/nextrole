@@ -91,7 +91,7 @@ export const SECTION_CTX: Record<string, string> = {
   candidatures: 'candidature', messages: 'candidature', notifications: 'candidature', support: 'candidature',
   'premiers-pas': 'profil', profil: 'profil', 'mes-cv': 'profil', cv: 'profil', clients: 'profil', comptes: 'profil',
   'entretien-de-depart': 'entretien', entrainement: 'salle', seances: 'salle',
-  progresser: 'progres', revenus: 'progres', consommation: 'progres', visiteurs: 'progres', forfaits: 'progres',
+  progresser: 'progres', metiers: 'progres', revenus: 'progres', consommation: 'progres', visiteurs: 'progres', forfaits: 'progres',
   coachs: 'coach', reservations: 'coach', agenda: 'coach', programmes: 'coach', exercices: 'coach', avis: 'coach',
   assistant: 'aide', aide: 'aide', journal: 'aide', parametres: 'confid', etranger: 'etranger',
 };

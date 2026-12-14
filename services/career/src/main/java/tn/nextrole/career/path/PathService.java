@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tn.nextrole.career.apply.Facts;
 import tn.nextrole.career.clients.AccountClient;
 import tn.nextrole.career.clients.AiClient;
+import tn.nextrole.career.clients.Together;
 import tn.nextrole.career.context.CandidateContext;
 import tn.nextrole.career.cv.CvLibrary;
 import tn.nextrole.career.cv.CvTree;
@@ -78,11 +80,11 @@ public class PathService {
     }
 
     /** A chosen job, as the search and the automatic applications use it. */
-    public record Wanted(UUID id, String title, List<String> keywords) {
+    public record Wanted(UUID id, String title, List<String> keywords, List<String> needs) {
     }
 
     /** Everything read about the person once per request. */
-    private record Me(JsonNode profile, JsonNode cv, String facts, String background, String goals, double years, Evidence evidence,
+    private record Me(JsonNode profile, JsonNode cv, String facts, String background, String goals, Experience.Total years, Evidence evidence,
                       List<String> vocabulary, List<String> named, String key) {
         boolean empty() {
             return background.isBlank();
@@ -96,6 +98,8 @@ public class PathService {
     }
 
     static final int MAX_PATHS = 24;
+    /** An offer shorter than this says too little to be judged on its skills. */
+    private static final int SHORT_TEXT = 300;
     private static final ZoneId TUNIS = ZoneId.of("Africa/Tunis");
     private static final Logger log = LoggerFactory.getLogger(PathService.class);
     private static final List<String> STATUSES = List.of("chosen", "proposed", "hidden");
@@ -159,20 +163,17 @@ public class PathService {
         List<PathRepository.PathRow> kept = repo.paths(userId).stream()
                 .filter(p -> !"proposed".equals(p.status()) || "person".equals(p.source())).toList();
         List<String> roles = me.named();
-        ApiException silent = null;
-        Analysis.Read read = new Analysis.Read(List.of(), List.of());
-        try {
-            AiClient.Result r = ai.chat("career.paths", List.of(new AiClient.Message("system", Analysis.SYSTEM),
-                    new AiClient.Message("user", Analysis.prompt(me.background(), me.goals(), me.years(),
-                            roles.isEmpty() ? null : Market.needs(roles, offers.matching(roles, Market.DAYS)),
-                            kept.stream().map(PathRepository.PathRow::title).toList(), questions.asked(userId), null))),
-                    5000, 0.4, true, account.nameParts(userId));
-            read = Analysis.read(r.data(), me.facts(), me.vocabulary(), me.evidence(),
-                    kept.stream().map(PathRepository.PathRow::key).toList(), null);
-        } catch (ApiException e) {
-            log.warn("No job proposed by the AI: {} {}", e.status(), e.code());
-            silent = e;
-        }
+        Market.Needs market = roles.isEmpty() ? null : Market.needs(roles, offers.matching(roles, Market.DAYS));
+        List<String> titles = kept.stream().map(PathRepository.PathRow::title).toList();
+        List<String> asked = questions.asked(userId);
+        List<String> names = account.nameParts(userId);
+        Together.Answers<JsonNode> answers = Together.ask(Analysis.PARTS.stream().<Supplier<JsonNode>>map(part -> () -> ai.chat("career.paths",
+                List.of(new AiClient.Message("system", Analysis.SYSTEM), new AiClient.Message("user",
+                        Analysis.prompt(me.background(), me.goals(), me.years(), market, titles, asked, part, null))),
+                2400, 0.4, true, names).data()).toList());
+        ApiException silent = answers.silent();
+        Analysis.Read read = Analysis.read(Analysis.joined(answers.done()), me.facts(), me.vocabulary(), me.evidence(),
+                kept.stream().map(PathRepository.PathRow::key).toList(), null);
         List<Analysis.Path> found = new ArrayList<>(read.paths());
         if (found.isEmpty()) {
             // The AI is silent: the jobs the person named themselves, with what the offers ask for. Never a list of ours.
@@ -191,7 +192,10 @@ public class PathService {
         }
         List<ProfileQuestions.Ask> asks = read.questions();
         tx.executeWithoutResult(s -> {
-            repo.deleteProposed(userId);
+            if (answers.silent() == null) {
+                // A part did not arrive: the jobs already proposed stay beside the new ones
+                repo.deleteProposed(userId);
+            }
             int position = 0;
             for (Analysis.Path p : found) {
                 if (repo.count(userId) < MAX_PATHS) {
@@ -199,7 +203,8 @@ public class PathService {
                 }
             }
             repo.board(userId, me.key());
-            questions.add(userId, null, asks);
+            ProfileQuestions.Ask type = ProfileQuestions.typeQuestion(me.profile());
+            questions.add(userId, null, type == null ? asks : java.util.stream.Stream.concat(java.util.stream.Stream.of(type), asks.stream()).toList());
         });
         return board(userId);
     }
@@ -226,7 +231,7 @@ public class PathService {
         try {
             AiClient.Result r = ai.chat("career.paths", List.of(new AiClient.Message("system", Analysis.SYSTEM),
                     new AiClient.Message("user", Analysis.prompt(me.background(), me.goals(), me.years(), null, List.of(),
-                            questions.asked(userId), title))), 1600, 0.3, true, account.nameParts(userId));
+                            questions.asked(userId), null, title))), 1600, 0.3, true, account.nameParts(userId));
             Analysis.Read read = Analysis.read(r.data(), me.facts(), me.vocabulary(), me.evidence(), List.of(), title);
             path = read.paths().isEmpty() ? null : read.paths().getFirst();
         } catch (ApiException e) {
@@ -264,7 +269,7 @@ public class PathService {
     /** The chosen jobs, for the search and the automatic applications. */
     public List<Wanted> wanted(UUID userId) {
         return repo.paths(userId).stream().filter(p -> "chosen".equals(p.status()))
-                .map(p -> new Wanted(p.id(), p.title(), keywords(p))).toList();
+                .map(p -> new Wanted(p.id(), p.title(), keywords(p), needs(p).stream().map(Readiness.Need::name).toList())).toList();
     }
 
     /** The chosen job a title belongs to, if any: an application can then say which job it was for. */
@@ -295,17 +300,13 @@ public class PathService {
         Figures f = figures(p);
         Readiness.Result fit = fit(me, p, f);
         List<Roadmap.Candidate> candidates = Roadmap.candidates(fit, catalog, f.texts());
-        JsonNode data = null;
-        try {
-            AiClient.Result r = ai.chat("career.plan", List.of(new AiClient.Message("system", Roadmap.SYSTEM),
-                    new AiClient.Message("user", Roadmap.prompt(p.title(), fit, me.background(), candidates, f.offers()))),
-                    2600, 0.3, true, account.nameParts(userId));
-            data = r.data() != null && r.data().isObject() ? r.data() : null;
-        } catch (ApiException e) {
-            log.warn("No roadmap from the AI: {} {}", e.status(), e.code());
-        }
-        Roadmap.Made made = Roadmap.read(data, fit, candidates, resources, f.offers());
-        List<ProfileQuestions.Ask> asks = made.questions().isEmpty() ? usual(fit) : made.questions();
+        List<String> names = account.nameParts(userId);
+        Together.Answers<JsonNode> answers = Together.ask(Roadmap.PARTS.stream().<Supplier<JsonNode>>map(part -> () -> ai.chat("career.plan",
+                List.of(new AiClient.Message("system", Roadmap.SYSTEM), new AiClient.Message("user",
+                        Roadmap.prompt(p.title(), fit, me.background(), candidates, f.offers(), part))),
+                2400, 0.3, true, names).data()).toList());
+        Roadmap.Made made = Roadmap.read(Roadmap.joined(answers.done()), fit, candidates, resources, f.offers());
+        List<ProfileQuestions.Ask> asks = made.questions().isEmpty() ? usual(fit, questions.asked(userId)) : made.questions();
         tx.executeWithoutResult(s -> {
             repo.status(userId, id, "chosen");
             repo.deleteTodo(userId, id);
@@ -323,9 +324,10 @@ public class PathService {
         return detail(userId, me, repo.path(userId, id).orElseThrow());
     }
 
-    /** Without the AI's questions: one about each indispensable skill the profile does not show. */
-    private static List<ProfileQuestions.Ask> usual(Readiness.Result fit) {
-        return fit.missing().stream().filter(Readiness.Row::core).limit(3)
+    /** Without the AI's questions: one about each indispensable skill the profile does not show and nobody asked about. */
+    private static List<ProfileQuestions.Ask> usual(Readiness.Result fit, List<String> asked) {
+        return fit.missing().stream().filter(Readiness.Row::core)
+                .filter(n -> asked.stream().noneMatch(q -> Evidence.names(n.name()).stream().anyMatch(x -> Facts.has(q, x)))).limit(3)
                 .map(n -> new ProfileQuestions.Ask(cut("skill_" + Analysis.key(n.name()).replace('-', '_'), 40),
                         "Avez-vous déjà utilisé " + n.name() + ", même dans un projet d’études ?",
                         "Cette compétence est demandée pour ce métier et votre profil n’en parle pas.", "skill")).toList();
@@ -413,12 +415,15 @@ public class PathService {
         Readiness.Result fit = fit(me, p, f);
         List<String> known = p.interview() == null ? List.of() : p.interview().path("questions").valueStream()
                 .map(q -> cut(q.path("question").asString(""), 140)).toList();
-        AiClient.Result r = ai.chat("career.interview", List.of(new AiClient.Message("system", InterviewPrep.SYSTEM),
-                new AiClient.Message("user", InterviewPrep.prompt(p.title(), fit, me.background(), offerLines(f, fit), known))),
-                5000, 0.5, true, account.nameParts(userId));
-        ObjectNode made = InterviewPrep.read(r.data(), fit, me.facts(), me.vocabulary());
+        List<String> lines = offerLines(f, fit);
+        List<String> names = account.nameParts(userId);
+        Together.Answers<JsonNode> answers = Together.ask(InterviewPrep.PARTS.stream().<Supplier<JsonNode>>map(part -> () -> ai.chat(
+                "career.interview", List.of(new AiClient.Message("system", InterviewPrep.SYSTEM), new AiClient.Message("user",
+                        InterviewPrep.prompt(p.title(), fit, me.background(), lines, known, part))),
+                2400, 0.5, true, names).data()).toList());
+        ObjectNode made = InterviewPrep.read(answers.done(), fit, me.facts(), me.vocabulary());
         if (made == null) {
-            throw ApiException.unavailable("ai_empty", "L’IA n’a pas écrit de questions utilisables. Réessayez dans quelques minutes.");
+            throw answers.silent() != null ? answers.silent() : ApiException.unavailable("ai_empty", "L’IA n’a pas écrit de questions utilisables. Réessayez dans quelques minutes.");
         }
         repo.interview(userId, id, made);
         return detail(userId, id);
@@ -477,7 +482,7 @@ public class PathService {
         String headline = cv == null ? "" : CvTree.pick(cv.path("header").get("title"), "fr");
         List<String> named = Analysis.titles(profile.path("target").asString(""), profile.path("alsoOpen").asString(""), headline)
                 .stream().limit(5).toList();
-        return new Me(profile, cv, facts, context.background(), context.goals(), Experience.years(cv, profile, YearMonth.now(TUNIS)),
+        return new Me(profile, cv, facts, context.background(), context.goals(), Experience.total(cv, profile, YearMonth.now(TUNIS)),
                 Evidence.of(facts, repo.learnt(userId)), ProfileQuestions.vocabulary(cv, profile), named,
                 facts.length() + "-" + Integer.toHexString((facts + context.goals()).hashCode()));
     }
@@ -540,7 +545,10 @@ public class PathService {
         if (c != null && c.at().isAfter(now.minus(Duration.ofMinutes(10)))) {
             return c.figures();
         }
-        List<MarketOffers.Offer> found = new ArrayList<>(offers.precise(keywords(p), Market.DAYS));
+        // The same title can be another job: « Responsable technique » of a quarry names none of this job's skills
+        List<String> words = needs(p).stream().flatMap(n -> Evidence.names(n.name()).stream()).distinct().toList();
+        List<MarketOffers.Offer> found = new ArrayList<>(offers.precise(keywords(p), Market.DAYS).stream()
+                .filter(o -> o.facts().text().length() < SHORT_TEXT || words.stream().anyMatch(w -> Facts.hasIn(o.facts().text(), w))).toList());
         found.sort(Comparator.comparing(MarketOffers.Offer::day).reversed());
         List<String> texts = found.stream().map(o -> o.facts().text()).toList();
         Map<String, Integer> needs = new LinkedHashMap<>();

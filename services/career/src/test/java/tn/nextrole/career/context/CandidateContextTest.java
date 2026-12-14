@@ -53,8 +53,9 @@ class CandidateContextTest {
 
         assertThat(text).contains("Poste visé : Développeuse Java", "Aussi ouvert à : Développeuse Angular",
                 "Contrats voulus : CDI, SIVP", "Mode de travail : hybride", "Ville souhaitée : Sousse");
-        assertThat(text).contains("Expériences :", "Développeuse stagiaire · Vermeg · Tunis · 2025", "Développé une API de paiement",
-                "Formation :", "Diplôme d’ingénieure · ESPRIT", "Projets :", "Boutique en ligne",
+        assertThat(text).contains("Stages :", "Développeuse stagiaire · Vermeg · Tunis · 2025", "Développé une API de paiement",
+                "Formation :", "Diplôme d’ingénieure · ESPRIT", "Projets d’études :", "Boutique en ligne",
+                "Expérience datée : 3 mois de développement au total, dont 0 comme salarié en entreprise et 0 en freelance", "plus 6 mois de stage",
                 "Compétences : Java, TypeScript, Docker, SQL", "Langues : Français (langue maternelle), Anglais (professionnel)");
         assertThat(ctx.words()).startsWith("Java", "Spring Boot").contains("Angular", "Docker", "Vermeg", "ESPRIT")
                 .doesNotContain("Sarra", "Mansour", "");

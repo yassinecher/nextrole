@@ -3,9 +3,11 @@ package tn.nextrole.career.path;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import tn.nextrole.career.apply.Facts;
 import tools.jackson.databind.JsonNode;
@@ -27,19 +29,26 @@ final class InterviewPrep {
     static final String SYSTEM = """
             Tu prépares un candidat en Tunisie à l'entretien d'embauche d'un métier. Réponds seulement avec ce JSON :
             {"questions":[{"kind":"technical|scenario|coding|architecture|behavioural","skill":"","question":"","why":"","answer":""}]}
-            - 12 questions, du plus simple au plus difficile : 4 technical, 2 scenario (un problème concret du métier à résoudre),
-              2 coding (un petit exercice avec son énoncé complet), 1 architecture, 3 behavioural.
+            - Exactement les questions qu'on te demande à la fin, du plus simple au plus difficile. scenario : un problème concret
+              du métier à résoudre. coding : un petit exercice avec son énoncé complet.
             - Pars des compétences demandées, des offres données, et surtout de CE QUI LUI MANQUE : c'est là qu'on le testera.
             - skill : la compétence du métier testée, écrite comme dans la liste ; "" pour behavioural.
             - why : ce que le recruteur veut vérifier, en une phrase.
-            - answer : une bonne réponse, juste et claire, en 3 à 6 phrases. coding : l'idée, puis un code court.
-              behavioural : comment construire sa réponse (situation, action, résultat) avec SES faits, sans en inventer.
+            - answer : une bonne réponse, juste et claire, en 3 à 5 phrases. coding : l'idée, puis un code court.
+              behavioural : un conseil pour préparer SA réponse : quel moment de SON PARCOURS choisir, puis quoi dire de la situation,
+              de son action et du résultat. Ne raconte jamais à sa place ce qu'il a fait, dit ou obtenu : tu ne le sais pas.
+            - Texte simple, sans ** ni titre. Le code seulement entre trois accents graves.
             - Des questions qu'un vrai recruteur pose pour ce métier. Français simple. Jamais de nom de personne ni de lien.""";
+
+    /** What each of the calls made together asks for: twelve questions in one answer are cut before the end. */
+    static final List<String> PARTS = List.of("ÉCRIS 4 questions technical.", "ÉCRIS 2 questions coding, puis 1 question architecture.",
+            "ÉCRIS 2 questions scenario, puis 3 questions behavioural.");
 
     private InterviewPrep() {
     }
 
-    static String prompt(String title, Readiness.Result r, String background, List<String> offers, Collection<String> known) {
+    /** @param ask what this call asks for ({@link #PARTS}) */
+    static String prompt(String title, Readiness.Result r, String background, List<String> offers, Collection<String> known, String ask) {
         StringBuilder b = new StringBuilder("MÉTIER : ").append(title).append('\n');
         b.append("COMPÉTENCES DEMANDÉES : ").append(String.join(", ", r.needs().stream().map(Readiness.Row::name).toList())).append('\n');
         b.append("CE QUI LUI MANQUE : ").append(r.missing().isEmpty() ? "rien d'indispensable"
@@ -53,15 +62,17 @@ final class InterviewPrep {
             b.append("\nQUESTIONS DÉJÀ VUES (poses-en d'autres) :\n");
             known.stream().limit(16).forEach(q -> b.append("- ").append(q).append('\n'));
         }
+        b.append('\n').append(ask).append('\n');
         return b.toString();
     }
 
-    /** The questions kept, null when fewer than five hold. */
-    static ObjectNode read(JsonNode data, Readiness.Result r, String facts, List<String> vocabulary) {
+    /** The questions kept from the answers of the calls made together, kind by kind; null when fewer than five hold. */
+    static ObjectNode read(List<JsonNode> answers, Readiness.Result r, String facts, List<String> vocabulary) {
         ObjectNode out = JSON.createObjectNode();
         ArrayNode list = out.putArray("questions");
         Set<String> seen = new HashSet<>();
-        for (JsonNode q : data == null ? List.<JsonNode>of() : data.path("questions").valueStream().toList()) {
+        for (JsonNode q : answers.stream().filter(Objects::nonNull).flatMap(a -> a.path("questions").valueStream())
+                .sorted(Comparator.comparingInt(q -> KINDS.indexOf(q.path("kind").asString("").strip()))).toList()) {
             String kind = q.path("kind").asString("").strip();
             String question = block(q.path("question").asString(""), 900);
             String answer = block(q.path("answer").asString(""), 2200);
@@ -115,9 +126,18 @@ final class InterviewPrep {
         return new ArrayList<>(out).subList(0, Math.min(out.size(), 6));
     }
 
+    /** The page shows text and blocks of code: no mark of bold or of a word of code outside the blocks. */
+    private static String plain(String value) {
+        String[] parts = value.split("```", -1);
+        for (int i = 0; i < parts.length; i += 2) {
+            parts[i] = parts[i].replaceAll("\\*\\*([^*\\n]+)\\*\\*", "$1").replaceAll("`([^`\\n]+)`", "$1");
+        }
+        return String.join("```", parts);
+    }
+
     /** Keeps the lines of a code answer; no control character, no more than two empty lines. */
     private static String block(String value, int max) {
-        String v = value.replace("\r", "").replaceAll("[\\p{Cntrl}&&[^\\n\\t]]+", " ").replaceAll("\\n{3,}", "\n\n").strip();
+        String v = plain(value).replace("\r", "").replaceAll("[\\p{Cntrl}&&[^\\n\\t]]+", " ").replaceAll("\\n{3,}", "\n\n").strip();
         return v.length() <= max ? v : v.substring(0, max).strip() + "…";
     }
 }

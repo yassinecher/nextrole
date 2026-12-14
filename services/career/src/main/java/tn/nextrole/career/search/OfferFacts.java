@@ -134,7 +134,7 @@ public final class OfferFacts {
         return ONSITE.matcher(text).find() ? "onsite" : null;
     }
 
-    static Integer years(String text) {
+    public static Integer years(String text) {
         Integer best = null;
         for (Pattern p : List.of(YEARS, YEARS_AFTER)) {
             Matcher m = p.matcher(text);

@@ -53,15 +53,26 @@ final class Roadmap {
             - certifications : 0 à 3, SEULEMENT des id de la liste. Une certification doit vraiment servir pour ce métier : les
               gratuites et les reconnues d'abord. Aucune si aucune ne sert : ne remplis jamais pour remplir. essential = true
               seulement si les employeurs de ce métier la demandent. why : une phrase, pour ce métier.
-            - projects : 2 ou 3 projets faisables seul, qui montrent les compétences qui manquent en partant de ce qu'il sait déjà.
-              steps : 4 à 6 étapes dans l'ordre, chacune une action claire. result : ce qu'il pourra montrer à la fin.
+            - projects : 2 projets faisables seul, qui montrent les compétences qui manquent en partant de ce qu'il sait déjà.
+              steps : 4 ou 5 étapes dans l'ordre, une action claire en une ligne courte. result : ce qu'il pourra montrer à la fin.
               skills : les compétences du métier utilisées, écrites comme dans les listes.
             - questions : 2 ou 3 questions courtes pour savoir s'il a déjà fait quelque chose avec les compétences qui manquent.
               key : un mot simple en minuscules.
+            - Écris seulement les listes demandées à la fin, les autres vides.
             - Rien n'est fait aujourd'hui : n'écris jamais qu'il a déjà obtenu, réussi ou construit quelque chose.
             - Français simple et court, en disant « vous ». Jamais de lien, de nom de personne ni d'e-mail.""";
 
+    /** What each of the calls made together asks for: in two calls, one took 64 of the 75 seconds (2026-12-14). */
+    static final List<String> PARTS = List.of("ÉCRIS learn. certifications, projects et questions : [].",
+            "ÉCRIS certifications et questions. learn et projects : [].", "ÉCRIS projects. learn, certifications et questions : [].");
+
     private Roadmap() {
+    }
+
+    /** The answers of the calls made together, as one; null when none arrived. */
+    static JsonNode joined(List<JsonNode> answers) {
+        List<JsonNode> made = answers.stream().filter(a -> a != null && a.isObject()).toList();
+        return made.isEmpty() ? null : Analysis.joined(made, List.of("learn", "certifications", "projects", "questions"));
     }
 
     /** What may be recommended: the catalogue's certifications that teach something this job asks for, the missing first. */
@@ -98,7 +109,8 @@ final class Roadmap {
         return r.needs().stream().anyMatch(n -> n.core() && !n.shown() && n.name().equals(need));
     }
 
-    static String prompt(String title, Readiness.Result r, String background, List<Candidate> candidates, int offers) {
+    /** @param ask what this call asks for ({@link #PARTS}) */
+    static String prompt(String title, Readiness.Result r, String background, List<Candidate> candidates, int offers, String ask) {
         StringBuilder b = new StringBuilder("MÉTIER : ").append(title).append('\n');
         b.append("IL MONTRE DÉJÀ : ").append(join(r.needs().stream().filter(Readiness.Row::shown).map(Readiness.Row::name).toList()))
                 .append('\n');
@@ -117,6 +129,7 @@ final class Roadmap {
                     .append(String.join(", ", c.covers())).append(" | ").append(c.entry().level()).append(" | ")
                     .append(c.entry().price()).append(" | ").append(c.offers()).append('\n');
         }
+        b.append('\n').append(ask).append('\n');
         return b.toString();
     }
 

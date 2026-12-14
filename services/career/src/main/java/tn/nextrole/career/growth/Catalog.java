@@ -93,15 +93,20 @@ public class Catalog {
         return entries.stream().filter(e -> e.id().equals(id)).findFirst();
     }
 
-    /** The entries that teach {@code skill}, the free and cheaper first. */
+    /** The entries that teach {@code skill}: those that are most about it first, then the free and cheaper. */
     public List<Entry> forSkill(String skill) {
         Set<String> wanted = new HashSet<>();
         String n = Facts.norm(skill);
         wanted.add(n);
         wanted.addAll(RELATED.getOrDefault(n, List.of()));
-        return entries.stream()
-                .filter(e -> e.skills().stream().map(Facts::norm).anyMatch(wanted::contains))
-                .toList();
+        Map<Entry, Integer> about = new LinkedHashMap<>();
+        for (Entry e : entries) {
+            int count = (int) e.skills().stream().map(Facts::norm).filter(wanted::contains).count();
+            if (count > 0) {
+                about.put(e, count);
+            }
+        }
+        return about.entrySet().stream().sorted(Comparator.comparingInt(e -> -e.getValue())).map(Map.Entry::getKey).toList();
     }
 
     // ---------------------------------------------------------------- loading and checks (tested alone)

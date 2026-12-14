@@ -63,6 +63,11 @@ public class CvLibrary {
         return CvTree.fromProfile(profile, null, new CvTree.Contact("", null, null), lang);
     }
 
+    /** A few entries and skills of the profile ({@code few}: its « entries » and « skills ») put into a CV. Nothing the CV says is replaced. */
+    public static void add(ObjectNode tree, JsonNode few, String lang) {
+        CvTree.add(tree, sectionsOf(few, lang).path("sections"), lang);
+    }
+
     public static ObjectNode clean(JsonNode tree) {
         return CvTree.clean(tree);
     }

@@ -1,69 +1,56 @@
 package tn.nextrole.career.apply;
 
 import jakarta.annotation.PreDestroy;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
-import java.util.Base64;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Function;
-import java.util.function.Supplier;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
+import tn.nextrole.career.apply.AutoApplyRepository.Company;
+import tn.nextrole.career.apply.AutoApplyRepository.Day;
 import tn.nextrole.career.apply.AutoApplyRepository.Item;
-import tn.nextrole.career.apply.AutoApplyRepository.NewItem;
+import tn.nextrole.career.apply.AutoApplyRepository.Left;
 import tn.nextrole.career.apply.AutoApplyRepository.Pdf;
 import tn.nextrole.career.apply.AutoApplyRepository.Row;
+import tn.nextrole.career.apply.AutoApplyRepository.Run;
 import tn.nextrole.career.apply.AutoApplyRepository.Settings;
 import tn.nextrole.career.clients.AccountClient;
 import tn.nextrole.career.cv.CvService;
-import tn.nextrole.career.cv.CvTree;
+import tn.nextrole.career.path.PathService;
 import tn.nextrole.career.profile.ProfileService;
+import tn.nextrole.career.search.CompanyContacts;
 import tn.nextrole.career.search.JobRepository;
-import tn.nextrole.career.search.SearchService;
 import tn.nextrole.platform.db.Rls;
-import tn.nextrole.platform.events.Event;
-import tn.nextrole.platform.events.Outbox;
-import tn.nextrole.platform.security.Actor;
-import tn.nextrole.platform.security.ActorContext;
-import tn.nextrole.platform.security.Role;
 import tn.nextrole.platform.web.ApiException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * « Candidatures automatiques »: once a day, at the hour the person chose, the search's offers that fit their jobs get a
- * letter written from their CV. An offer that gives an address is answered by e-mail, from the person's own Gmail (account)
- * with their CV as a PDF; the others wait with their letter ready, and the person applies on the offer's site.
+ * « Candidatures automatiques », as the person sees and decides it: their choices, the day's search ({@link Campaign}), each
+ * prepared application to read, change, approve or set aside, what is planned and what left ({@link Sendings}), the offers
+ * left aside with the reason, and the overview.
  *
- * <p>By default every mail waits for the person. « Envoi automatique » lets it leave at once, except when something must be
- * checked: a fact of the letter that the CV does not show, or an address that may not be the one for applications.
- *
- * <p>Limits that protect the person and the employers: 10 offers a day at most, one application to a company or an address
- * every 30 days, never an address that takes no answer.
+ * <p>By default every mail waits for the person's yes. « Envoi automatique » is their own standing yes, and still keeps for
+ * them what has to be checked: a fact the CV does not show, or an address that may not be the one for applications.
  */
 @Service
 public class AutoApplyService {
@@ -72,82 +59,83 @@ public class AutoApplyService {
     }
 
     /**
-     * @param missing    what the run needs and does not have: gmail, cv, cv_pdf, keywords
+     * @param missing    what the search needs and does not have: gmail, cv, cv_pdf, keywords
      * @param nextRunAt  null when it is off
      * @param waiting    applications that wait for the person
+     * @param planned    mails that will leave
      * @param suggested  the jobs and the city of the profile, to start from
+     * @param jobs       the jobs chosen in « Mes métiers »: the search uses them too
      */
     record View(Settings settings, PdfInfo cvPdf, AccountClient.GmailStatus gmail, List<String> missing, boolean running,
-                OffsetDateTime lastRunAt, JsonNode lastResult, OffsetDateTime nextRunAt, int waiting, Suggested suggested) {
+                OffsetDateTime lastRunAt, JsonNode lastResult, OffsetDateTime nextRunAt, int waiting, int planned, Suggested suggested,
+                List<PathService.Wanted> jobs) {
     }
 
     record Suggested(List<String> keywords, List<String> cities) {
     }
 
-    /** One offer chosen by a run. to: null when the offer gives no address; sure: the address is clearly for applications. */
-    record Chosen(JobRepository.Job job, String to, boolean sure) {
+    /** What the person changes in a mail; null: as it was. letter: empty when none goes with it. */
+    record Edit(String to, String subject, String body, String letter) {
+        static final Edit NONE = new Edit(null, null, null, null);
     }
 
-    /** What became of one offer: the number it counts in, and what ends the whole run after it (null to go on). */
-    private record Outcome(String counted, String stop) {
+    record Next(String title, String company, OffsetDateTime at) {
+    }
+
+    /**
+     * @param prepared  applications prepared since the beginning
+     * @param judged    offers looked at in the last 30 days; left: those left aside
+     * @param contacted the companies that got an application, the last first
+     * @param days      how many left each day of the last four weeks
+     */
+    record Overview(int prepared, int waiting, int planned, int sent, int failed, int skipped, int answers, int interviews, int judged, int left,
+                    Next next, List<Company> contacted, List<Day> days) {
     }
 
     static final Set<String> CONTRACTS = Set.of("cdi", "cdd", "sivp", "stage", "freelance");
+    static final Set<String> MODES = Set.of("onsite", "hybrid", "remote");
     static final int MAX_KEYWORDS = 8;
     static final int MAX_CITIES = 10;
-    private static final int QUIET_DAYS = 30;
-    /** After a short failure (the AI or Gmail silent, a restart), the day's run is tried again during these hours. */
-    private static final int RETRY_HOURS = 4;
+    /** After a short failure (the AI silent, a restart), the day's search is tried again during these hours. */
+    private static final int RETRY_HOURS = 6;
+    private static final int DAYS_SHOWN = 28;
     private static final ZoneId TUNIS = ZoneId.of("Africa/Tunis");
-
-    /** What stops the whole run; any other refusal is about one offer. */
-    private static final Set<String> STOPS = Set.of("quota_reached", "ai_unavailable", "ai_not_configured", "no_cv", "rate_limited",
-            "gmail_not_connected", "gmail_reconnect", "gmail_unavailable", "gmail_daily_limit", "gmail_google_limit", "gmail_failed", "gmail_not_open",
-            "account_unavailable", "account_refused");
-    private static final Set<String> SHORT_FAILURES = Set.of("ai_unavailable", "gmail_unavailable", "account_unavailable", "restart");
-
-    private static final Pattern ADDRESS = Pattern.compile("[a-z0-9][a-z0-9._%+'-]{0,63}@[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,24}");
-    /** Addresses that take no application, whatever the offer says around them. */
-    private static final Pattern NOT_FOR_APPLICATIONS = Pattern.compile("^(?:no[._-]?reply|do[._-]?not[._-]?reply|ne[._-]?pas[._-]?repondre"
-            + "|mailer-daemon|postmaster|bounces?|abuse|webmaster|privacy|rgpd|gdpr|dpo|donnees[._-]?personnelles|unsubscribe"
-            + "|newsletters?|press|presse|legal|accommodations?|accessibility|support|helpdesk)(?:[._+-].*)?@.*");
-    private static final Pattern FOR_APPLICATIONS = Pattern.compile("(?:^|[^a-z])(?:d?rh|hr|cv|jobs?)(?:$|[^a-z])|recru|career|carriere"
-            + "|emploi|candidat|talent|stages?|apply|hiring|human|ressources|postul");
-    private static final Pattern ASKS_FOR_A_CV = Pattern.compile("\\bcv\\b|\\bc\\.v\\b|curriculum|\\bresume|candidat|postul|\\bapply"
-            + "|\\bapplication|motivation");
-    private static final Pattern LEGAL_FORM = Pattern.compile("\\b(?:sarl|suarl|sa|sas|ste|societe|ltd|llc|inc|gmbh|group|groupe|tunisie|tunisia)\\b");
-    private static final Set<String> UNNAMED = Set.of("", "confidentiel", "confidentielle", "entreprise confidentielle", "confidential",
-            "anonyme", "entreprise anonyme", "entreprise", "recruteur", "non precise");
+    private static final Set<String> SHORT_FAILURES = Set.of("ai_unavailable", "account_unavailable", "restart");
+    private static final Set<String> GMAIL_FULL = Set.of("gmail_daily_limit", "gmail_google_limit");
     private static final Logger log = LoggerFactory.getLogger(AutoApplyService.class);
 
     private final AutoApplyRepository repo;
     private final ApplicationService applications;
-    private final ApplicationRepository applicationRows;
-    private final SearchService search;
+    private final Campaign campaign;
+    private final CompanyFiles companies;
+    private final Sendings sendings;
+    private final CompanyContacts contacts;
     private final JobRepository jobs;
+    private final PathService paths;
     private final CvService cvs;
     private final ProfileService profiles;
     private final AccountClient account;
-    private final Outbox outbox;
     private final Rls rls;
     private final JsonMapper json;
     private final boolean scheduled;
-    /** Two people at a time: the runs share the AI with everyone. */
+    /** Two people at a time: the searches share the AI with everyone. */
     private final ExecutorService runner = Executors.newFixedThreadPool(2, Thread.ofPlatform().name("auto-apply-", 0).daemon().factory());
     private final Set<UUID> queued = ConcurrentHashMap.newKeySet();
 
-    AutoApplyService(AutoApplyRepository repo, ApplicationService applications, ApplicationRepository applicationRows,
-                     SearchService search, JobRepository jobs, CvService cvs, ProfileService profiles, AccountClient account,
-                     Outbox outbox, Rls rls, JsonMapper json, @Value("${career.auto-apply.scheduled:true}") boolean scheduled) {
+    AutoApplyService(AutoApplyRepository repo, ApplicationService applications, Campaign campaign, CompanyFiles companies, Sendings sendings, CompanyContacts contacts,
+                     JobRepository jobs, PathService paths, CvService cvs, ProfileService profiles, AccountClient account, Rls rls, JsonMapper json,
+                     @Value("${career.auto-apply.scheduled:true}") boolean scheduled) {
         this.repo = repo;
         this.applications = applications;
-        this.applicationRows = applicationRows;
-        this.search = search;
+        this.campaign = campaign;
+        this.companies = companies;
+        this.sendings = sendings;
+        this.contacts = contacts;
         this.jobs = jobs;
+        this.paths = paths;
         this.cvs = cvs;
         this.profiles = profiles;
         this.account = account;
-        this.outbox = outbox;
         this.rls = rls;
         this.json = json;
         this.scheduled = scheduled;
@@ -161,29 +149,51 @@ public class AutoApplyService {
         }
     }
 
-    // ---------------------------------------------------------------- the person's page
+    // ---------------------------------------------------------------- the choices
 
     View view(UUID userId) {
         Row row = repo.find(userId).orElse(null);
-        Settings s = row == null ? Settings.DEFAULT : row.settings();
+        Settings s = settings(row);
         AccountClient.GmailStatus gmail = account.gmailStatus(userId);
-        boolean running = row != null && row.runningSince() != null
-                && row.runningSince().isAfter(OffsetDateTime.now().minusMinutes(30));
+        boolean running = row != null && row.runningSince() != null && row.runningSince().isAfter(OffsetDateTime.now().minusMinutes(30));
         String city = profiles.doc(userId).path("city").asString("").strip();
+        Map<String, Integer> count = repo.byStatus(userId);
+        List<PathService.Wanted> chosen = paths.wanted(userId);
         return new View(s, row == null || row.pdfName() == null ? null : new PdfInfo(row.pdfName(), row.pdfSize(), row.pdfAt()),
-                gmail, missing(userId, s, row, gmail), running, row == null ? null : row.lastRunAt(),
-                row == null ? null : row.lastResult(), row == null ? null : nextRun(row, ZonedDateTime.now(TUNIS)), repo.waiting(userId),
-                new Suggested(words(applications.targets(userId), MAX_KEYWORDS), city.isEmpty() ? List.of() : List.of(city)));
+                gmail, missing(userId, s, row, gmail, chosen), running, row == null ? null : row.lastRunAt(),
+                row == null ? null : row.lastResult(), row == null ? null : nextRun(row, ZonedDateTime.now(TUNIS)),
+                count.getOrDefault("review", 0) + count.getOrDefault("failed", 0), count.getOrDefault("planned", 0),
+                new Suggested(words(applications.targets(userId), MAX_KEYWORDS), city.isEmpty() ? List.of() : List.of(city)), chosen);
     }
 
-    View save(UUID userId, Settings wanted) {
-        Settings s = new Settings(wanted.enabled(), wanted.mode(), wanted.perDay(), wanted.hour(), wanted.zone(), wanted.withoutEmail(),
-                words(wanted.keywords(), MAX_KEYWORDS), words(wanted.cities(), MAX_CITIES),
-                wanted.contracts().stream().filter(CONTRACTS::contains).distinct().sorted().toList(), wanted.lang());
+    View save(UUID userId, Settings w) {
+        Settings s = new Settings(w.enabled(), w.mode(), w.perDay(), w.hour(), w.zone(), w.withoutEmail(), words(w.keywords(), MAX_KEYWORDS),
+                words(w.cities(), MAX_CITIES), w.contracts().stream().filter(CONTRACTS::contains).distinct().sorted().toList(), w.lang(),
+                words(w.excluded(), MAX_CITIES), w.modes().stream().filter(MODES::contains).distinct().sorted().toList(), w.hours(), w.fromHour(),
+                w.toHour(), w.days().stream().filter(d -> d >= 1 && d <= 7).distinct().sorted().toList(), w.timezone(), w.perCompany(), w.cvMode(),
+                w.report(), w.spontaneous());
+        if (s.toHour() - s.fromHour() < 2) {
+            throw ApiException.badRequest("bad_window", "Choisissez au moins deux heures entre le début et la fin des envois.");
+        }
+        if (s.days().isEmpty()) {
+            throw ApiException.badRequest("no_day", "Choisissez au moins un jour d’envoi.");
+        }
+        if (!ZoneId.getAvailableZoneIds().contains(s.timezone())) {
+            throw ApiException.badRequest("bad_timezone", "Ce fuseau horaire n’existe pas.");
+        }
+        Row before = repo.find(userId).orElse(null);
         if (s.enabled()) {
-            requireReady(missing(userId, s, repo.find(userId).orElse(null), account.gmailStatus(userId)));
+            requireReady(missing(userId, s, before, account.gmailStatus(userId), paths.wanted(userId)));
         }
         repo.save(userId, s);
+        if (!s.auto() || !s.enabled()) {
+            // What « Envoi automatique » had planned by itself waits for a yes; what the person approved still leaves
+            repo.holdUnapproved(userId);
+        }
+        if (before != null && !Sendings.window(before.settings()).equals(Sendings.window(s))) {
+            // New hours or a new daily number: each planned mail gets a moment that respects them, in the same order
+            repo.planned(userId).forEach(i -> sendings.plan(i, s, false));
+        }
         return view(userId);
     }
 
@@ -201,7 +211,15 @@ public class AutoApplyService {
         return repo.pdf(userId).orElseThrow(ApiException::notFound);
     }
 
-    private List<String> missing(UUID userId, Settings s, Row row, AccountClient.GmailStatus gmail) {
+    private static Settings settings(Row row) {
+        return row == null ? Settings.DEFAULT : row.settings();
+    }
+
+    private Settings settings(UUID userId) {
+        return settings(repo.find(userId).orElse(null));
+    }
+
+    private List<String> missing(UUID userId, Settings s, Row row, AccountClient.GmailStatus gmail, List<PathService.Wanted> chosen) {
         List<String> out = new ArrayList<>();
         if (!gmail.working()) {
             out.add("gmail");
@@ -209,10 +227,10 @@ public class AutoApplyService {
         if (cvs.find(userId).isEmpty()) {
             out.add("cv");
         }
-        if (row == null || row.pdfName() == null) {
+        if (s.ownFile() && (row == null || row.pdfName() == null)) {
             out.add("cv_pdf");
         }
-        if (s.keywords().isEmpty()) {
+        if (s.keywords().isEmpty() && chosen.isEmpty()) {
             out.add("keywords");
         }
         return out;
@@ -221,13 +239,13 @@ public class AutoApplyService {
     private static void requireReady(List<String> missing) {
         if (!missing.isEmpty()) {
             Map<String, String> names = Map.of("gmail", "connectez votre Gmail", "cv", "créez votre CV dans Profil et CV",
-                    "cv_pdf", "ajoutez votre CV en PDF", "keywords", "écrivez au moins un métier");
+                    "cv_pdf", "ajoutez votre CV en PDF", "keywords", "choisissez au moins un métier");
             throw ApiException.conflict("auto_apply_not_ready", "Avant de commencer : "
                     + missing.stream().map(names::get).collect(Collectors.joining(", ")) + ".");
         }
     }
 
-    /** Today when the hour has not come or the run is about to start, else tomorrow. */
+    /** Today when the hour has not come or the search is about to start, else tomorrow. */
     static OffsetDateTime nextRun(Row row, ZonedDateTime now) {
         Settings s = row.settings();
         if (!s.enabled()) {
@@ -242,47 +260,231 @@ public class AutoApplyService {
 
     List<Item> items(UUID userId) {
         repo.endStuckSendings(userId);
-        return repo.items(userId, 100);
+        return repo.items(userId, 200);
     }
 
-    /** « Envoyer »: the mail as the person left it, from their Gmail, with their CV. */
-    Item send(UUID userId, UUID id, String to, String subject, String body) {
-        Item item = repo.item(id).orElseThrow(ApiException::notFound);
-        if (!"mail".equals(item.channel())) {
-            throw ApiException.conflict("not_a_mail", "Cette offre ne donne pas d’adresse : postulez sur son site.");
+    private Item own(UUID id) {
+        return repo.item(id).orElseThrow(ApiException::notFound);
+    }
+
+    /** The person's words in the mail and the letter; what they state and the CV does not show is marked again. */
+    Item edit(UUID userId, UUID id, Edit e) {
+        Item i = own(id);
+        if ("site".equals(i.channel())) {
+            // Without an address there is only the letter, which lives with the application
+            if (e.letter() != null && !e.letter().isBlank() && i.applicationId() != null) {
+                applications.saveLetter(userId, i.applicationId(), e.letter());
+            }
+            return own(id);
         }
-        String address = to == null || to.isBlank() ? item.to() : to.strip().toLowerCase(Locale.ROOT);
-        if (!ADDRESS.matcher(address).matches()) {
+        requireMail(i);
+        String to = e.to() == null || e.to().isBlank() ? i.to() : e.to().strip().toLowerCase(Locale.ROOT);
+        if (!CompanyContacts.usable(to)) {
             throw ApiException.badRequest("bad_address", "Cette adresse e-mail n’est pas valide.");
         }
-        String title = subject == null || subject.isBlank() ? item.subject() : line(subject, 200);
-        String text = body == null || body.isBlank() ? item.body() : cut(body.replace("\r\n", "\n").strip(), 8000);
-        Pdf pdf = repo.pdf(userId).orElseThrow(() -> ApiException.conflict("cv_pdf_missing", "Ajoutez d’abord votre CV en PDF."));
-        if (!repo.takeForSending(id, address, title, text)) {
-            throw ApiException.conflict("already_decided", "Cette candidature est déjà partie ou écartée.");
+        String subject = e.subject() == null || e.subject().isBlank() ? i.subject() : line(e.subject(), 200);
+        String body = e.body() == null || e.body().isBlank() ? i.body() : text(e.body(), 8000);
+        String letter = e.letter() == null ? i.letter() : e.letter().isBlank() ? null : text(e.letter(), 6000);
+        boolean same = body.equals(i.body()) && Objects.equals(letter, i.letter());
+        List<String> check = same || i.applicationId() == null ? i.checkWords() : applications.check(userId, i.applicationId(), body, letter);
+        JsonNode contact = to.equals(i.to()) ? i.contact() : json.createObjectNode().put("source", "person").put("status", "person");
+        if (letter != null && !letter.equals(i.letter()) && i.applicationId() != null) {
+            applications.saveLetter(userId, i.applicationId(), letter);
         }
-        deliver(userId, id, item.applicationId(), address, title, text, pdf);
-        return repo.item(id).orElseThrow(ApiException::notFound);
+        if (!repo.write(id, to, subject, body, letter, check, contact)) {
+            throw decided();
+        }
+        return own(id);
+    }
+
+    /** « Approuver »: the mail is planned in the person's hours, not sent at once. */
+    Item approve(UUID userId, UUID id, Edit e) {
+        requireMail(own(id));
+        Settings s = settings(userId);
+        requireFile(userId, s);
+        requireGmail(userId);
+        Item i = Edit.NONE.equals(e) ? own(id) : edit(userId, id, e);
+        requireAddress(i);
+        if (!sendings.plan(i, s, true)) {
+            throw decided();
+        }
+        return own(id);
+    }
+
+    /** « Approuver la sélection »: each gets its own moment; those already decided are passed over. */
+    List<Item> approve(UUID userId, List<UUID> ids) {
+        List<Item> mine = ids.stream().distinct().map(this::own).toList();
+        Settings s = settings(userId);
+        requireFile(userId, s);
+        requireGmail(userId);
+        List<Item> out = new ArrayList<>();
+        for (Item i : mine) {
+            if ("mail".equals(i.channel()) && Set.of("review", "failed").contains(i.status()) && !i.toAnotherAddress() && sendings.plan(i, s, true)) {
+                out.add(own(i.id()));
+            }
+        }
+        return out;
+    }
+
+    private void requireFile(UUID userId, Settings s) {
+        if (s.ownFile() && repo.pdf(userId).isEmpty()) {
+            throw ApiException.conflict("cv_pdf_missing", "Ajoutez d’abord votre CV en PDF, ou choisissez le CV adapté à chaque offre.");
+        }
+    }
+
+    private void requireGmail(UUID userId) {
+        AccountClient.GmailStatus gmail = account.gmailStatus(userId);
+        if (gmail.available() && !gmail.working()) {
+            throw ApiException.conflict("gmail_not_connected", "Connectez d’abord votre Gmail.");
+        }
+    }
+
+    /** « Reprendre »: the mail leaves the plan and waits again. */
+    Item hold(UUID id) {
+        own(id);
+        if (!repo.hold(id)) {
+            throw decided();
+        }
+        return own(id);
+    }
+
+    /** « Envoyer maintenant »: the mail as the person left it, from their Gmail, with their CV and the letter. */
+    Item send(UUID userId, UUID id, Edit e) {
+        requireMail(own(id));
+        requireFile(userId, settings(userId));
+        Item i = Edit.NONE.equals(e) ? own(id) : edit(userId, id, e);
+        requireAddress(i);
+        try {
+            sendings.now(i);
+        } catch (ApiException refusal) {
+            if (GMAIL_FULL.contains(refusal.code())) {
+                repo.notSent(id, "review", refusal.code());
+            }
+            throw refusal;
+        }
+        return own(id);
     }
 
     /** « J’ai postulé », for an offer answered on its site. */
     Item applied(UUID userId, UUID id) {
-        Item item = repo.item(id).orElseThrow(ApiException::notFound);
+        Item item = own(id);
         if (!repo.appliedOnSite(id)) {
             throw ApiException.conflict("already_decided", "Cette candidature est déjà notée.");
         }
         moveTo(userId, item.applicationId(), "sent");
-        return repo.item(id).orElseThrow(ApiException::notFound);
+        return own(id);
     }
 
     /** « Passer »: the offer is not proposed again, its application goes to « Abandonnée ». */
     Item skip(UUID userId, UUID id) {
-        Item item = repo.item(id).orElseThrow(ApiException::notFound);
+        Item item = own(id);
         if (!repo.skip(id)) {
-            throw ApiException.conflict("already_decided", "Cette candidature est déjà partie ou écartée.");
+            throw decided();
         }
         moveTo(userId, item.applicationId(), "dropped");
-        return repo.item(id).orElseThrow(ApiException::notFound);
+        return own(id);
+    }
+
+    /** « Le mail est revenu »: the application waits for another address, and this one is no longer used for this person. */
+    Item bounced(UUID userId, UUID id) {
+        Item item = own(id);
+        if (!repo.bounced(id)) {
+            throw ApiException.conflict("not_sent", "Ce mail n’est pas encore parti.");
+        }
+        if (!item.companyKey().isEmpty() && rls.asSystem(() -> repo.toldRefused(item.to())) >= 2) {
+            contacts.refused(item.companyKey(), item.company(), item.to(), item.url());
+        }
+        moveTo(userId, item.applicationId(), "to_send");
+        return own(id);
+    }
+
+    /** « Refaire avec mes réponses »: the CV, the letter and the mail say what the person has added since. */
+    Item remake(UUID userId, UUID id) {
+        Item i = own(id);
+        if (!Set.of("review", "failed", "planned").contains(i.status()) || i.applicationId() == null) {
+            throw decided();
+        }
+        return campaign.remake(userId, settings(userId), i);
+    }
+
+    /** An address the person found themself (a search on Google, a card…): checked by its form, and never one that came back. */
+    static String address(AutoApplyRepository repo, UUID userId, String email) {
+        if (email == null || email.isBlank()) {
+            return null;
+        }
+        String to = email.strip().toLowerCase(Locale.ROOT);
+        if (!CompanyContacts.usable(to)) {
+            throw ApiException.badRequest("bad_address", "Cette adresse e-mail n’est pas valide.");
+        }
+        if (repo.refusedFor(userId).contains(to)) {
+            throw ApiException.badRequest("bounced_address", "Un mail à cette adresse est déjà revenu. Écrivez une autre adresse.");
+        }
+        return to;
+    }
+
+    /** « J’ai trouvé une adresse »: the offer that waited without one becomes a mail. */
+    Item addressed(UUID userId, UUID id, String email) {
+        Item i = own(id);
+        String to = address(repo, userId, email);
+        if (to == null) {
+            throw ApiException.badRequest("bad_address", "Écrivez l’adresse e-mail.");
+        }
+        if (!"site".equals(i.channel()) || !Set.of("review", "failed").contains(i.status()) || i.applicationId() == null) {
+            throw decided();
+        }
+        return campaign.addressed(userId, settings(userId), i, to);
+    }
+
+    /** « Préparer quand même »: one offer the person picks, from « Écartées » or from the search. */
+    Item prepare(UUID userId, UUID jobId, String email) {
+        String to = address(repo, userId, email);
+        JobRepository.Job job = jobs.find(jobId).orElseThrow(ApiException::notFound);
+        if (cvs.find(userId).isEmpty()) {
+            throw ApiException.conflict("no_cv", "Créez d’abord votre CV dans Profil et CV : le CV d’une offre et la lettre en sont tirés.");
+        }
+        if (repo.jobsOf(userId).contains(jobId) || applications.appliedJobs(userId).containsKey(jobId)) {
+            throw prepared();
+        }
+        try {
+            return campaign.prepareOne(userId, settings(userId), job, to);
+        } catch (DuplicateKeyException e) {
+            throw prepared();
+        }
+    }
+
+    Pdf cvOf(UUID id) {
+        return sendings.filesOf(own(id)).cv();
+    }
+
+    Pdf letterOf(UUID id) {
+        Pdf letter = sendings.filesOf(own(id)).letter();
+        if (letter == null) {
+            throw ApiException.notFound();
+        }
+        return letter;
+    }
+
+    private static void requireMail(Item i) {
+        if (!"mail".equals(i.channel())) {
+            throw ApiException.conflict("not_a_mail", "Cette offre ne donne pas d’adresse : postulez sur son site.");
+        }
+        if (!Set.of("review", "failed", "planned").contains(i.status())) {
+            throw decided();
+        }
+    }
+
+    private static void requireAddress(Item i) {
+        if (i.toAnotherAddress()) {
+            throw ApiException.badRequest("bounced_address", "Un mail à cette adresse est déjà revenu. Écrivez une autre adresse.");
+        }
+    }
+
+    private static ApiException decided() {
+        return ApiException.conflict("already_decided", "Cette candidature est déjà partie ou écartée.");
+    }
+
+    private static ApiException prepared() {
+        return ApiException.conflict("already_prepared", "Vous avez déjà une candidature pour cette offre.");
     }
 
     private void moveTo(UUID userId, UUID applicationId, String stage) {
@@ -296,28 +498,30 @@ public class AutoApplyService {
         }
     }
 
-    private void deliver(UUID userId, UUID itemId, UUID applicationId, String to, String subject, String body, Pdf pdf) {
-        try {
-            String id = account.gmailSend(new AccountClient.Mail(userId, "application", to, subject, body, pdf.name(),
-                    Base64.getEncoder().encodeToString(pdf.bytes())));
-            repo.sent(itemId, id);
-        } catch (ApiException e) {
-            // Gmail silent: the mail may have left all the same, so it is never sent again by itself.
-            repo.notSent(itemId, "gmail_unavailable".equals(e.code()) ? "failed" : "review", e.code());
-            throw e;
-        }
-        if (applicationId != null) {
-            try {
-                applications.sentByMail(userId, applicationId, to);
-            } catch (ApiException e) {
-                log.info("The application of a sent mail is no longer there: {}", e.code());
-            }
-        }
+    // ---------------------------------------------------------------- history and overview
+
+    List<Run> runs(UUID userId) {
+        return repo.runs(userId, 20);
     }
 
-    // ---------------------------------------------------------------- runs
+    List<Left> left(UUID userId) {
+        return repo.left(userId, 150);
+    }
 
-    /** Every replica asks; the table says who takes each person's run. */
+    Overview overview(UUID userId) {
+        repo.endStuckSendings(userId);
+        Map<String, Integer> n = repo.byStatus(userId);
+        int[] judged = repo.judged(userId);
+        int[] answers = repo.answers(userId);
+        Next next = repo.planned(userId).stream().findFirst().map(i -> new Next(i.title(), i.company(), i.sendAt())).orElse(null);
+        return new Overview(n.values().stream().mapToInt(Integer::intValue).sum(), n.getOrDefault("review", 0), n.getOrDefault("planned", 0),
+                n.getOrDefault("sent", 0), n.getOrDefault("failed", 0), n.getOrDefault("skipped", 0), answers[0], answers[1], judged[0], judged[1], next,
+                repo.companies(userId, 60), repo.sentByDay(userId, DAYS_SHOWN));
+    }
+
+    // ---------------------------------------------------------------- searches
+
+    /** Every replica asks; the table says who takes each person's search. */
     @Scheduled(initialDelayString = "${career.auto-apply.first-check:PT2M}", fixedDelayString = "${career.auto-apply.every:PT10M}")
     void runDue() {
         if (!scheduled) {
@@ -329,10 +533,10 @@ public class AutoApplyService {
                 runner.execute(() -> {
                     try {
                         if (rls.asSystem(() -> repo.take(userId, true, LocalDate.now(TUNIS)))) {
-                            run(userId);
+                            run(userId, rls.asSystem(() -> repo.startRun(userId, false)));
                         }
                     } catch (RuntimeException e) {
-                        log.warn("An automatic run did not start ({})", e.getClass().getSimpleName());
+                        log.warn("An automatic search did not start ({})", e.getClass().getSimpleName());
                     } finally {
                         queued.remove(userId);
                     }
@@ -341,239 +545,71 @@ public class AutoApplyService {
         }
     }
 
-    /** « Lancer maintenant »: the day's run, at once. The answer comes back before its end. */
+    /** « Lancer maintenant »: the day's search, at once. The answer comes back before its end. */
     View runNow(UUID userId) {
         Row row = repo.find(userId).orElse(null);
-        requireReady(missing(userId, row == null ? Settings.DEFAULT : row.settings(), row, account.gmailStatus(userId)));
+        requireReady(missing(userId, settings(row), row, account.gmailStatus(userId), paths.wanted(userId)));
+        if (row == null) {
+            repo.save(userId, Settings.DEFAULT);
+        }
         if (!repo.take(userId, false, LocalDate.now(TUNIS))) {
             throw ApiException.conflict("auto_apply_running", "La recherche est déjà en cours.");
         }
-        runner.execute(() -> run(userId));
+        UUID runId = repo.startRun(userId, true);
+        runner.execute(() -> run(userId, runId));
         return view(userId);
     }
 
-    private void run(UUID userId) {
+    private void run(UUID userId, UUID runId) {
         ObjectNode result = json.createObjectNode();
         try {
-            prepare(userId, result);
+            search(userId, runId, result);
         } catch (ApiException e) {
             log.warn("Automatic applications stopped: {} {}", e.status(), e.code());
-            stopped(result, e.code());
+            Campaign.stopped(result, e.code());
         } catch (RuntimeException e) {
             log.warn("Automatic applications failed", e);
-            stopped(result, "error");
+            Campaign.stopped(result, "error");
         }
         result.put("at", OffsetDateTime.now(TUNIS).toString());
         rls.asSystem(() -> {
             boolean again = SHORT_FAILURES.contains(result.path("reason").asString(""))
                     && ZonedDateTime.now(TUNIS).getHour() < repo.find(userId).map(r -> r.settings().hour()).orElse(0) + RETRY_HOURS;
-            repo.finish(userId, result, again);
+            repo.finish(userId, runId, result, again);
         });
-        tell(userId, "auto_apply_review", result.path("review").asInt(0) + result.path("site").asInt(0));
-        tell(userId, "auto_apply_sent", result.path("sent").asInt(0));
+        sendings.tell(userId, "auto_apply_review", result.path("review").asInt(0) + result.path("site").asInt(0), null);
     }
 
-    private void prepare(UUID userId, ObjectNode result) {
+    private void search(UUID userId, UUID runId, ObjectNode result) {
         Row row = rls.asSystem(() -> repo.find(userId)).orElseThrow(ApiException::notFound);
         Settings s = row.settings();
-        Pdf pdf = rls.asSystem(() -> repo.pdf(userId)).orElse(null);
-        AccountClient.GmailStatus gmail = account.gmailStatus(userId);
-        if (!gmail.working() || pdf == null || s.keywords().isEmpty()) {
-            stopped(result, !gmail.working() ? "gmail_not_connected" : pdf == null ? "cv_pdf" : "keywords");
+        List<String> missing = rls.asSystem(() -> missing(userId, s, row, account.gmailStatus(userId), paths.wanted(userId)));
+        if (!missing.isEmpty()) {
+            Campaign.stopped(result, "gmail".equals(missing.getFirst()) ? "gmail_not_connected" : missing.getFirst());
             return;
         }
         OffsetDateTime midnight = LocalDate.now(TUNIS).atStartOfDay(TUNIS).toOffsetDateTime();
         int room = s.perDay() - rls.asSystem(() -> repo.countSince(userId, midnight));
         if (room <= 0) {
-            stopped(result, "day_full");
+            Campaign.stopped(result, "day_full");
             return;
         }
-        List<Chosen> chosen = asPerson(userId, () -> choose(userId, s, room));
-        Map<String, Integer> count = new LinkedHashMap<>(Map.of("review", 0, "site", 0, "sent", 0, "failed", 0));
-        result.put("status", "done").put("offers", chosen.size());
-        count.forEach(result::put);
-        for (Chosen c : chosen) {
-            if (runner.isShutdown()) {
-                stopped(result, "restart");
-                break;
-            }
+        // A pile nobody reads: preparing more would spend the AI for nothing
+        if (!s.auto() && rls.asSystem(() -> repo.byStatus(userId)).getOrDefault("review", 0) >= Math.max(6, s.perDay() * 3)) {
+            Campaign.stopped(result, "waiting_full");
+            return;
+        }
+        campaign.run(userId, runId, s, room, result, runner::isShutdown);
+        if (s.spontaneous() && "done".equals(result.path("status").asString("")) && !runner.isShutdown()
+                && rls.asSystem(() -> repo.countSince(userId, midnight)) < s.perDay()) {
+            // After the published offers only, and one at most: it waits for the person whatever the mode
             try {
-                Outcome o = asPerson(userId, () -> apply(userId, s, c, pdf));
-                count.merge(o.counted(), 1, Integer::sum);
-                if (o.stop() != null) {
-                    stopped(result, o.stop());
-                    break;
+                if (companies.daily(userId, runId) != null) {
+                    result.put("review", result.path("review").asInt(0) + 1).put("spontaneous", 1);
                 }
             } catch (RuntimeException e) {
-                if (e instanceof ApiException refusal && STOPS.contains(refusal.code())) {
-                    stopped(result, refusal.code());
-                    break;
-                }
-                // One odd offer never blocks the others, today or the next days.
-                log.warn("One offer left out of an automatic run: {}", e instanceof ApiException refusal ? refusal.code() : e.toString());
-                count.merge("failed", 1, Integer::sum);
-            } finally {
-                count.forEach(result::put);
+                log.warn("No spontaneous application today: {}", e instanceof ApiException refusal ? refusal.code() : e.toString());
             }
-        }
-    }
-
-    private static void stopped(ObjectNode result, String reason) {
-        result.put("status", "stopped").put("reason", reason);
-    }
-
-    /** One offer: its application, its letter, then the mail (waiting or sent) or the letter ready for the offer's site. */
-    private Outcome apply(UUID userId, Settings s, Chosen c, Pdf pdf) {
-        UUID applicationId = applications.create(userId, new ApplicationService.NewApplication(null, null, null, null, null, c.job().id())).id();
-        NewItem item;
-        UUID id;
-        try {
-            item = itemOf(userId, s, c, applications.makeLetter(userId, applicationId, s.lang()));
-            id = repo.add(userId, item);
-        } catch (RuntimeException e) {
-            // Nothing half-made stays in « Candidatures »: the offer goes back to the search.
-            applications.delete(applicationId);
-            throw e;
-        }
-        if (!"sending".equals(item.status())) {
-            if (c.to() != null && !c.sure()) {
-                repo.notSent(id, "review", "check_address");
-            }
-            return new Outcome(c.to() == null ? "site" : "review", null);
-        }
-        try {
-            deliver(userId, id, applicationId, item.to(), item.subject(), item.body(), pdf);
-            return new Outcome("sent", null);
-        } catch (ApiException e) {
-            // The mail stays with the person. A refused address is about this mail only; a Gmail that stops ends the run.
-            return new Outcome("review", STOPS.contains(e.code()) ? e.code() : null);
-        }
-    }
-
-    private NewItem itemOf(UUID userId, Settings s, Chosen c, ApplicationService.Detail a) {
-        JobRepository.Job job = c.job();
-        List<String> check = a.letterProblems().valueStream().map(w -> w.asString("")).filter(w -> !w.isBlank()).limit(20).toList();
-        String title = line(job.title(), 200);
-        String company = line(job.company(), 160);
-        String url = cut(job.url(), 800);
-        if (c.to() == null) {
-            return new NewItem(job.id(), a.id(), "site", title, company, url, null, null, a.letter(), check, "review");
-        }
-        boolean en = "en".equals(a.letterLang());
-        String subject = line((en ? "Application: " : "Candidature : ") + job.title(), 180);
-        boolean now = s.auto() && check.isEmpty() && c.sure();
-        return new NewItem(job.id(), a.id(), "mail", title, company, url, c.to(), subject, mailBody(userId, a.letter(), en), check,
-                now ? "sending" : "review");
-    }
-
-    /** The letter (it ends with the name), the phone of the CV, then what is attached. */
-    private String mailBody(UUID userId, String letter, boolean en) {
-        String phone = cvs.find(userId).map(cv -> CvTree.pick(cv.tree().path("header").get("phone"), en ? "en" : "fr")).orElse("").strip();
-        return cut(letter.strip() + (phone.isEmpty() || letter.contains(phone) ? "" : "\n" + phone)
-                + (en ? "\n\nAttached: my CV (PDF)." : "\n\nPièce jointe : mon CV (PDF)."), 8000);
-    }
-
-    /** The best offers of the search for this person, those that give an address first. */
-    private List<Chosen> choose(UUID userId, Settings s, int room) {
-        OffsetDateTime quiet = OffsetDateTime.now().minusDays(QUIET_DAYS);
-        Set<String> companies = new HashSet<>();
-        Set<String> addresses = new HashSet<>();
-        for (ApplicationRepository.Row a : applicationRows.list(userId)) {
-            if (a.createdAt().isAfter(quiet) || (a.sentAt() != null && a.sentAt().isAfter(quiet.toLocalDate()))) {
-                companies.add(companyKey(a.company()));
-                if (a.contactEmail() != null) {
-                    addresses.add(a.contactEmail().toLowerCase(Locale.ROOT));
-                }
-            }
-        }
-        for (Item i : repo.since(userId, quiet)) {
-            companies.add(companyKey(i.company()));
-            if (i.to() != null) {
-                addresses.add(i.to());
-            }
-        }
-        companies.removeAll(UNNAMED);
-        Set<UUID> seen = repo.jobsOf(userId);
-        List<UUID> picks = search.forAutoApply(userId, s.zone(), s.keywords(), s.cities(), s.contracts(),
-                applications.appliedJobs(userId), 200).stream().map(SearchService.Pick::id).filter(id -> !seen.contains(id)).toList();
-        Map<UUID, JobRepository.Job> byId = jobs.all(picks).stream().collect(Collectors.toMap(JobRepository.Job::id, Function.identity()));
-        List<Chosen> byMail = new ArrayList<>();
-        List<Chosen> onSite = new ArrayList<>();
-        for (UUID id : picks) {
-            JobRepository.Job job = byId.get(id);
-            if (job == null) {
-                continue;
-            }
-            String company = companyKey(job.company());
-            String to = address(job);
-            if (companies.contains(company) || (to != null && addresses.contains(to)) || (to == null && !s.withoutEmail())
-                    || (to == null ? onSite : byMail).size() >= room) {
-                continue;
-            }
-            (to == null ? onSite : byMail).add(new Chosen(job, to, to != null && clearlyForApplications(job, to)));
-            if (!UNNAMED.contains(company)) {
-                companies.add(company);
-            }
-            if (to != null) {
-                addresses.add(to);
-            }
-        }
-        List<Chosen> out = new ArrayList<>(byMail);
-        onSite.stream().limit(room - byMail.size()).forEach(out::add);
-        return out;
-    }
-
-    /** The address the offer gives for applications, in lower case; null when it gives none that takes them. */
-    static String address(JobRepository.Job job) {
-        List<String> given = new ArrayList<>();
-        if (job.applyEmail() != null) {
-            given.add(job.applyEmail());
-        }
-        given.addAll(Facts.contactEmails(job.description()));
-        return given.stream().map(a -> a.strip().toLowerCase(Locale.ROOT))
-                .filter(a -> ADDRESS.matcher(a).matches() && !NOT_FOR_APPLICATIONS.matcher(a).matches())
-                .findFirst().orElse(null);
-    }
-
-    /** The address says it (« rh@ », « recrutement@ »), or the sentence before it asks for a CV or an application. */
-    static boolean clearlyForApplications(JobRepository.Job job, String address) {
-        if (FOR_APPLICATIONS.matcher(address.substring(0, address.indexOf('@'))).find()) {
-            return true;
-        }
-        String text = job.description() == null ? "" : job.description().toLowerCase(Locale.ROOT);
-        int at = text.indexOf(address);
-        return at >= 0 && ASKS_FOR_A_CV.matcher(Facts.norm(text.substring(Math.max(0, at - 200), at))).find();
-    }
-
-    static String companyKey(String company) {
-        return LEGAL_FORM.matcher(Facts.norm(company == null ? "" : company).replaceAll("[^a-z0-9]+", " ")).replaceAll(" ")
-                .replaceAll("\\s+", " ").strip();
-    }
-
-    /**
-     * Runs as the person: their rows only (row-level security), and the AI called in their name with a 5-minute token that
-     * account gives while their Gmail is connected.
-     */
-    private <T> T asPerson(UUID userId, Supplier<T> work) {
-        AccountClient.BackgroundToken token = account.backgroundToken(userId);
-        Instant now = Instant.now();
-        Jwt jwt = Jwt.withTokenValue(token.token()).header("alg", "ES256").subject(userId.toString()).issuedAt(now)
-                .expiresAt(now.plusSeconds(Math.max(30, token.expiresIn()))).build();
-        SecurityContext before = SecurityContextHolder.getContext();
-        SecurityContext mine = SecurityContextHolder.createEmptyContext();
-        mine.setAuthentication(new JwtAuthenticationToken(jwt));
-        SecurityContextHolder.setContext(mine);
-        try {
-            return ActorContext.callAs(Actor.of(userId, Role.fromDb(token.role())), work);
-        } finally {
-            SecurityContextHolder.setContext(before);
-        }
-    }
-
-    private void tell(UUID userId, String kind, int count) {
-        if (count > 0) {
-            rls.asSystem(() -> outbox.add(Event.Types.NOTIFY, Map.of("userId", userId, "kind", kind, "link", "/app/candidatures/auto",
-                    "params", Map.of("count", String.valueOf(count)))));
         }
     }
 
@@ -591,11 +627,11 @@ public class AutoApplyService {
         return out.values().stream().limit(max).toList();
     }
 
-    private static String line(String text, int max) {
-        return cut((text == null ? "" : text).replaceAll("[\\p{Cntrl}\\s]+", " ").strip(), max);
+    static String line(String text, int max) {
+        return OfferCv.cut((text == null ? "" : text).replaceAll("[\\p{Cntrl}\\s]+", " ").strip(), max).stripTrailing();
     }
 
-    private static String cut(String text, int max) {
-        return text == null || text.length() <= max ? text : text.substring(0, max).stripTrailing();
+    private static String text(String typed, int max) {
+        return OfferCv.cut(typed.replace("\r\n", "\n").strip(), max);
     }
 }

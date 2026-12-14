@@ -14,7 +14,10 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -34,6 +37,7 @@ import tools.jackson.databind.JsonNode;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(ServiceIntegrationTest.Support.class)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @DirtiesContext // gives its database connections back to the next tests
 class GithubFlowTest extends ServiceIntegrationTest {
 
@@ -72,7 +76,10 @@ class GithubFlowTest extends ServiceIntegrationTest {
     List<EventHandler> handlers;
 
     @Test
+    @Order(2) // ends with GitHub refusing more calls, which the shared client remembers
     void importReviewAndDeletion() {
+        GITHUB_CALLS.clear();
+        AI_CALLS.clear();
         UUID lina = UUID.randomUUID();
         String token = bearer(lina, "candidate", "career", "ai");
         put("/api/career/profile", JSON.readTree("{\"target\":\"Développeuse Java\"}"), token);
@@ -182,6 +189,88 @@ class GithubFlowTest extends ServiceIntegrationTest {
         assertThat(GITHUB_CALLS).hasSize(calls);
     }
 
+    /** A public repository given as proof of an answer: read once, the part of a team asked for, nothing kept without a yes. */
+    @Test
+    @Order(1)
+    void aRepositoryProvesAnAnswer() {
+        UUID rim = UUID.randomUUID();
+        String token = bearer(rim, "candidate", "career", "ai");
+        put("/api/career/profile", JSON.readTree("{\"target\":\"Développeuse Java\"}"), token);
+        UUID id = rls.asSystem(() -> jdbc.sql("insert into career.cv_target_questions (user_id, key, question, why, kind) values (?, 'offer_spring_boot', "
+                + "'Dans quel projet avez-vous utilisé Spring Boot ?', 'L’offre le demande.', 'entry') returning id").param(rim).query(UUID.class).single());
+        String at = "/api/career/paths/questions/" + id;
+        assertThat(post(at + "/repo", Map.of("url", "https://github.com/lina-dev/gestion-stock"), token).statusCode()).as("the answer first").isEqualTo(409);
+        review = """
+                {"text":"J’ai développé une application de stock avec Spring Boot.","ask":"",
+                 "entries":[{"into":"","kind":"project","type":"personal","title":"Application de stock","org":"","dates":"","text":"Une application de stock.",
+                   "bullets":["Développé une application de stock avec Spring Boot"],"tools":["Spring Boot"]}],"skills":[],"languages":[]}""";
+        JsonNode v = read(post(at + "/answer", Map.of("answer", "J’ai développé une application de stock avec Spring Boot, un projet personnel."), token));
+        assertThat(v.get("steps").get(0).get("kind").asString()).as(v.toString()).isEqualTo("repo");
+        assertThat(post(at + "/follow", Map.of("answer", "https://gitlab.com/x/y"), token).statusCode()).isEqualTo(400);
+        assertThat(post(at + "/follow", Map.of("answer", "https://github.com/lina-dev/prive"), token).statusCode()).as("private or unknown").isEqualTo(400);
+
+        review = """
+                {"title":"Suivi du stock d’un magasin","summary":"Une application Spring Boot pour suivre le stock.","architecture":"Une API Spring Boot dans un conteneur Docker.",
+                 "features":[{"text":"Suivi du stock","file":"src/Main.java"},{"text":"Connexion des vendeurs","file":"README.md"}],"planned":[],
+                 "bullets":[{"text":"Développé une API Spring Boot pour le stock","file":"src/Main.java"}]}""";
+        v = read(post(at + "/follow", Map.of("answer", "Le voici : github.com/lina-dev/gestion-stock"), token));
+        JsonNode repo = v.get("repo");
+        assertThat(repo.get("mine").asBoolean()).as("nothing says that it is theirs").isFalse();
+        assertThat(repo.get("features")).hasSize(1);
+        assertThat(repo.get("planned").toString()).contains("Connexion des vendeurs");
+        assertThat(v.get("steps").get(1).get("kind").asString()).isEqualTo("part");
+        assertThat(v.get("adds").get("entries").get(0).get("repo").asString()).isEqualTo("https://github.com/lina-dev/gestion-stock");
+        assertThat(v.get("adds").toString()).as("not theirs until they say what they did").doesNotContain("pour le stock\"]");
+        assertThat(AI_CALLS.getLast().get("task").asString()).isEqualTo("github.project");
+        assertThat(AI_CALLS.getLast().get("messages").toString()).doesNotContain("s3cr3t", "lina@example.com", ".env");
+        assertThat(profile(token)).doesNotContain("gestion-stock");
+
+        v = read(post(at + "/follow", Map.of("answer", ""), token));
+        assertThat(v.get("ask").asString()).isEmpty();
+        JsonNode kept = read(post(at + "/keep", Map.of("toCv", true), token));
+        assertThat(kept.get("inCv").asBoolean()).as("no CV yet").isFalse();
+        assertThat(profile(token)).contains("https://github.com/lina-dev/gestion-stock", "\"type\":\"personal\"");
+        assertThat(read(get("/api/career/profile/overview", token)).get("repositories")).hasSize(1);
+        assertThat(read(get("/api/career/github/account", token)).get("linked").asBoolean()).as("a repository given as proof links no account").isFalse();
+    }
+
+    /** The AI is silent: the person's words stay, what it had found stays too, and the page says why. */
+    @Test
+    @Order(3)
+    void aSilentAiLosesNothing() {
+        UUID sana = UUID.randomUUID();
+        String token = bearer(sana, "candidate", "career", "ai");
+        put("/api/career/profile", JSON.readTree("{\"target\":\"Développeuse Java\"}"), token);
+        UUID id = rls.asSystem(() -> jdbc.sql("insert into career.cv_target_questions (user_id, key, question, why, kind) values (?, 'offer_docker', "
+                + "'Dans quel projet avez-vous utilisé Docker ?', 'L’offre le demande.', 'entry') returning id").param(sana).query(UUID.class).single());
+        String at = "/api/career/paths/questions/" + id;
+        String said = "J’ai développé une application de stock pour un client avec Spring Boot et Docker.";
+        try {
+            aiDown = true;
+            JsonNode v = read(post(at + "/answer", Map.of("answer", said), token));
+            assertThat(v.get("note").asString()).contains("réessayez");
+            assertThat(v.get("adds").get("quote").asString()).isEqualTo(said);
+            assertThat(v.get("adds").has("note")).isFalse();
+
+            aiDown = false;
+            review = """
+                    {"text":"J’ai développé une application de stock avec Spring Boot et Docker.","ask":"Quel était votre rôle ?",
+                     "entries":[{"into":"","kind":"project","type":"client","title":"Application de stock","org":"","dates":"","text":"",
+                       "bullets":["Développé une application de stock avec Spring Boot"],"tools":["Spring Boot","Docker"]}],"skills":[],"languages":[]}""";
+            v = read(post(at + "/answer", Map.of("answer", said), token));
+            assertThat(v.path("note").asString(null)).isNull();
+            v = read(post(at + "/follow", Map.of("answer", ""), token));
+            assertThat(v.get("steps").get(1).get("kind").asString()).isEqualTo("detail");
+
+            aiDown = true;
+            v = read(post(at + "/follow", Map.of("answer", "J’ai tout fait seule."), token));
+            assertThat(v.get("note").asString()).isNotBlank();
+            assertThat(v.get("adds").get("entries").get(0).get("title").asString()).isEqualTo("Application de stock");
+        } finally {
+            aiDown = false;
+        }
+    }
+
     private String profile(String token) {
         return read(get("/api/career/profile", token)).get("doc").toString();
     }
@@ -235,6 +324,13 @@ class GithubFlowTest extends ServiceIntegrationTest {
                       "stargazers_count":2,"topics":["java"],"license":null,"homepage":null,"archived":false},
                      {"id":12,"name":"linux","owner":{"login":"lina-dev"},"private":false,"fork":true},
                      {"id":13,"name":"prive","owner":{"login":"lina-dev"},"private":true,"fork":false}]""");
+        } else if (path.equals(repo)) {
+            reply(x, 200, """
+                    {"id":11,"name":"gestion-stock","owner":{"login":"lina-dev"},"private":false,"visibility":"public","fork":false,
+                     "description":"Suivi du stock d’un magasin","html_url":"https://github.com/lina-dev/gestion-stock","language":"Java",
+                     "default_branch":"main","pushed_at":"2025-01-10T10:00:00Z","created_at":"2024-02-01T10:00:00Z","stargazers_count":2,"topics":["java"]}""");
+        } else if (path.startsWith(repo + "/contributors")) {
+            reply(x, 200, "[{\"login\":\"lina-dev\",\"type\":\"User\",\"contributions\":40},{\"login\":\"dependabot[bot]\",\"type\":\"Bot\",\"contributions\":9}]");
         } else if (path.equals(repo + "/languages")) {
             reply(x, 200, "{\"Java\":9000,\"HTML\":100}");
         } else if (path.startsWith(repo + "/git/trees/main")) {

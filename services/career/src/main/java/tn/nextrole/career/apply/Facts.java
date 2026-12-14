@@ -25,7 +25,7 @@ public final class Facts {
             "JavaScript", "TypeScript", "Node.js", "Express", "NestJS", "Next.js", "Nuxt", "React", "React Native",
             "Angular", "Vue.js", "Svelte", "HTML", "CSS", "Sass", "Tailwind", "Bootstrap", "jQuery", "Redux", "GraphQL",
             "REST", "PHP", "Laravel", "Symfony", "WordPress", "Drupal", "Magento", "Ruby", "Rails", "Go", "Rust", "C",
-            "C++", "C#", ".NET", "ASP.NET", "Flutter", "Dart", "Swift", "Android", "iOS", "Unity", "SQL", "PostgreSQL",
+            "C++", "C#", ".NET", "ASP.NET", "Entity Framework", "Blazor", "Flutter", "Dart", "Swift", "Android", "iOS", "Unity", "SQL", "PostgreSQL",
             "MySQL", "MariaDB", "Oracle", "SQL Server", "MongoDB", "Redis", "Elasticsearch", "Kafka", "RabbitMQ",
             "Docker", "Kubernetes", "OpenShift", "Terraform", "Ansible", "Jenkins", "GitLab", "GitHub Actions", "CI/CD",
             "Git", "Linux", "Bash", "AWS", "Azure", "GCP", "Firebase", "Microservices", "Jest", "JUnit", "Selenium",
@@ -38,6 +38,18 @@ public final class Facts {
             "AutoCAD", "SolidWorks", "CATIA", "Revit", "Matlab", "Électronique", "Automatisme", "Réseaux", "Cisco",
             "Cybersécurité", "Pentest", "Anglais", "Français", "Allemand", "Italien", "Arabe");
 
+    /** The part of the vocabulary that only software work uses: up to « Postman », then the data tools. */
+    private static final class Software {
+        static final List<String> TOOLS = java.util.stream.Stream.concat(VOCABULARY.subList(0, VOCABULARY.indexOf("Postman") + 1).stream(),
+                        VOCABULARY.subList(VOCABULARY.indexOf("Machine Learning"), VOCABULARY.indexOf("DevOps") + 1).stream())
+                .filter(t -> t.length() > 2 || t.equals("C#")).map(Facts::norm).toList();
+    }
+
+    /** A text already made {@link #norm} names a language, a framework or a tool of software work. */
+    public static boolean namesATool(String normalizedText) {
+        return Software.TOOLS.stream().anyMatch(t -> hasNorm(normalizedText, t));
+    }
+
     private static final Set<String> STOP = Set.of(
             "le", "la", "les", "un", "une", "des", "de", "du", "et", "ou", "en", "au", "aux", "pour", "par", "sur", "avec",
             "dans", "the", "a", "an", "and", "or", "of", "for", "to", "in", "on", "with", "h/f", "f/h", "m/f", "junior",
@@ -46,13 +58,16 @@ public final class Facts {
     private Facts() {
     }
 
+    /** « API RESTful » and « API REST » say the same thing. */
+    private static final Pattern RESTFUL = Pattern.compile("\\brestful\\b");
+
     /** Lower case, no accents, single spaces: « Développeur Node.js » → « developpeur node.js ». */
     public static String norm(String text) {
         if (text == null) {
             return "";
         }
         String n = Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
-        return n.toLowerCase(Locale.ROOT).replace('’', '\'').replaceAll("\\s+", " ").trim();
+        return RESTFUL.matcher(n.toLowerCase(Locale.ROOT).replace('’', '\'')).replaceAll("rest").replaceAll("\\s+", " ").trim();
     }
 
     /** True when {@code term} appears in {@code text} as a whole word (« Java » is not in « JavaScript »). */
@@ -64,6 +79,10 @@ public final class Facts {
     public static boolean hasIn(String normalizedText, String term) {
         return hasNorm(normalizedText, norm(term));
     }
+
+    /** The BI tool, not the French word: « un tableau », « tableau de bord » and « tableau des ventes » do not name it. */
+    private static final Pattern TABLEAU = Pattern.compile("(?<![\\p{L}\\p{N}+#.])(?<!\\b(?:un|le|ce|chaque|en) )tableau(?![\\p{L}\\p{N}+#])"
+            + "(?! (?:de|des|du|blanc|comparatif|croise|excel|recapitulatif)\\b| d')");
 
     /** The word patterns, by normalized term; cleared when it grows too big (each user adds their own skills). */
     private static final Map<String, Pattern> WORD = new ConcurrentHashMap<>();
@@ -77,11 +96,24 @@ public final class Facts {
         if (t.isEmpty() || !n.contains(t)) {
             return false;
         }
+        if (t.equals("tableau")) {
+            return TABLEAU.matcher(n).find();
+        }
         if (WORD.size() > 5000) {
             WORD.clear();
         }
-        return WORD.computeIfAbsent(t, x -> Pattern.compile("(?<![\\p{L}\\p{N}+#.])" + Pattern.quote(x) + "(?![\\p{L}\\p{N}+#])"))
+        // One letter: « C’est », « C.V. » and « R&D » name neither C nor R
+        return WORD.computeIfAbsent(t, x -> Pattern.compile(x.length() > 1 ? "(?<![\\p{L}\\p{N}+#.])" + Pattern.quote(x) + "(?![\\p{L}\\p{N}+#])"
+                        : "(?<![\\p{L}\\p{N}+#.&'])" + Pattern.quote(x) + "(?![\\p{L}\\p{N}+#&']|\\.\\p{L})"))
                 .matcher(n).find();
+    }
+
+    /** « to go further » does not ask for Go; « Java, go, SQL » does. */
+    private static final Pattern GO = Pattern.compile("(?<![,;/(•·-]\\s{0,2})(?<![\\p{L}\\p{N}])go(?![\\p{L}\\p{N}])(?!\\s{0,2}[,;/)])");
+
+    /** The words of an offer or a letter as the skills are looked for in them: no e-mail and no link. */
+    private static String readable(String text) {
+        return norm(GO.matcher(LINK.matcher(EMAIL.matcher(text == null ? "" : text).replaceAll(" ")).replaceAll(" ")).replaceAll(" "));
     }
 
     /** The vocabulary plus the candidate's own skills, the longest first so that « Spring Boot » wins over « Spring ». */
@@ -104,7 +136,7 @@ public final class Facts {
      */
     public static List<String> termsIn(String text, List<String> vocabulary) {
         List<String> found = new ArrayList<>();
-        String n = norm(text == null ? "" : LINK.matcher(EMAIL.matcher(text).replaceAll(" ")).replaceAll(" "));
+        String n = readable(text);
         for (String term : vocabulary) {
             String t = norm(term);
             if (hasNorm(n, t) && found.stream().noneMatch(f -> hasNorm(norm(f), t))) {
@@ -154,7 +186,7 @@ public final class Facts {
 
     public static Offer offer(String offerTitle, String offerText) {
         String text = offerTitle + "\n" + offerText;
-        String n = norm(LINK.matcher(EMAIL.matcher(text).replaceAll(" ")).replaceAll(" "));
+        String n = readable(text);
         Set<String> named = new java.util.HashSet<>();
         for (String t : VOCABULARY_NORMS) {
             if (hasNorm(n, t)) {
@@ -233,14 +265,29 @@ public final class Facts {
     private static final Pattern NUMBER = Pattern.compile("\\d+(?:[.,]\\d+)?");
     private static final Pattern NAME_LIKE = Pattern.compile("(?<![\\p{L}\\p{N}])([\\p{Lu}][\\p{L}\\p{N}+#.]*[\\p{Lu}\\p{N}+#][\\p{L}\\p{N}+#.]*|[\\p{L}]+[+#]+|\\.[A-Za-z]+|[\\p{Lu}][\\p{Ll}]+(?:\\.[a-z]+)+)");
 
+    /** « des APIs » names an API. */
+    private static final Pattern PLURAL = Pattern.compile("(?<![\\p{L}\\p{N}])(\\p{Lu}[\\p{Lu}\\p{N}]+)s(?![\\p{L}\\p{N}])");
+
+    /** What people do at work, in the words of both languages: no tool is named, yet it is a fact about the person. */
+    private static final Map<String, Pattern> PRACTICES = Map.of(
+            "revues de code", Pattern.compile("\\bcode reviews?\\b|\\breview(?:s|ed|ing)? (?:of )?(?:the )?code\\b|\\b(?:pull|merge) requests?\\b"
+                    + "|\\b(?:revues?|relectures?) (?:de|du) code\\b"),
+            "pair programming", Pattern.compile("\\bpair[- ]programming\\b|\\bprogrammation en (?:binome|paire)\\b"),
+            "TDD", Pattern.compile("\\btdd\\b|\\btest[- ]driven\\b|\\b(?:pilotee?s?|dirigee?s?) par les tests\\b"),
+            "encadrement d’une équipe", Pattern.compile("\\b(?:led|leading|managed|managing|supervis(?:ed|ing)|mentor(?:ed|ing))"
+                    + " (?:(?!by )[\\w-]+ ){0,3}(?:teams?|interns?|developers?|engineers?|juniors?)\\b"
+                    + "|\\b(?:encadr|dirig|manag|supervis|mentor)(?:e|er|es|ait|ais|eant|ant|ement|ement de|ement d') ?(?:(?!par )[\\w-]+[ '])"
+                    + "{0,3}(?:equipes?|stagiaires?|developpeu(?:rs?|ses?)|ingenieure?s?|juniors?)\\b"));
+
     /**
      * What {@code text} states that {@code source} never says: numbers, acronyms and tool names (« AWS »,
-     * « Node.js », « C# »), and the vocabulary's skills. {@code allowed} holds words that may be repeated
-     * (the offer's title and company).
+     * « Node.js », « C# »), the vocabulary's skills, and ways of working (« revues de code »). {@code allowed}
+     * holds words that may be repeated (the offer's title and company).
      */
-    public static List<String> unknownIn(String text, String source, List<String> vocabulary, String allowed) {
+    public static List<String> unknownIn(String written, String source, List<String> vocabulary, String allowed) {
         Set<String> problems = new LinkedHashSet<>();
-        String src = norm(source) + "\n" + norm(allowed);
+        String text = PLURAL.matcher(written).replaceAll("$1");
+        String src = norm(PLURAL.matcher(source).replaceAll("$1")) + "\n" + norm(allowed);
         Matcher m = NUMBER.matcher(text);
         while (m.find()) {
             String number = m.group();
@@ -257,11 +304,26 @@ public final class Facts {
             }
         }
         for (String term : termsIn(text, vocabulary)) {
-            if (!has(src, term)) {
+            if (!has(src, term) && (!ORDINARY.contains(norm(term)) || asWritten(text, term))) {
                 problems.add(term);
             }
         }
+        String said = norm(text);
+        PRACTICES.forEach((practice, words) -> {
+            if (words.matcher(said).find() && !words.matcher(src).find()) {
+                problems.add(practice);
+            }
+        });
         return new ArrayList<>(problems).subList(0, Math.min(problems.size(), 8));
+    }
+
+    /** Skills that are also ordinary words: « la qualité du code » claims nothing, « Excel » does. */
+    private static final Set<String> ORDINARY = Set.of("go", "express", "excel", "rest", "spring", "swift", "rust", "dart", "spark", "unity", "rails",
+            "sage", "flask", "audit", "achats", "qualite", "paie", "logistique", "automatisme", "reseaux", "recrutement", "electronique");
+
+    /** True when the text has the term with the same capitals. */
+    private static boolean asWritten(String text, String term) {
+        return Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(term) + "(?![\\p{L}\\p{N}])").matcher(text).find();
     }
 
     private static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
@@ -275,7 +337,7 @@ public final class Facts {
     }
 
     /** The e-mails written in the offer, in its order, the job boards' own left out. */
-    static List<String> contactEmails(String offerText) {
+    public static List<String> contactEmails(String offerText) {
         Set<String> found = new LinkedHashSet<>();
         Matcher m = EMAIL.matcher(offerText == null ? "" : offerText);
         while (m.find()) {

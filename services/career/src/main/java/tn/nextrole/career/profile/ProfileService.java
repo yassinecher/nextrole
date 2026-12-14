@@ -33,7 +33,7 @@ public class ProfileService {
 
     @Transactional
     public ProfileView save(UUID userId, JsonNode doc) {
-        repo.save(userId, ProfileDoc.clean(doc));
+        repo.save(userId, ProfileDoc.saved(doc(userId), doc));
         return get(userId);
     }
 

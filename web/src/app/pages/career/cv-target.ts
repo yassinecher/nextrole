@@ -21,7 +21,7 @@ interface Proposal {
 interface Question { id: string; question: string; why: string; kind: string; status: string; answer: string | null; proposal: Proposal | null }
 interface Compare {
   title: string; score: number; matched: string[]; missing: string[];
-  requirements: { label: string; met: 'yes' | 'no' | 'unknown'; detail: string }[];
+  requirements: { label: string; met: 'yes' | 'no' | 'partly' | 'unknown'; detail: string }[];
   unmet: string[]; summary: string; note: string;
 }
 interface TargetView {
@@ -157,7 +157,8 @@ export class CvTargetNew {
   protected readonly sourceId = signal(this.query.get('de') ?? '');
   protected readonly aim = signal<For>(this.jobId ? 'job' : this.query.get('candidature') ? 'application' : 'goal');
   protected readonly applicationId = signal(this.query.get('candidature') ?? '');
-  protected readonly goal = signal('');
+  /** ?poste=…: from a job of « Mes métiers ». */
+  protected readonly goal = signal((this.query.get('poste') ?? '').slice(0, 300));
   protected readonly text = signal('');
   protected readonly role = signal('');
   protected readonly sector = signal('');
@@ -340,7 +341,8 @@ export class CvTargetNew {
                   <ul>@for (u of c.unmet; track $index) { <li>{{ u }}</li> }</ul>
                 }
                 @for (r of c.requirements; track r.label) {
-                  @if (r.met !== 'no') { <p class="c11 c-sec">{{ r.label }} : {{ r.detail }}</p> }
+                  @if (r.met === 'partly') { <p class="callout" style="margin: 0"><svg nrIcon="info"></svg><span><b>{{ r.label }} :</b> {{ r.detail }}</span></p> }
+                  @else if (r.met !== 'no') { <p class="c11 c-sec">{{ r.label }} : {{ r.detail }}</p> }
                 }
                 <p class="c11 c-sec">{{ c.note }}</p>
               }

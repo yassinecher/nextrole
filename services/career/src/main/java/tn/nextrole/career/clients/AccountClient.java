@@ -96,9 +96,12 @@ public class AccountClient {
         }
     }
 
-    /** @param attachmentBase64 one PDF (the person's CV), or null */
-    public record Mail(UUID userId, String purpose, String to, String subject, String text, String attachmentName,
-                       String attachmentBase64) {
+    /** One PDF that goes with a mail. */
+    public record Attachment(String name, String base64) {
+    }
+
+    /** @param attachments the CV, then the letter when there is one */
+    public record Mail(UUID userId, String purpose, String to, String subject, String text, List<Attachment> attachments) {
     }
 
     /** A 5-minute token for ai, in the person's name, for the run they turned on. */

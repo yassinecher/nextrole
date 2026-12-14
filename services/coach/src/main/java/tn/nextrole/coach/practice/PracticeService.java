@@ -237,7 +237,7 @@ public class PracticeService {
                 count = request.count() == null ? 6 : Math.max(1, Math.min(request.count(), 8));
                 String where = offer.company() == null || offer.company().isBlank() ? "" : " · " + offer.company();
                 offerText = offerText(offer);
-                title = cut("Offre : " + offer.title() + where, 200);
+                title = cut((Boolean.TRUE.equals(offer.job()) ? "Métier : " : "Offre : ") + offer.title() + where, 200);
             }
             default -> throw ApiException.badRequest("unknown_source", "Type de séance inconnu.");
         }

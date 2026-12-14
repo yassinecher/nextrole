@@ -216,7 +216,7 @@ final class Text {
             Map.entry("engineer", "ingenieur"), Map.entry("ingenieure", "ingenieur"), Map.entry("software", "logiciel"),
             Map.entry("accountant", "comptable"), Map.entry("accounting", "comptabilite"), Map.entry("sales", "commercial"),
             Map.entry("commerciale", "commercial"), Map.entry("network", "reseau"), Map.entry("networks", "reseau"),
-            Map.entry("reseaux", "reseau"), Map.entry("donnees", "data"), Map.entry("tester", "testeur"), Map.entry("qa", "testeur"),
+            Map.entry("reseaux", "reseau"), Map.entry("donnees", "data"), Map.entry("donnee", "data"), Map.entry("tester", "testeur"), Map.entry("qa", "testeur"),
             Map.entry("designer", "design"), Map.entry("graphiste", "design"), Map.entry("nurse", "infirmier"),
             Map.entry("infirmiere", "infirmier"), Map.entry("teacher", "enseignant"), Map.entry("professeur", "enseignant"),
             Map.entry("formateur", "enseignant"), Map.entry("lawyer", "juriste"), Map.entry("legal", "juriste"),
@@ -224,7 +224,9 @@ final class Text {
             Map.entry("hr", "rh"), Map.entry("recruiter", "recruteur"), Map.entry("recrutement", "recruteur"),
             Map.entry("marketer", "marketing"), Map.entry("translator", "traducteur"), Map.entry("administrator", "administrateur"),
             Map.entry("admin", "administrateur"), Map.entry("architect", "architecte"), Map.entry("analyst", "analyste"),
-            Map.entry("consultante", "consultant"), Map.entry("manager", "responsable"));
+            Map.entry("consultante", "consultant"), Map.entry("manager", "responsable"),
+            Map.entry("technical", "technique"), Map.entry("tech", "technique"), Map.entry("ai", "ia"), Map.entry("security", "securite"),
+            Map.entry("team", "equipe"), Map.entry("solutions", "solution"));
 
     /** The job words of a text, one form per job word; « Fullstack » also gives « full » and « stack ». */
     private static Set<String> jobWords(String text) {
@@ -272,38 +274,55 @@ final class Text {
         return false;
     }
 
+    /** The level and the contract: never part of the job. */
+    private static final Set<String> LEVEL = Set.of("pfe", "stage", "stagiaire", "junior", "senior", "confirme", "experimente", "superieur",
+            "cdi", "cdd", "alternance", "freelance");
+
+    /** Those who build software: « Software Engineer » and « Développeur logiciel » name the same job. */
+    private static final Set<String> MAKERS = Set.of("ingenieur", "developpeur", "programmeur", "concepteur");
+
     /** Job words too common to say which job it is: « développeur » alone does not make a Java developer. */
     private static final Set<String> COMMON = Set.of("developpeur", "logiciel", "consultant", "analyste", "architecte",
             "administrateur", "specialiste", "expert", "lead", "concepteur", "integrateur", "application", "applicatif", "system",
-            "systeme", "senior", "junior", "chef", "projet", "equipe", "end", "site", "remote", "solution", "programmeur");
+            "systeme", "senior", "junior", "chef", "projet", "equipe", "end", "site", "remote", "solution", "programmeur", "technique",
+            "data", "it", "ia", "informatique", "digital", "web", "mobile", "cloud", "qualite", "securite", "reseau", "testeur", "support",
+            "commercial");
 
     /**
      * Stricter than {@link #relevant}: the words that make the job must be in the title (two thirds of them), « développeur »
-     * or « ingénieur » alone is not enough. A role made of common words only (« Ingénieur logiciel ») needs all of them.
+     * or « ingénieur » alone is not enough. A role made of common words only (« Ingénieur logiciel », « Consultant technique »)
+     * needs all of them: « Responsable technique » of a quarry and « Sports Data Collector » are other jobs.
      * « Développeur Java / Spring Boot » counts as two ways to write the same job.
      */
     static boolean precise(String title, List<String> roles) {
         Set<String> have = jobWords(title);
         for (String role : roles) {
+            boolean maker = jobWords(role == null ? "" : role).stream().anyMatch(MAKERS::contains);
             for (String part : (role == null ? "" : role).split("\\s*[/,;|]\\s*|\\s+(?:ou|or)\\s+")) {
                 Set<String> all = new LinkedHashSet<>(jobWords(part));
-                all.removeAll(GENERIC);
+                all.removeAll(LEVEL);
                 Set<String> wanted = new LinkedHashSet<>(all);
+                wanted.removeAll(GENERIC);
                 wanted.removeAll(COMMON);
-                boolean common = wanted.isEmpty();
-                if (common) {
-                    wanted = all;
-                }
-                if (wanted.isEmpty()) {
+                if (!wanted.isEmpty()) {
+                    if (hits(wanted, have) * 3 >= wanted.size() * 2L) {
+                        return true;
+                    }
                     continue;
                 }
-                long hits = wanted.stream().filter(w -> have.stream().anyMatch(x -> sameWord(x, w))).count();
-                if (common ? hits == wanted.size() : hits * 3 >= wanted.size() * 2L) {
+                Set<String> field = new LinkedHashSet<>(all);
+                field.removeAll(MAKERS);
+                if (field.isEmpty() ? !all.isEmpty() && hits(all, have) == all.size()
+                        : hits(field, have) == field.size() && (!maker || have.stream().anyMatch(MAKERS::contains))) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    private static long hits(Set<String> wanted, Set<String> have) {
+        return wanted.stream().filter(w -> have.stream().anyMatch(x -> sameWord(x, w))).count();
     }
 
     /** The same word, or two forms of a long one (« automatisation », « automatisé »); « java » is not « javascript ». */

@@ -1,0 +1,274 @@
+import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { Api, messageOf } from '../../core/api';
+import { fmtDateTime, fmtDay, fmtDayShort, fmtTime, tunisDay } from '../../core/format';
+import { Icon } from '../../core/icons';
+import { Toaster } from '../../core/toast';
+import { ExperienceView } from '../paths/experience';
+import { API, Item, NOT_SENT } from './auto-model';
+import { companySlug } from './model';
+import { OfferQuestions } from './offer-questions';
+import { OwnAddress } from './own-address';
+
+/** « aujourd’hui à 14:10 », « demain à 09:42 », « jeu. 17 déc. à 10:05 ». */
+export function whenText(at: string): string {
+  const day = tunisDay(at);
+  const name = day === tunisDay(new Date()) ? 'aujourd’hui' : day === tunisDay(new Date(Date.now() + 86_400_000)) ? 'demain' : fmtDayShort(at);
+  return `${name} à ${fmtTime(at)}`;
+}
+
+/**
+ * One prepared application: why this offer, where the address comes from, the mail, the letter and the CV as they will
+ * leave. Nothing leaves before « Approuver » or « Envoyer maintenant ».
+ */
+@Component({
+  selector: 'nr-auto-item',
+  imports: [FormsModule, RouterLink, Icon, ExperienceView, OfferQuestions, OwnAddress],
+  styles: `
+    :host { display: block; min-width: 0; }
+    .ai { gap: 12px; }
+    .ai-h { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
+    .ai-h > div { flex: 1 1 220px; min-width: 0; }
+    .ai-h h3 { margin: 0; font: 600 15px/21px var(--font); overflow-wrap: anywhere; }
+    .ai-h input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--bg-brand-emphasis); }
+    .why { margin: 0; font: 400 13px/19px var(--font); overflow-wrap: anywhere; }
+    .sk { display: flex; flex-wrap: wrap; gap: 6px; }
+    .t { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 2px 8px; border-radius: var(--r-sm); font: 500 12px/16px var(--font); }
+    .t.ok { background: var(--bg-success); color: var(--text-brand); }
+    .t.no { border: 1px dashed var(--border-strong); color: var(--text-secondary); }
+    .to { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font: 400 13px/18px var(--font); }
+    .to b { overflow-wrap: anywhere; }
+    .letter { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 12px 14px; max-height: 280px; overflow: auto; border-radius: var(--r-md); background: var(--bg-subtle); font: 400 13px/20px var(--font); }
+    .form, .more { display: flex; flex-direction: column; gap: 14px; padding-top: 12px; border-top: 1px solid var(--border-default); }
+  `,
+  template: `
+    @let i = item();
+    <article class="card ai" [attr.aria-label]="i.title">
+      <div class="ai-h">
+        @if (selectable()) { <input type="checkbox" [checked]="selected()" (change)="select.emit(!selected())" [attr.aria-label]="'Sélectionner ' + i.title" /> }
+        <div><h3>{{ i.title }}</h3>
+          <span class="c11 c-sec">@if (i.company && slug(i.company); as s) { <a [routerLink]="['/app/entreprises', s]">{{ i.company }}</a> } @else { {{ i.company || 'Entreprise non précisée' }} } · préparée le {{ fmtDay(i.createdAt) }}@if (i.url) { · <a [href]="i.url" target="_blank" rel="noopener noreferrer">{{ i.type === 'spontaneous' ? 'voir son site' : 'voir l’annonce' }}</a> }</span></div>
+        <span class="badge" [class.bd-a]="i.type === 'spontaneous'" [class.bd-n]="i.type !== 'spontaneous'">{{ i.type === 'spontaneous' ? 'Candidature spontanée' : 'Réponse à une offre' }}</span>
+        @if (i.score) { <span class="badge" [class.bd-s]="i.score >= 70" [class.bd-n]="i.score < 70" [attr.aria-label]="i.score + ' % de correspondance avec votre profil'">{{ i.score }}&nbsp;%</span> }
+      </div>
+
+      @if (i.status === 'planned' && i.sendAt) {
+        <p class="callout brand" style="margin: 0" role="status"><svg nrIcon="clock"></svg><span>Départ prévu <b>{{ when(i.sendAt) }}</b>, aux heures de bureau.</span></p>
+      } @else if (i.status === 'sent' && i.channel === 'mail') {
+        <p class="callout brand" style="margin: 0"><svg nrIcon="check"></svg><span>Envoyée le {{ fmtDateTime(i.sentAt) }} à <b>{{ i.to }}</b></span></p>
+      } @else if (i.error && i.status !== 'sending' && i.status !== 'skipped') {
+        <p class="callout" style="margin: 0" [class.danger]="i.status === 'failed'" [class.warn]="i.status !== 'failed'" role="note"><svg nrIcon="info"></svg><span>{{ NOT_SENT[i.error] ?? 'L’e-mail n’est pas parti. Réessayez.' }}</span></p>
+      }
+
+      @if (pending()) {
+        @if (i.fit?.why) { <p class="why"><b>{{ i.type === 'spontaneous' ? 'Pourquoi cette entreprise :' : 'Pourquoi cette offre :' }}</b> {{ i.fit!.why }}</p> }
+        @if (i.fit?.matched?.length || i.fit?.missing?.length) {
+          <div class="sk">
+            @for (s of i.fit!.matched ?? []; track s) { <span class="t ok"><svg nrIcon="check" class="ic-12"></svg>{{ s }}</span> }
+            @for (s of i.fit!.missing ?? []; track s) { <span class="t no" title="Pas dans votre profil">{{ s }}</span> }
+          </div>
+        }
+        @if ((i.fit?.experience?.asked ?? 0) > 0) { <nr-experience [compared]="i.fit!.experience!" /> }
+        @if (i.checkWords.length) {
+          <p class="callout warn" style="margin: 0" role="note"><svg nrIcon="eye"></svg><span>À vérifier, votre CV ne le dit pas : <b>{{ i.checkWords.join(', ') }}</b></span></p>
+        }
+        @if (i.channel === 'mail') {
+          <span class="to"><svg nrIcon="mail" class="ic-14 c-sec"></svg><b>{{ i.to }}</b>
+            <span class="c11 c-sec">@switch (i.contact?.source) { @case ('offer') { donnée par l’offre } @case ('site') { trouvée sur <a [href]="i.contact!.url" target="_blank" rel="noopener noreferrer">le site de l’entreprise</a> } @case ('web') { lue sur <a [href]="i.contact!.url" target="_blank" rel="noopener noreferrer">une page publique</a> } @case ('person') { écrite par vous } }</span></span>
+        } @else {
+          <p class="callout" style="margin: 0"><svg nrIcon="external"></svg><span>Pas d’adresse publique pour cette offre. Postulez sur son site : la lettre et le CV sont prêts.</span></p>
+          @if (i.company && ['review', 'failed'].includes(i.status)) { <nr-own-address [company]="i.company" label="Écrire l’e-mail" [working]="busy() === 'address'" [blocked]="!!busy()" (use)="address($event)" /> }
+        }
+      }
+
+      @if (open() && pending()) {
+        @if (i.channel === 'mail') {
+          <div class="form">
+            <label class="field"><span class="lbl">À</span><span class="input"><input type="email" [(ngModel)]="edit.to" [name]="'to' + i.id" maxlength="254" [readonly]="i.status === 'planned'" /></span></label>
+            @if (i.contact?.others?.length && i.status !== 'planned') {
+              <span class="row wrap" style="gap: 6px"><span class="c11 c-sec">Autres adresses trouvées :</span>
+                @for (o of i.contact!.others; track o.email) { <button class="chip" type="button" (click)="edit.to = o.email">{{ o.email }}</button> }</span>
+            }
+            <label class="field"><span class="lbl">Objet</span><span class="input"><input type="text" [(ngModel)]="edit.subject" [name]="'s' + i.id" maxlength="200" [readonly]="i.status === 'planned'" /></span></label>
+            <label class="field"><span class="lbl">E-mail</span><span class="input area"><textarea rows="9" [(ngModel)]="edit.body" [name]="'b' + i.id" maxlength="8000" [readonly]="i.status === 'planned'"></textarea></span></label>
+            <label class="field"><span class="lbl">Lettre, jointe en PDF</span><span class="input area"><textarea rows="12" [(ngModel)]="edit.letter" [name]="'l' + i.id" maxlength="6000" [readonly]="i.status === 'planned'" placeholder="Sans lettre, seul le CV part avec l’e-mail."></textarea></span></label>
+          </div>
+        } @else {
+          <p class="letter">{{ i.body }}</p>
+        }
+      }
+
+      @if (asking() && i.applicationId && pending()) {
+        <div class="more">
+          <nr-offer-questions [applicationId]="i.applicationId" [made]="i.letter" staleText="Refaites cette candidature pour en tenir compte." [withExperience]="false" (stale)="stale.set($event)" />
+          @if (stale() && i.status !== 'planned') {
+            <button class="btn btn-primary btn-sm" type="button" style="align-self: flex-start" [disabled]="!!busy()" (click)="remake()">@if (busy() === 'remake') { <span class="spin"></span>Nous refaisons le CV et la lettre… } @else { <svg nrIcon="refresh"></svg>Refaire avec mes réponses }</button>
+          }
+        </div>
+      }
+
+      <div class="row wrap" style="gap: 8px">
+        @if (i.type !== 'spontaneous' && i.applicationId && ['review', 'failed'].includes(i.status)) {
+          <button class="btn btn-ghost btn-sm" type="button" [attr.aria-expanded]="asking()" (click)="asking.set(!asking())"><svg nrIcon="message"></svg>{{ asking() ? 'Fermer les questions' : 'Renforcer ma candidature' }}</button>
+        }
+        @if (i.status !== 'skipped' && i.applicationId) {
+          <a class="btn btn-ghost btn-sm" [href]="files + '/cv.pdf'" target="_blank" rel="noopener"><svg nrIcon="file-text"></svg>Voir le CV</a>
+          @if (i.letter) { <a class="btn btn-ghost btn-sm" [href]="files + '/letter.pdf'" target="_blank" rel="noopener"><svg nrIcon="letter"></svg>Voir la lettre</a> }
+          @if (open() && changed() && i.channel === 'mail') { <span class="c11 c-sec">Enregistrez pour voir vos changements dans la lettre.</span> }
+        }
+      </div>
+
+      <div class="row wrap" style="gap: 8px">
+        @switch (i.status) {
+          @case ('sending') { <span class="row b13 c-sec" style="gap: 8px"><span class="spin"></span>Envoi en cours…</span> }
+          @case ('planned') {
+            <button class="btn btn-secondary btn-sm" type="button" [disabled]="!!busy()" (click)="act('hold')">@if (busy() === 'hold') { <span class="spin"></span> } @else { <svg nrIcon="undo"></svg> }Reprendre</button>
+            <button class="btn btn-ghost btn-sm" type="button" [disabled]="!!busy()" (click)="act('send')">@if (busy() === 'send') { <span class="spin"></span> } @else { <svg nrIcon="send"></svg> }Envoyer maintenant</button>
+            <button class="btn btn-ghost btn-sm" type="button" (click)="show(!open())">{{ open() ? 'Fermer' : 'Lire' }}</button>
+          }
+          @case ('sent') {
+            @if (i.applicationId) { <a class="btn btn-secondary btn-sm" [routerLink]="['/app/candidatures', i.applicationId]">Suivre la candidature</a> }
+            @if (i.channel === 'mail') { <button class="btn btn-ghost btn-sm" type="button" [disabled]="!!busy()" (click)="act('bounced')">L’e-mail est revenu</button> }
+          }
+          @case ('skipped') {}
+          @default {
+            @if (i.channel === 'mail') {
+              <button class="btn btn-primary btn-sm" type="button" [disabled]="!!busy()" (click)="act('approve')">@if (busy() === 'approve') { <span class="spin"></span> } @else { <svg nrIcon="check"></svg> }Approuver</button>
+              @if (open()) {
+                <button class="btn btn-secondary btn-sm" type="button" [disabled]="!!busy() || !changed()" (click)="save()">@if (busy() === 'save') { <span class="spin"></span> }Enregistrer</button>
+                <button class="btn btn-ghost btn-sm" type="button" [disabled]="!!busy()" (click)="act('send')">@if (busy() === 'send') { <span class="spin"></span> } @else { <svg nrIcon="send"></svg> }Envoyer maintenant</button>
+                <button class="btn btn-ghost btn-sm" type="button" (click)="show(false)">Fermer</button>
+              } @else {
+                <button class="btn btn-secondary btn-sm" type="button" (click)="show(true)"><svg nrIcon="edit"></svg>Relire et modifier</button>
+              }
+            } @else {
+              @if (i.url) { <a class="btn btn-primary btn-sm" [href]="i.url" target="_blank" rel="noopener noreferrer"><svg nrIcon="external"></svg>Ouvrir l’offre</a> }
+              <button class="btn btn-secondary btn-sm" type="button" (click)="copy()"><svg nrIcon="copy"></svg>Copier la lettre</button>
+              <button class="btn btn-secondary btn-sm" type="button" [disabled]="!!busy()" (click)="act('applied')"><svg nrIcon="check"></svg>J’ai postulé</button>
+              <button class="btn btn-ghost btn-sm" type="button" (click)="show(!open())">{{ open() ? 'Fermer' : 'Lire la lettre' }}</button>
+            }
+            <button class="btn btn-ghost btn-sm" type="button" [disabled]="!!busy()" (click)="act('skip')">Passer</button>
+          }
+        }
+      </div>
+    </article>
+  `,
+})
+export class AutoItem {
+  private readonly api = inject(Api);
+  private readonly toast = inject(Toaster);
+
+  readonly item = input.required<Item>();
+  readonly selectable = input(false);
+  readonly selected = input(false);
+  readonly select = output<boolean>();
+  /** The application as the server keeps it now. */
+  readonly saved = output<Item>();
+  /** Something else may have changed (a refused sending): the page asks again. */
+  readonly refresh = output<void>();
+
+  protected readonly NOT_SENT = NOT_SENT;
+  protected readonly fmtDay = fmtDay;
+  protected readonly fmtDateTime = fmtDateTime;
+  protected readonly when = whenText;
+  protected readonly slug = companySlug;
+  protected readonly open = signal(false);
+  /** The questions of this offer are read only when the person opens them. */
+  protected readonly asking = signal(false);
+  protected readonly stale = signal(false);
+  protected readonly busy = signal<string | null>(null);
+  protected edit = { to: '', subject: '', body: '', letter: '' };
+  protected readonly pending = computed(() => ['review', 'failed', 'planned', 'sending'].includes(this.item().status));
+
+  protected get files(): string {
+    return `${API}/items/${this.item().id}`;
+  }
+
+  protected show(open: boolean): void {
+    if (open) this.take(this.item());
+    this.open.set(open);
+  }
+
+  private take(i: Item): void {
+    this.edit = { to: i.to ?? '', subject: i.subject ?? '', body: i.body, letter: i.letter ?? '' };
+  }
+
+  protected changed(): boolean {
+    const i = this.item();
+    const e = this.edit;
+    return e.to !== (i.to ?? '') || e.subject !== (i.subject ?? '') || e.body !== i.body || e.letter !== (i.letter ?? '');
+  }
+
+  protected save(): Promise<void> {
+    return this.run('save', async () => {
+      const i = await this.api.put<Item>(`${API}/items/${this.item().id}`, this.edit);
+      this.take(i);
+      this.saved.emit(i);
+      this.toast.ok('Enregistré.');
+    });
+  }
+
+  protected act(what: 'approve' | 'send' | 'hold' | 'bounced' | 'applied' | 'skip'): Promise<void> {
+    return this.run(what, async () => {
+      const edited = (what === 'approve' || what === 'send') && this.open() && this.item().status !== 'planned' && this.changed();
+      try {
+        const i = await this.api.post<Item>(`${API}/items/${this.item().id}/${what}`, edited ? this.edit : {});
+        if (what !== 'hold') this.open.set(false);
+        this.take(i);
+        this.saved.emit(i);
+        this.toast.ok(what === 'approve' ? `C’est prévu : départ ${i.sendAt ? whenText(i.sendAt) : 'bientôt'}.`
+          : what === 'send' ? 'Candidature envoyée depuis votre Gmail.'
+          : what === 'hold' ? 'L’e-mail ne partira pas. Il attend votre accord.'
+          : what === 'bounced' ? 'C’est noté. Choisissez une autre adresse.'
+          : what === 'applied' ? 'C’est noté dans vos candidatures.' : 'Offre passée.');
+      } catch (e) {
+        this.toast.error(messageOf(e));
+        this.refresh.emit();
+      }
+    });
+  }
+
+  /** The person found where to write: the offer becomes a mail, which waits for their yes. */
+  protected address(email: string): Promise<void> {
+    return this.run('address', async () => {
+      const i = await this.api.post<Item>(`${API}/items/${this.item().id}/address`, { email });
+      this.take(i);
+      this.saved.emit(i);
+      this.toast.ok('L’e-mail est prêt. Relisez-le, puis approuvez.');
+    });
+  }
+
+  /** The CV, the letter and the mail again, with what the answers added to the profile. */
+  protected remake(): Promise<void> {
+    return this.run('remake', async () => {
+      const i = await this.api.post<Item>(`${API}/items/${this.item().id}/remake`);
+      this.take(i);
+      this.stale.set(false);
+      this.saved.emit(i);
+      this.toast.ok('La candidature est refaite. Relisez-la.');
+    });
+  }
+
+  protected async copy(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(this.item().body);
+      this.toast.ok('Lettre copiée.');
+    } catch {
+      this.show(true);
+      this.toast.error('La copie n’a pas marché. Sélectionnez le texte de la lettre.');
+    }
+  }
+
+  private async run(name: string, work: () => Promise<void>): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(name);
+    try {
+      await work();
+    } catch (e) {
+      this.toast.error(messageOf(e));
+    } finally {
+      this.busy.set(null);
+    }
+  }
+}

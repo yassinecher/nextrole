@@ -130,6 +130,9 @@ const items = [
     ...rabbit('career'),
     INTERNAL_API_KEY: need('INTERNAL_API_KEY'),
     APIFY_TOKEN: optional('APIFY_TOKEN'),
+    // The web search for the companies' addresses for applications. Without a key: off.
+    CAREER_WEB_SEARCH: optional('TAVILY_API_KEY') ? 'tavily' : '',
+    CAREER_WEB_SEARCH_KEY: optional('TAVILY_API_KEY'),
     // Reading candidates' public GitHub projects: 5 000 requests an hour instead of 60.
     GITHUB_CLIENT_ID: optional('GITHUB_CLIENT_ID'),
     GITHUB_CLIENT_SECRET: optional('GITHUB_CLIENT_SECRET'),

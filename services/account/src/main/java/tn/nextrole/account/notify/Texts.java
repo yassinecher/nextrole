@@ -25,13 +25,13 @@ final class Texts {
 
     private static final Map<String, Map<String, Text>> TEXTS = Map.ofEntries(
             Map.entry("auto_apply_review", Map.of(
-                    "fr", new Text("Candidatures à relire", "Candidatures prêtes : {count}. Relisez-les, puis envoyez-les."),
-                    "ar", new Text("ترشحات للمراجعة", "الترشحات الجاهزة: {count}. راجعها ثم أرسلها."),
-                    "en", new Text("Applications to review", "Applications ready: {count}. Read them, then send them."))),
+                    "fr", new Text("Candidatures à relire", "Candidatures qui attendent votre accord : {count}."),
+                    "ar", new Text("ترشحات للمراجعة", "الترشحات التي تنتظر موافقتك: {count}."),
+                    "en", new Text("Applications to review", "Applications that wait for your yes: {count}."))),
             Map.entry("auto_apply_sent", Map.of(
-                    "fr", new Text("Candidatures envoyées", "Candidatures envoyées depuis votre Gmail : {count}."),
-                    "ar", new Text("تم إرسال الترشحات", "الترشحات المرسلة من Gmail: {count}."),
-                    "en", new Text("Applications sent", "Applications sent from your Gmail: {count}."))),
+                    "fr", new Text("Vos candidatures du jour", "Candidatures envoyées : {count}."),
+                    "ar", new Text("ترشحاتك اليوم", "الترشحات المرسلة: {count}."),
+                    "en", new Text("Your applications today", "Applications sent: {count}."))),
             Map.entry("gmail_reconnect", Map.of(
                     "fr", new Text("Reconnectez Gmail", "Google a fermé l’accès à votre Gmail. Reconnectez-le pour continuer les candidatures automatiques."),
                     "ar", new Text("أعد ربط Gmail", "أغلق Google الوصول إلى Gmail. أعد ربطه لمواصلة الترشحات التلقائية."),

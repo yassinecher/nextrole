@@ -22,7 +22,7 @@ export const NEXT_KINDS: { v: NextKind; label: string }[] = [
 export const NEXT_LABEL: Record<NextKind, string> = Object.fromEntries(NEXT_KINDS.map((s) => [s.v, s.label])) as Record<NextKind, string>;
 
 export interface Card {
-  id: string; title: string; company: string; city: string; stage: Stage; source: 'pasted' | 'search'; foundOn: string | null;
+  id: string; title: string; company: string; city: string; stage: Stage; source: 'pasted' | 'search' | 'spontaneous'; foundOn: string | null;
   nextKind: NextKind | null; nextAt: string | null; nextNote: string | null; hasCv: boolean; cvStale: boolean;
   hasLetter: boolean; letterEdited: boolean; sentAt: string | null; createdAt: string; updatedAt: string;
 }
@@ -40,7 +40,7 @@ export interface Prep { needs: Need[]; questions: Question[]; ask: string[] }
 export interface AppEvent { id: string; kind: string; text: string; at: string }
 
 export interface Detail {
-  id: string; title: string; company: string; city: string; url: string | null; source: 'pasted' | 'search'; jobId: string | null;
+  id: string; title: string; company: string; city: string; url: string | null; source: 'pasted' | 'search' | 'spontaneous'; jobId: string | null;
   foundOn: string | null; text: string; language: Lang; skills: string[]; contactEmail: string | null; stage: Stage;
   sentAt: string | null; nextKind: NextKind | null; nextAt: string | null; nextNote: string | null; notes: string;
   cv: CvTree | null; cvPlan: CvPlan | null; cvLang: Lang | null; cvFromVersion: number | null; cvMadeAt: string | null;
@@ -80,6 +80,20 @@ export interface Company { name: string; location: string | null; zone: string; 
 export interface CompanyPage {
   name: string; slug: string; offers: number; places: string[]; countries: string[]; sources: string[]; contracts: string[];
   modes: string[]; firstSeen: string | null; lastSeen: string | null; items: Ranked[];
+}
+/** The employer page's address, as the server makes it: lower case, single dashes, letters and digits kept. */
+export function companySlug(name: string): string {
+  const key = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\b(sarl|sa|suarl|sas|ltd|llc|inc|gmbh|group|groupe)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+  return key.replace(/ /g, '-');
+}
+/** An employer's file for this person: what its site says, its published addresses, and what they already sent there. */
+export interface CompanyFile {
+  slug: string; name: string; site: string | null; siteSource: string | null; status: string | null; checkedAt: string | null; industry: string | null;
+  about: string | null; technologies: string[]; shown: string[]; roles: string[]; readAt: string | null;
+  contacts: { email: string; kind: 'recruitment' | 'general'; source: 'offer' | 'site' | 'web'; sourceUrl: string | null; status: 'published' | 'to_check' | 'refused'; foundAt: string }[];
+  history: { id: string; title: string; type: 'offer' | 'spontaneous'; stage: string; sentAt: string | null; createdAt: string }[]; lastContact: string | null;
+  spontaneous: { possible: boolean; reason: string; text: string; title: string | null; titles: string[]; jobId: string | null };
 }
 export interface CompaniesView { items: Company[]; total: number; lastRun: string | null }
 export interface Facet { value: string; offers: number }

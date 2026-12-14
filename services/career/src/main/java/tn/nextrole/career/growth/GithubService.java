@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -29,6 +30,7 @@ import tn.nextrole.career.CareerApplication.CareerProperties;
 import tn.nextrole.career.apply.Facts;
 import tn.nextrole.career.clients.AccountClient;
 import tn.nextrole.career.clients.AiClient;
+import tn.nextrole.career.clients.Together;
 import tn.nextrole.career.cv.CvLibrary;
 import tn.nextrole.career.profile.ProfileDoc;
 import tn.nextrole.career.profile.ProfileService;
@@ -314,7 +316,87 @@ public class GithubService {
     }
 
     List<RepoView> imported(UUID userId) {
-        return repo.all(userId).stream().map(this::view).toList();
+        return repo.all(userId).stream().filter(GithubRepository.Row::own).map(this::view).toList();
+    }
+
+    /** A repository already read for this person, for the summary of their profile. */
+    public record Known(String name, String owner, String url, List<String> technologies, boolean own, Integer contributors, OffsetDateTime readAt) {
+    }
+
+    public List<Known> known(UUID userId) {
+        return repo.all(userId).stream().map(r -> new Known(r.name(), r.snapshot().owner(), r.snapshot().url(), r.snapshot().technologies().stream().limit(8).toList(),
+                r.own(), r.analysis() == null ? null : r.analysis().path("contributors").asInt(1), r.readAt())).toList();
+    }
+
+    // ---------------------------------------------------------------- a repository as proof of a project
+
+    /**
+     * Reads the public repository at this address as proof of a project the person describes: what its files show is done, what is
+     * only announced, how many people made it. Nothing enters the profile.
+     */
+    public GithubProject.Proof prove(UUID userId, String address) {
+        limits.check("github-read:" + userId, 30, Duration.ofHours(1));
+        String[] at = GithubProject.address(address);
+        if (at == null) {
+            throw ApiException.badRequest("bad_repository", "Collez l’adresse d’un dépôt GitHub, par exemple https://github.com/votre-nom/votre-projet.");
+        }
+        String path = "/repos/" + at[0] + "/" + at[1];
+        JsonNode r = call(() -> github.json(path));
+        if (r == null || r.path("private").asBoolean(false) || !"public".equals(r.path("visibility").asString("public"))) {
+            throw ApiException.badRequest("repository_not_public", "Ce dépôt est privé ou n’existe pas. nextrole ne lit que les dépôts publics : "
+                    + "rendez-le public le temps de la lecture, ou décrivez le projet avec vos mots.");
+        }
+        String owner = r.path("owner").path("login").asString(at[0]);
+        String login = null;
+        try {
+            Account a = account(userId);
+            login = a.linked() ? a.login() : null;
+        } catch (ApiException e) {
+            log.info("Whose GitHub account this is stays unknown: {}", e.code());
+        }
+        boolean mine = owner.equalsIgnoreCase(login);
+        GithubRead.Snapshot s = call(() -> snapshot(owner, r));
+        int people = 0;
+        long total = 0;
+        long own = -1;
+        JsonNode contributors = call(() -> github.json("/repos/" + owner + "/" + s.name() + "/contributors?per_page=100"));
+        if (contributors != null && contributors.isArray()) {
+            for (JsonNode c : contributors) {
+                String who = c.path("login").asString("");
+                if ("Bot".equals(c.path("type").asString("")) || who.endsWith("[bot]")) {
+                    continue;
+                }
+                people++;
+                total += c.path("contributions").asLong(0);
+                own = who.equalsIgnoreCase(login) ? c.path("contributions").asLong(0) : own;
+            }
+        }
+        List<String> extras = new ArrayList<>();
+        for (String f : GithubProject.extraFiles(s.files())) {
+            String text = call(() -> github.raw("/repos/" + owner + "/" + s.name() + "/contents/" + UriUtils.encodePath(f, StandardCharsets.UTF_8)));
+            if (text != null) {
+                extras.add(f + "\n" + (text.length() > 3000 ? text.substring(0, 3000) : text).replace("\0", ""));
+            }
+        }
+        JsonNode data = null;
+        String note = null;
+        List<String> redact = new ArrayList<>(account.nameParts(userId));
+        redact.add(owner);
+        String user = GithubProject.prompt(s, extras);
+        Together.Answers<JsonNode> answers = Together.ask(List.<Supplier<JsonNode>>of(
+                () -> ai.chat("github.project", List.of(new AiClient.Message("system", GithubProject.ABOUT), new AiClient.Message("user", user)), 600, 0.2, true, redact).data(),
+                () -> ai.chat("github.project", List.of(new AiClient.Message("system", GithubProject.DONE), new AiClient.Message("user", user)), 900, 0.2, true, redact).data()));
+        data = GithubProject.together(answers.done());
+        if (answers.silent() != null) {
+            ApiException e = answers.silent();
+            note = "quota_reached".equals(e.code()) ? e.getMessage() : data == null ? "L’IA ne répond pas pour le moment : voici ce que le code du dépôt montre."
+                    : "L’IA n’a répondu qu’en partie : le reste vient du dépôt lui-même.";
+            log.warn("Repository read without all of the AI's answer: {} {}", e.status(), e.code());
+        }
+        GithubProject.Proof proof = GithubProject.read(data, s, extras, mine, Math.max(1, people), own < 0 || total == 0 ? null : (int) Math.round(own * 100.0 / total),
+                r.path("fork").asBoolean(false), GithubRead.checks(s, LocalDate.now(TUNIS)), note);
+        repo.proof(userId, s, mine && !proof.fork(), proof);
+        return proof;
     }
 
     private RepoView view(GithubRepository.Row row) {
@@ -418,37 +500,9 @@ public class GithubService {
             throw ApiException.conflict("not_in_profile", "Ce projet n’est plus dans votre profil.");
         }
         ObjectNode only = json.createObjectNode();
-        only.putArray("entries").add(added.deepCopy());
-        JsonNode items = null;
-        for (JsonNode s : CvLibrary.sectionsOf(only, "fr").path("sections")) {
-            if ("projects".equals(s.path("type").asString("")) && !s.path("items").isEmpty()) {
-                items = s.path("items");
-            }
-        }
-        if (items == null) {
-            throw ApiException.conflict("not_in_profile", "Ce projet n’a pas pu être mis en forme pour le CV.");
-        }
+        only.putArray("entries").add(((ObjectNode) added.deepCopy()).put("repo", row.snapshot().url()));
         ObjectNode tree = (ObjectNode) cv.tree().deepCopy();
-        ArrayNode sections = tree.withArray("sections");
-        ObjectNode target = null;
-        for (JsonNode s : sections) {
-            if ("projects".equals(s.path("type").asString("")) && target == null) {
-                target = (ObjectNode) s;
-            }
-        }
-        if (target == null) {
-            target = sections.addObject();
-            target.put("id", "projects");
-            target.put("type", "projects");
-            target.putObject("title").put("fr", "Projets").put("en", "Projects");
-            target.putArray("items");
-        }
-        ArrayNode targetItems = target.withArray("items");
-        for (JsonNode i : items) {
-            ObjectNode item = (ObjectNode) i.deepCopy();
-            item.put("url", row.snapshot().url());
-            targetItems.add(item);
-        }
+        CvLibrary.add(tree, only, "fr");
         if (!cvs.replace(userId, cv.id(), tree, "Projet GitHub : " + GithubRead.cut(row.name(), 80))) {
             throw ApiException.notFound();
         }

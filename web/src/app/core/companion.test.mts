@@ -1,78 +1,92 @@
 // node --test web/src/app/core/*.test.mts
-// Mino, the little character: the public pages for visitors, and in the candidate space only the practice room and the
-// interview preparation (user, 2026-12-11). Never in /pro or /admin, nor on the other protected pages.
-// Fails if another route gets his flag, if anything but the host can load his file, or if that file grows past 25 KB.
+// Mino, the little character, is on every page of the platform, signed in or not (user, 2026-12-14). Only the two PDF
+// pages go without him: they are documents to print.
+// Fails if a page is added without him, if a section of a space has no corner of its own, if anything but the host can load
+// his file, or if that file grows past 25 KB.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { BEHAVIORS, CORNER, PAGE_CTX, SECTION_CTX } from '../companion/scenes.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const app = join(here, '..');
-const routes = readFileSync(join(app, 'app.routes.ts'), 'utf8');
+const routes = readFileSync(join(app, 'app.routes.ts'), 'utf8').replace(/\r/g, '');
 
-/** The public pages and their flag (the scope board of the approved design). */
+/** The pages out of the three spaces and how he behaves there (the scope board of the approved design). */
 const PUBLIC = {
   '': 'accueil',
   connexion: 'dort',
   inscription: 'dort',
+  'mot-de-passe-oublie': 'dort',
   'a-propos': 'calme',
   aide: 'calme',
   confidentialite: 'calme',
+  'compte-ferme': 'calme',
   'devenir-coach': 'accueil',
+  'paiement/retour': 'calme',
   '**': 'perdu',
 };
-/** In /app, signed in: the practice room and the interview preparation, nothing else. */
-const APP = {
-  'candidatures/:id/preparer': 'entrainement',
-  entrainement: 'entrainement',
-  'entrainement/seances/:id': 'entrainement',
-  'entrainement/seances/:id/rapport': 'entrainement',
-  'entrainement/comparer': 'entrainement',
-  'entrainement/progres': 'entrainement',
-  'entrainement/questions': 'entrainement',
+/** Pages to print: a PDF, never him on it. */
+const PAPER = ['cv/imprimer', 'pro/releve'];
+const SPACES = { app: 'candidate', pro: 'coach', admin: 'admin' };
+/** Their home has the corner of the home page; so have the few sections with nothing better. */
+const HERO = ['', 'ia', 'codes'];
+
+/** The block of a space in the routes file: its head, then its pages. */
+const block = (space: string) => {
+  const start = routes.indexOf(`    path: '${space}',`);
+  assert.ok(start > 0, `the ${space} space`);
+  const all = routes.slice(start, routes.indexOf('\n  },', start));
+  const cut = all.indexOf('children: [');
+  return { head: all.slice(0, cut), pages: all.slice(cut) };
 };
-const PROTECTED = ['compte-ferme', 'aide/demandes/:id', 'notifications', 'pro/releve', 'cv/imprimer', 'paiement/retour'];
+const pathOf = (line: string) => line.match(/path:\s*'([^']*)'/)?.[1];
 
-test('Mino: the flag is on the public pages and the practice pages, and only there', () => {
-  const found: Record<string, string> = {};
+test('Mino: on every page out of the spaces, except the two PDF pages', () => {
+  const found: Record<string, string | undefined> = {};
   for (const line of routes.split('\n')) {
-    const flag = line.match(/companion:\s*'(\w+)'/);
-    if (!flag) continue;
-    const path = line.match(/path:\s*'([^']*)'/);
-    assert.ok(path, 'a flag without its path on the same line: ' + line.trim());
-    found[path[1]] = flag[1];
+    // a page of the top level, on its own line; a redirect has no page
+    if (!/^  \{ path: /.test(line) || !line.includes('loadComponent') || line.includes('aide/demandes/:id')) continue;
+    if (routes.indexOf(line) < routes.indexOf('export const routes')) continue;
+    found[pathOf(line)!] = line.match(/companion:\s*'(\w+)'/)?.[1];
   }
-  assert.deepEqual(found, { ...PUBLIC, ...APP });
+  for (const p of PAPER) {
+    assert.ok(p in found, p);
+    assert.equal(found[p], undefined, p);
+    delete found[p];
+  }
+  assert.deepEqual(found, PUBLIC);
 });
 
-test('Mino: in /app only on the practice pages; never in /pro, /admin, nor on the protected pages', () => {
-  const block = (space: string) => {
-    const start = routes.indexOf(`path: '${space}',`);
-    assert.ok(start > 0, `the ${space} space`);
-    return routes.slice(start, routes.indexOf('\n  },', start));
-  };
-  for (const space of ['pro', 'admin']) assert.ok(!block(space).includes('companion'), `the ${space} space has no flag`);
-  const inApp = block('app').split('\n').filter((l) => l.includes('companion')).map((l) => l.match(/path:\s*'([^']*)'/)?.[1]);
-  assert.deepEqual(inApp.sort(), Object.keys(APP).sort());
-  assert.ok(Object.values(APP).every((m) => m === 'entrainement'));
-  const from = routes.indexOf('const everyone');
-  assert.ok(!routes.slice(from, routes.indexOf('];', from)).includes('companion'), 'help and notifications in the spaces');
-  for (const p of PROTECTED) {
-    const line = routes.split('\n').find((l) => l.includes(`path: '${p}'`));
-    assert.ok(line, p);
-    assert.ok(!line.includes('companion'), p);
+test('Mino: the three spaces hand him down to all their pages, each section with its corner', () => {
+  for (const [space, name] of Object.entries(SPACES)) {
+    const { head, pages } = block(space);
+    assert.ok(head.includes(`data: { space: '${name}', companion: 'espace' }`), `${space} has him`);
+    assert.ok(!pages.includes('companion:'), `no page of ${space} says otherwise`);
+    const sections = pages.split('\n').filter((l) => l.includes('loadComponent')).map((l) => (pathOf(l) ?? '').split('/')[0]);
+    assert.ok(sections.length > 5);
+    for (const s of sections) assert.ok(SECTION_CTX[s] || HERO.includes(s), `${space}/${s} has no corner: add it to SECTION_CTX`);
+  }
+  // a page takes the flag of its space because the router hands a parent's data down
+  assert.match(readFileSync(join(app, 'app.config.ts'), 'utf8'), /paramsInheritanceStrategy: 'always'/);
+});
+
+test('Mino: each part of the platform has its object and at least one scene of its own', () => {
+  for (const ctx of new Set([...Object.values(SECTION_CTX), ...Object.values(PAGE_CTX), 'hero'])) {
+    const item = CORNER[ctx];
+    assert.ok(item, `${ctx} has an object`);
+    assert.ok(BEHAVIORS.some((b) => b.need === item && (b.ctx ?? b.only ?? []).includes(ctx)), `${ctx} has a scene with its object (${item})`);
   }
 });
 
-test('Mino: one host; public flags for visitors, the practice flag for the person signed in; his file loaded apart', () => {
+test('Mino: one host, the same signed in or not; his file loaded apart', () => {
   const host = readFileSync(join(here, 'companion.ts'), 'utf8');
   assert.match(host, /@defer/);
-  assert.match(host, /const SPACE: readonly CompanionMode\[\] = \['entrainement'\];/);
-  assert.match(host, /!!this\.auth\.user\(\) === SPACE\.includes\(at\.mode\) \? at : null/);
-  // no other file of the app imports his files: they stay out of the main bundle and of the spaces
+  assert.ok(!host.includes('./auth'), 'he does not depend on who is signed in');
+  // no other file of the app imports his files: they stay out of the main bundle and of the pages
   const users: string[] = [];
   const walk = (dir: string) => {
     for (const f of readdirSync(dir)) {

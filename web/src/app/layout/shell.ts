@@ -37,6 +37,7 @@ const SPACES: Record<Space['id'], Space> = {
       { label: 'Offres', link: '/app/offres', icon: 'search', also: ['/app/entreprises'] },
       { label: 'Candidatures', link: '/app/candidatures', icon: 'briefcase' },
       { label: 'Profil et CV', link: '/app/profil', icon: 'user', also: ['/app/mes-cv', '/app/cv', '/app/premiers-pas', '/app/entretien-de-depart'] },
+      { label: 'Mes métiers', link: '/app/metiers', icon: 'compass' },
       { label: 'Progresser', link: '/app/progresser', icon: 'trend' },
       { label: 'Entraînement', link: '/app/entrainement', icon: 'mic' },
       { label: 'Coachs', link: '/app/coachs', icon: 'users', also: ['/app/reservations'] },

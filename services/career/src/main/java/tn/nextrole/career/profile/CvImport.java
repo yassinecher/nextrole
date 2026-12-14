@@ -52,13 +52,16 @@ public class CvImport {
             - Garde la langue du CV pour les textes.
             - Jamais de nom de personne, d’e-mail, de téléphone ni d’adresse.
             - "kind" vaut "education" (diplômes, formations), "job" (emplois, stages, alternance) ou "project" (projets).
+            - "type" : pour un "job", "employment" (salarié dans une entreprise), "internship" (stage, alternance) ou "freelance" (indépendant,
+              missions et contrats pour des clients) ; pour un "project", "client", "personal" ou "academic". "" si le CV ne le dit pas.
+              Le freelance n’est jamais un emploi dans une entreprise.
             - "bullets" : les réalisations écrites dans le CV, une par ligne, courtes.
             - "skills" : les compétences citées ; "evidence" : où le CV les montre (ex. « Stage chez X »), ou vide.
             - "languages" : "level" parmi native, fluent, professional, intermediate, basic, ou vide.
             - "profile.target" : le poste visé si le CV le dit, sinon vide.
             Réponds seulement avec ce JSON :
             {"profile":{"target":"","city":""},
-             "entries":[{"kind":"education|job|project","title":"","org":"","place":"","dates":"","text":"","bullets":[""],"tools":[""]}],
+             "entries":[{"kind":"education|job|project","type":"","title":"","org":"","place":"","dates":"","text":"","bullets":[""],"tools":[""]}],
              "skills":[{"name":"","group":"","evidence":""}],
              "languages":[{"name":"","level":""}]}
             """;
