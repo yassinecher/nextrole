@@ -321,6 +321,33 @@ final class Text {
         return false;
     }
 
+    /**
+     * A role that says which job it is: « Engineer », « Développeur » or « Technical » alone does not; « Ingénieur logiciel »,
+     * « Consultant technique » and « Data Engineer » do.
+     */
+    static boolean specific(String role) {
+        Set<String> all = new LinkedHashSet<>(jobWords(role == null ? "" : role));
+        all.removeAll(LEVEL);
+        boolean maker = all.stream().anyMatch(MAKERS::contains);
+        all.removeAll(GENERIC);
+        all.removeAll(MAKERS);
+        long common = all.stream().filter(COMMON::contains).count();
+        return all.size() > common || common >= 2 || common == 1 && maker;
+    }
+
+    /** « Architecte Logiciel / Technical » is two roles: each one that says which job it is. */
+    static List<String> specificRoles(List<String> roles) {
+        List<String> out = new ArrayList<>();
+        for (String role : roles) {
+            for (String part : (role == null ? "" : role).split("\\s*[/,;|]\\s*|\\s+(?:ou|or)\\s+")) {
+                if (specific(part) && !out.contains(part.strip())) {
+                    out.add(part.strip());
+                }
+            }
+        }
+        return out;
+    }
+
     private static long hits(Set<String> wanted, Set<String> have) {
         return wanted.stream().filter(w -> have.stream().anyMatch(x -> sameWord(x, w))).count();
     }

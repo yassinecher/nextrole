@@ -236,7 +236,7 @@ final class Sources {
         return Text.relevant(title, o.keywords());
     }
 
-    private static Found job(String key, String source, String zone, String title, String company, String location, String url,
+    static Found job(String key, String source, String zone, String title, String company, String location, String url,
                              String description, String employmentType, boolean remote, String applyEmail, LocalDate postedAt,
                              LocalDate validThrough) {
         String loc = Text.cut(location, 200);
@@ -248,7 +248,7 @@ final class Sources {
 
     // ---------------------------------------------------------------- schema.org JobPosting
 
-    private static Found fromPosting(JsonNode p, String key, String source, String url, String zone) {
+    static Found fromPosting(JsonNode p, String key, String source, String url, String zone) {
         String description = Text.htmlToText(p.path("description").asString(""));
         JsonNode type = p.path("employmentType");
         String employment = type.isArray() ? String.join(", ", strings(type)) : type.asString("");

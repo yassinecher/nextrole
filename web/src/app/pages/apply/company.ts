@@ -82,7 +82,8 @@ const ANSWER: Record<string, string> = {
                 }
               </div>
             } @else {
-              <div class="empty"><b>Aucune offre en ce moment</b><span>Si elle publie un poste qui vous va, la recherche du jour le trouvera.</span></div>
+              <div class="empty"><b>Aucune offre en ce moment</b><span>Les sites d’emploi n’en ont pas. Nous pouvons chercher celles qu’elle publie sur son propre site.</span>
+                <button class="btn btn-secondary btn-sm" type="button" style="align-self: flex-start" [disabled]="!!busy()" (click)="look()">@if (busy() === 'look') { <span class="spin"></span>Nous cherchons… } @else { <svg nrIcon="search"></svg>Chercher ses offres }</button></div>
             }
           </div>
           <aside class="sc">
@@ -238,7 +239,13 @@ export class CompanyPageView {
     return this.act('look', async () => {
       this.take(await this.api.post<CompanyFile>(`/api/career/companies/${encodeURIComponent(this.slug)}/look`));
       const f = this.file()!;
-      this.toast.ok(f.contacts.length ? 'Son site est lu.' : 'Son site est lu : aucune adresse de recrutement publiée.');
+      const n = f.looked?.found ?? 0;
+      if (f.looked?.added) {
+        // The offers found on its own site are in Offres now: shown here at once
+        this.page.set(await this.known(this.api.get<CompanyPage>('/api/career/search/companies/' + encodeURIComponent(this.slug))));
+      }
+      const offers = f.looked ? (n ? `${n} offre${n > 1 ? 's' : ''} trouvée${n > 1 ? 's' : ''} sur son site. ` : 'Aucune offre publiée sur son site. ') : '';
+      this.toast.ok(offers + (f.contacts.length ? 'Son site est lu.' : 'Son site est lu : aucune adresse de recrutement publiée.'));
     });
   }
 

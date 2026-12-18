@@ -58,9 +58,14 @@ public class CompanyContacts {
     public record Company(String key, String name, boolean named, String site, String siteSource, JsonNode hours, String status,
                           OffsetDateTime checkedAt, List<Contact> contacts) {
 
-        /** The address to write to: for recruitment first, one read in an offer or on a sure site before one to check. */
+        /**
+         * The address to write to: for recruitment first, one read in an offer or on a sure site before one to check. Never a general
+         * mailbox that only a web search gave (« contact@ » of a parent group abroad, of a site guessed from the name): it reaches
+         * nobody who recruits, and the offer's own « Postuler » is better. The person can still give it themself.
+         */
         public Contact best() {
             return contacts.stream().filter(c -> !"refused".equals(c.status()))
+                    .filter(c -> "person".equals(c.source()) || !("general".equals(c.kind()) && "to_check".equals(c.status())))
                     .min(Comparator.comparing((Contact c) -> !"person".equals(c.source())).thenComparing(c -> "to_check".equals(c.status()))
                             .thenComparing(c -> !"recruitment".equals(c.kind())).thenComparing(c -> !"offer".equals(c.source()))).orElse(null);
         }

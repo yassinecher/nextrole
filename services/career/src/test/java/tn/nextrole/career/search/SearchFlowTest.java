@@ -318,6 +318,60 @@ class SearchFlowTest extends ServiceIntegrationTest {
         assertThat(asked).hasSize(3);
     }
 
+    /** Request of 2026-12-16: a company added by its name, without offers on the job sites, gets the ones it publishes itself. */
+    @Test
+    void aCompanyAddedByNameGetsTheOffersItPublishes() {
+        tag = UUID.randomUUID().toString().substring(0, 8);
+        String name = "Velnor" + tag;
+        String site = "https://www.velnor" + tag + ".tn/";
+        List<String> opened = new CopyOnWriteArrayList<>();
+        Fetcher net = new Fetcher(new Fetcher.Transport() {
+            @Override
+            public Fetcher.Response get(URI uri, String accept) {
+                String u = uri.toString();
+                opened.add(u);
+                String body = null;
+                if (u.equals(site)) {
+                    body = "<html><a href=\"/carrieres\">Carrières</a> <a href=\"https://jobs.lever.co/velnor" + tag + "\">Nos postes</a></html>";
+                } else if (u.equals(site + "carrieres")) {
+                    body = "<html><h1>Rejoignez-nous</h1><a href=\"/carrieres/developpeur-java\">Développeur Java</a></html>";
+                } else if (u.equals(site + "carrieres/developpeur-java")) {
+                    body = "<html><script type=\"application/ld+json\">{\"@type\":\"JobPosting\",\"title\":\"Développeur Java\",\"description\":\"Java et Spring Boot.\","
+                            + "\"jobLocation\":{\"address\":{\"addressLocality\":\"Tunis\",\"addressCountry\":\"TN\"}}}</script></html>";
+                } else if (u.equals("https://api.lever.co/v0/postings/velnor" + tag + "?mode=json")) {
+                    return new Fetcher.Response(200, null, "application/json", ("[{\"text\":\"Data Engineer\",\"hostedUrl\":\"https://jobs.lever.co/velnor" + tag
+                            + "/a1\",\"categories\":{\"location\":\"Tunis\",\"commitment\":\"CDI\"},\"descriptionPlain\":\"Python et Spark.\",\"createdAt\":"
+                            + System.currentTimeMillis() + "}]").getBytes(StandardCharsets.UTF_8));
+                }
+                return body == null ? new Fetcher.Response(404, null, "text/plain", new byte[0])
+                        : new Fetcher.Response(200, null, "text/html", body.getBytes(StandardCharsets.UTF_8));
+            }
+
+            @Override
+            public InetAddress[] resolve(String host) throws java.net.UnknownHostException {
+                return new InetAddress[] {InetAddress.getByAddress(host, new byte[] {93, (byte) 184, (byte) 216, 34})};
+            }
+        }, 0);
+        rls.asSystem(() -> companies.save(Companies.key(name), name, site, "web", null, "no_address", List.of()));
+        WebSearch off = new WebSearch("tavily", "", 9000, companies, rls, null, request -> "{\"results\":[]}");
+        CompanyContacts.Company company = contacts(net, off).of(name);
+        CompanyOffers offers = new CompanyOffers(net, jobs, off, null, rls);
+
+        CompanyOffers.Result r = offers.find(company);
+        assertThat(r.found()).as(opened.toString()).isEqualTo(2);
+        assertThat(r.added()).isEqualTo(2);
+        assertThat(r.where()).isEqualTo("lever");
+        List<JobRepository.Job> saved = rls.asSystem(() -> jobs.of(java.util.Set.of(Companies.key(name)), 30, 10));
+        assertThat(saved).extracting(JobRepository.Job::title).containsExactlyInAnyOrder("Développeur Java", "Data Engineer");
+        assertThat(saved).extracting(JobRepository.Job::source).containsExactlyInAnyOrder("Site de l’entreprise", "Lever");
+        assertThat(saved).allMatch(j -> "tunisia".equals(j.zone()) && name.equals(j.company()));
+        assertThat(saved.stream().filter(j -> j.title().equals("Data Engineer")).findFirst().orElseThrow().description()).contains("Spark");
+
+        // Again: nothing twice; job boards and social networks are never opened from here
+        assertThat(offers.find(company).added()).isZero();
+        assertThat(opened).noneMatch(u -> u.contains("linkedin") || u.contains("indeed") || u.contains("keejob"));
+    }
+
     private CompanyContacts contacts(Fetcher net, WebSearch web) {
         return new CompanyContacts(companies, jobs, rls, net, web, 200, true);
     }

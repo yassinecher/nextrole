@@ -86,7 +86,7 @@ public final class GithubProject {
 
     /** The documentation and the configuration worth reading besides the README: never a file that could hold a secret. */
     static List<String> extraFiles(List<String> files) {
-        return GithubRead.filesForAi(files).stream().filter(f -> EXTRA.matcher(f).matches()).sorted((a, b) -> Integer.compare(a.length(), b.length())).limit(3).toList();
+        return GithubRead.safeFiles(files).stream().filter(f -> EXTRA.matcher(f).matches()).sorted((a, b) -> Integer.compare(a.length(), b.length())).limit(3).toList();
     }
 
     /** The README in two: what it says, and what it only promises (its « roadmap », its empty boxes). */
@@ -129,12 +129,20 @@ public final class GithubProject {
     }
 
     static String prompt(GithubRead.Snapshot s, List<String> extras) {
+        return prompt(s, extras, "");
+    }
+
+    /** {@code modules}: every part of a big project with its most telling files, beyond the paths shown. */
+    static String prompt(GithubRead.Snapshot s, List<String> extras, String modules) {
         String[] readme = split(s.readme());
         StringBuilder b = new StringBuilder("DÉPÔT : ").append(s.name());
         if (s.description() != null && !s.description().isBlank()) {
             b.append("\nDescription : ").append(GithubRead.cut(GithubRead.scrub(s.description()), 300));
         }
         b.append("\nTechnologies vues dans les fichiers : ").append(String.join(", ", s.technologies()));
+        if (modules != null && !modules.isBlank()) {
+            b.append("\n\nMODULES (tous les dossiers du dépôt) :\n").append(modules);
+        }
         b.append("\n\nFICHIERS :\n").append(String.join("\n", files(s.files())));
         String told = GithubRead.scrub(readme[0]);
         b.append("\n\nREADME :\n").append(told.isBlank() ? "(aucun)" : told.length() > 4000 ? told.substring(0, 4000) : told);
@@ -149,11 +157,9 @@ public final class GithubProject {
         return b.toString();
     }
 
-    /** The code first: two hundred paths say what a project holds, tests and images are rarely the proof. */
+    /** Two hundred paths, some of every module of a big project: the code first, tests and images are rarely the proof. */
     private static List<String> files(List<String> all) {
-        List<String> safe = new ArrayList<>(GithubRead.filesForAi(all));
-        safe.sort((a, b) -> Boolean.compare(NOT_CODE.matcher(a).matches(), NOT_CODE.matcher(b).matches()));
-        return safe.stream().limit(200).toList();
+        return GithubDeep.sample(GithubRead.safeFiles(all), 200);
     }
 
     /** What the AI read, kept to what the files show. {@code data} null: the repository's own words and the code's checks. */
@@ -179,14 +185,14 @@ public final class GithubProject {
             summary = clean(data.path("summary").asString(""), 280, source);
             architecture = clean(data.path("architecture").asString(""), 280, source);
             for (JsonNode f : data.path("features")) {
-                String text = clean(f.path("text").asString(""), 160, source);
+                String text = clean(clause(f.path("text").asString(""), 200), 200, source);
                 String file = proof(f.path("file").asString(""), s.files());
                 if (text.isEmpty() || promised(text, readme[1])) {
                     continue;
                 }
                 if (file == null) {
                     planned.add(text);
-                } else if (features.size() < 8) {
+                } else if (features.size() < 12 && features.stream().noneMatch(x -> Facts.norm(x.text()).equals(Facts.norm(text)))) {
                     features.add(new Proved(text, file));
                 }
             }
@@ -197,9 +203,10 @@ public final class GithubProject {
                 }
             });
             for (JsonNode f : data.path("bullets")) {
-                String text = clean(f.path("text").asString(""), 220, source).replaceAll("[.;]+$", "");
+                String text = clean(clause(f.path("text").asString(""), 240), 240, source).replaceAll("[.;]+$", "");
                 String file = proof(f.path("file").asString(""), s.files());
-                if (!text.isEmpty() && file != null && !promised(text, readme[1]) && bullets.size() < 5) {
+                if (!text.isEmpty() && file != null && !promised(text, readme[1]) && bullets.size() < 8
+                        && bullets.stream().noneMatch(x -> Facts.norm(x.text()).equals(Facts.norm(text)))) {
                     bullets.add(new Proved(text, file));
                 }
             }
@@ -236,6 +243,28 @@ public final class GithubProject {
         }
         List<String> words = java.util.Arrays.stream(Facts.norm(text).split("[^a-z0-9+#.]+")).filter(w -> w.length() > 4).toList();
         return words.size() > 1 && words.stream().filter(w -> Facts.hasIn(p, w)).count() * 3 >= words.size() * 2L;
+    }
+
+    /**
+     * A line too long for a CV ends with its last whole part (before « , », « ; », « : », « avec », an opening bracket), never in
+     * the middle of a word with « … » (« dégradé gracieu… », MEDIANET, 2026-12-16).
+     */
+    static String clause(String text, int max) {
+        String v = text == null ? "" : text.replaceAll("\\s+", " ").strip();
+        if (v.length() <= max) {
+            return v;
+        }
+        String head = v.substring(0, max);
+        int at = -1;
+        for (String sep : List.of(", ", " ; ", " : ", " (", " avec ", " et ", " - ", " – ")) {
+            at = Math.max(at, head.lastIndexOf(sep));
+        }
+        String out = (at >= max / 2 ? head.substring(0, at) : head.substring(0, Math.max(head.lastIndexOf(' '), max / 2))).strip();
+        // A bracket left open loses its part
+        if (out.lastIndexOf('(') > out.lastIndexOf(')')) {
+            out = out.substring(0, out.lastIndexOf('(')).strip();
+        }
+        return out.replaceAll("[,;:\\-–]+$", "").strip();
     }
 
     private static String clean(String text, int max, String source) {

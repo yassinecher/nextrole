@@ -99,6 +99,10 @@ interface WantsDraft {
   workModes: WorkMode[]; contracts: Contract[]; countries: string[];
 }
 interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: boolean }
+/** What a project report proved, each line with the sentence of the report: /api/career/profile/entries/{id}/document. */
+interface ReportLine { text: string; quote: string }
+interface ReportRead { id: string; title: string; bullets: ReportLine[]; features: ReportLine[]; note: string | null }
+interface ReportKept { entryId: string; title: string; added: number; inCv: boolean }
 
 /** S26: the profile: what the candidate looks for, the path, their own words, what is left to fill. */
 @Component({
@@ -114,6 +118,10 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
     .tln ul li { display: list-item; padding-bottom: 0; }
     .tln ul li:not(:last-child)::after { content: none; }
     .was summary { cursor: pointer; }
+    .rep { border: 1px solid var(--border-default); border-radius: var(--r-md); padding: 12px; display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+    .rep .line { display: flex; align-items: flex-start; gap: 8px; }
+    .rep .line input { margin-top: 3px; flex: none; }
+    .rep q { font-style: italic; }
     @media (max-width: 600px) {
       .tln > li { grid-template-columns: 12px 1fr; row-gap: 2px; }
       .tln > li > .when { grid-column: 2; text-align: start; }
@@ -251,6 +259,34 @@ interface EntryDraft { entry: Entry; bullets: string; tools: string; isNew: bool
                             @for (t of typesOf(e); track t.v) { <button class="btn btn-secondary btn-sm" type="button" [disabled]="busy()" (click)="setType(e, t.v)">{{ t.label }}</button> }</div>
                         }
                         <span class="c11 c-sec">{{ origin(e) }}@if (e.repo) { · <a [href]="e.repo" target="_blank" rel="noopener noreferrer">dépôt GitHub</a> }</span>
+                        @if (e.kind !== 'education') {
+                          @if (reports()[e.id]; as r) {
+                            <div class="rep" [attr.aria-label]="'Ce que le rapport montre : ' + e.title">
+                              <b class="b13">Ce que le rapport montre</b>
+                              <span class="c11 c-sec">{{ r.title }}. Chaque ligne vient d’une phrase du rapport. Cochez ce que vous voulez dans votre CV.</span>
+                              @if (r.note) { <p class="callout warn" role="status">{{ r.note }}</p> }
+                              @for (l of [...r.bullets, ...r.features]; track l.text; let i = $index) {
+                                @if (i === r.bullets.length && r.features.length) { <b class="c11">Autres choses que le rapport montre</b> }
+                                <label class="line b13"><input type="checkbox" [checked]="reportPicked(e.id, l.text)" (change)="reportFlip(e.id, l.text)" />
+                                  <span>{{ l.text }}<br /><span class="c11 c-sec">Dans le rapport : <q>{{ l.quote }}</q></span></span></label>
+                              } @empty {
+                                <p class="b13 c-sec">Le rapport ne montre pas de ligne sûre pour un CV. Il parle peut-être surtout du travail des autres.</p>
+                              }
+                              <span class="row" style="gap: 6px">
+                                @if (r.bullets.length || r.features.length) {
+                                  <button class="btn btn-primary btn-sm" type="button" [disabled]="busy() || !reportCount(e.id)" (click)="keepReport(e)">Ajouter à cette expérience</button>
+                                }
+                                <button class="btn btn-ghost btn-sm" type="button" (click)="closeReport(e.id)">Fermer</button>
+                              </span>
+                            </div>
+                          } @else {
+                            <label class="btn btn-ghost btn-sm" style="align-self: flex-start" [style.opacity]="reading() && reading() !== e.id ? 0.5 : 1" [style.cursor]="reading() ? 'progress' : 'pointer'">
+                              <svg nrIcon="file-text"></svg>{{ reading() === e.id ? 'Lecture du rapport…' : 'Ajouter un rapport' }}
+                              <input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden
+                                [disabled]="!!reading()" [attr.aria-label]="'Ajouter le rapport de ' + e.title + ' (PDF ou Word)'" (change)="readReport(e, $event)" />
+                            </label>
+                          }
+                        }
                         @if (e.earlier?.[0]; as w) {
                           <details class="was c11 c-sec"><summary>Voir la version d’avant</summary><div>
                             <b>{{ w.title }}{{ w.org ? ' · ' + w.org : '' }}</b>
@@ -395,6 +431,10 @@ export class ProfilePage extends ProfileBase {
   protected readonly plural = plural;
   protected readonly LEVEL = LEVEL;
   protected readonly overview = signal<Overview | null>(null);
+  /** The report of a project being read, and what each report showed, by entry. */
+  protected readonly reading = signal('');
+  protected readonly reports = signal<Record<string, ReportRead>>({});
+  private readonly reportPicks = signal<Record<string, string[]>>({});
 
   /** The entries by what they are; those nobody has placed yet come first, to be answered. */
   protected readonly groups = computed(() => {
@@ -533,6 +573,66 @@ export class ProfilePage extends ProfileBase {
     const { title, org, dates, text, bullets, tools } = was;
     doc.entries = doc.entries.map((x) => (x.id === e.id ? { ...x, title, org, dates, text, bullets: [...bullets], tools: [...tools] } : x));
     return this.save(doc, 'Version d’avant reprise');
+  }
+
+  /** A report (PDF or Word) read for one experience: nothing changes before the person ticks lines. */
+  protected async readReport(e: Entry, ev: Event): Promise<void> {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || this.reading()) return;
+    this.reading.set(e.id);
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      const r = await this.api.post<ReportRead>(`/api/career/profile/entries/${encodeURIComponent(e.id)}/document`, form);
+      this.reports.update((m) => ({ ...m, [e.id]: r }));
+      this.reportPicks.update((m) => ({ ...m, [e.id]: r.bullets.map((l) => l.text) }));
+    } catch (err) {
+      this.toaster.error(messageOf(err));
+    } finally {
+      this.reading.set('');
+    }
+  }
+
+  protected reportPicked(id: string, text: string): boolean {
+    return (this.reportPicks()[id] ?? []).includes(text);
+  }
+
+  protected reportCount(id: string): number {
+    return (this.reportPicks()[id] ?? []).length;
+  }
+
+  protected reportFlip(id: string, text: string): void {
+    this.reportPicks.update((m) => {
+      const now = m[id] ?? [];
+      return { ...m, [id]: now.includes(text) ? now.filter((t) => t !== text) : [...now, text] };
+    });
+  }
+
+  protected closeReport(id: string): void {
+    this.reports.update((m) => {
+      const { [id]: _, ...rest } = m;
+      return rest;
+    });
+  }
+
+  protected async keepReport(e: Entry): Promise<void> {
+    const r = this.reports()[e.id];
+    if (!r) return;
+    this.busy.set(true);
+    try {
+      const k = await this.api.post<ReportKept>(`/api/career/profile/entries/${encodeURIComponent(e.id)}/document/${encodeURIComponent(r.id)}`,
+        { lines: this.reportPicks()[e.id] ?? [] });
+      this.toaster.ok(k.added ? `${plural(k.added, 'ligne ajoutée', 'lignes ajoutées')}${k.inCv ? ', aussi dans votre CV principal' : ''}` : 'Ces lignes y étaient déjà');
+      this.closeReport(e.id);
+      this.profile.set(await this.api.get<ProfileView>('/api/career/profile'));
+      this.kept();
+    } catch (err) {
+      this.toaster.error(messageOf(err));
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected removeEntry(e: Entry): void {

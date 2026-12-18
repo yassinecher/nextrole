@@ -154,6 +154,11 @@ class CompanyContactsTest {
         assertThat(company(general, toCheck, refused, sure).best()).isEqualTo(sure);
         assertThat(company(refused).best()).isNull();
         assertThat(company(general, sure).without(Set.of("recrutement@alpha.com")).best()).isEqualTo(general);
+        // A general mailbox only a web search gave (the parent group's, abroad): the offer's own « Postuler » instead
+        var groupAbroad = contact("contact@alpha-group.com", "general", "web", "to_check");
+        assertThat(company(groupAbroad).best()).isNull();
+        assertThat(company(groupAbroad, toCheck).best()).isEqualTo(toCheck);
+        assertThat(company(groupAbroad).at("contact@alpha-group.com").best()).as("the person's own choice").isNotNull();
     }
 
     private static CompanyContacts.Company company(CompanyContacts.Contact... contacts) {

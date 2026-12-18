@@ -20,7 +20,8 @@ import tools.jackson.databind.JsonNode;
 /**
  * The experience a CV and a profile show, from the dates written there, counted apart: the years inside a company, the years
  * as a freelancer, the internships, and all the development work together. Nothing dated: zero, never a guess, and a month
- * worked twice counts once. Freelance years never become company years: {@link #compare} says both.
+ * worked twice counts once. Freelance years never become company years, and they count as experience only for a freelance
+ * mission or an offer that says it takes them (the user's rule, 2026-12-15): {@link #compare} says both.
  */
 public final class Experience {
 
@@ -34,14 +35,20 @@ public final class Experience {
      * @param toConfirm        dated entries whose type the person has not confirmed
      * @param elsewhere        years in another line of work (a developer who was once a waiter): in none of the figures above
      * @param software         the figures are about software work; otherwise about whatever the person does
+     * @param besides          all the work but the freelance months: what counts for a job that is not a freelance mission
      */
     public record Total(double development, double company, double freelance, int internshipMonths, int toConfirm, double elsewhere,
-                        boolean software) {
+                        boolean software, double besides) {
 
-        public static final Total NONE = new Total(0, 0, 0, 0, 0, 0, false);
+        public static final Total NONE = new Total(0, 0, 0, 0, 0, 0, false, 0);
 
         public Total(double development, double company, double freelance, int internshipMonths, int toConfirm) {
-            this(development, company, freelance, internshipMonths, toConfirm, 0, true);
+            this(development, company, freelance, internshipMonths, toConfirm, 0, true, Math.max(company, Math.round((development - freelance) * 100) / 100.0));
+        }
+
+        /** The figures one offer may count: without the freelance years, unless it is a freelance mission or says it takes them. */
+        public Total forOffer(Asked asked) {
+            return asked.countsFreelance() || freelance <= 0 ? this : new Total(besides, company, 0, internshipMonths, toConfirm, elsewhere, software, besides);
         }
 
         /** « 8 ans de développement », or « 8 ans d’expérience » for any other job. */
@@ -55,7 +62,8 @@ public final class Experience {
                 return development <= 0 ? "no dated experience." : english(development) + what(true) + " in total: "
                         + (company > 0 ? english(company) : "0") + " employed inside a company, " + (freelance > 0 ? english(freelance) : "0")
                         + " freelance (contracts and projects for clients)" + (internshipMonths > 0 ? ", " + internshipMonths + " months of internship" : "")
-                        + ". Freelance work is never a job inside a company: never write it as one.";
+                        + ". Freelance work is never a job inside a company: never write it as one. It counts as years of experience only for a "
+                        + "freelance mission: for any other job, give no number of years for it and speak of the projects delivered.";
             }
             if (development <= 0) {
                 return "aucune expérience datée.";
@@ -63,13 +71,22 @@ public final class Experience {
             return say(development) + what(false) + " au total, dont " + (company > 0 ? say(company) : "0") + " comme salarié en entreprise et "
                     + (freelance > 0 ? say(freelance) : "0") + " en freelance (contrats et projets pour des clients)"
                     + (internshipMonths > 0 ? ", plus " + internshipMonths + " mois de stage" : "")
-                    + ". Le freelance n'est jamais un emploi dans une entreprise : ne l'écris jamais ainsi.";
+                    + ". Le freelance n'est jamais un emploi dans une entreprise : ne l'écris jamais ainsi. Il compte comme années d'expérience "
+                    + "seulement pour une mission freelance : pour un autre poste, ne donne aucun nombre d'années pour lui, parle des projets livrés.";
         }
     }
 
-    /** What an offer asks. where: company (it says so), any (freelance, internships or projects count), or unsaid. */
+    /**
+     * What an offer asks. where: company (it says so), any (it says freelance, internships or projects count), freelance (the
+     * offer itself is a freelance mission), or unsaid.
+     */
     public record Asked(double years, String where) {
         public static final Asked NOTHING = new Asked(0, "unsaid");
+
+        /** The freelance years count for this offer. */
+        public boolean countsFreelance() {
+            return "any".equals(where) || "freelance".equals(where);
+        }
     }
 
     /**
@@ -87,7 +104,7 @@ public final class Experience {
                 + (y == 1 ? " year" : " years");
     }
 
-    /** What a freelance year weighs when the offer does not say where, and when it asks for years inside a company. */
+    /** What a year that is neither in a company nor freelance (an internship) weighs when the offer does not say where, and when it asks for years inside a company. */
     private static final double UNSAID = 0.7;
     private static final double IN_COMPANY = 0.4;
 
@@ -110,6 +127,13 @@ public final class Experience {
     private static final Pattern ANY_ASKED = Pattern.compile("\\bfree-?lance\\b|stages? (?:inclus|compris)"
             + "|(?:y compris|including) [a-z ]{0,20}(?:stage|internship|projet|project)|projets? (?:personnels?|academiques?)|personal projects?"
             + "|debutants? accepte");
+    /** The offer is a freelance mission: « Mission freelance », « TJM », « contrat freelance ». */
+    private static final Pattern FREELANCE_OFFER = Pattern.compile("\\bfree-?lances?\\b(?! ?(?:s'abstenir|non|exclu|not|excluded))|\\bfree-?lancer\\b|\\btjm\\b|taux journalier|daily rate"
+            + "|\\bportage salarial\\b|independent contractor|consultante? independante?|\\bcontractors?\\b(?! (?:management|relations))");
+    private static final Pattern FREELANCE_TITLE = Pattern.compile("\\bfree-?lances?\\b|\\bmission\\b|\\bcontractor\\b|\\bindependante?\\b|\\bfreelancer\\b");
+    private static final Pattern FREELANCE_SAID = Pattern.compile("(?:mission|contrat|poste|projet|offre|collaboration|position|contract|role|job|recrute\\w*|recherch\\w+"
+            + "|cherch\\w+|looking for|hiring|type)[^.\\n]{0,40}\\bfree-?lance|\\bfree-?lance\\b[^.\\n]{0,25}(?:mission|contrat|contract|position|role|projet|project|basis)"
+            + "|\\btjm\\b|taux journalier|daily rate|portage salarial|independent contractor");
 
     private Experience() {
     }
@@ -180,8 +204,11 @@ public final class Experience {
         whole.addAll(freelance);
         whole.addAll(other);
         long half = internships.stream().filter(m -> !whole.contains(m)).count();
+        Set<YearMonth> notFreelance = new HashSet<>(company);
+        notFreelance.addAll(other);
+        long halfBesides = internships.stream().filter(m -> !notFreelance.contains(m)).count();
         return new Total(years(whole.size() + half / 2.0), years(company.size()), years(freelance.size()), internships.size(), toConfirm,
-                years(elsewhere.size()), software);
+                years(elsewhere.size()), software, years(notFreelance.size() + halfBesides / 2.0));
     }
 
     private record Worked(String type, boolean sure, Set<YearMonth> months, boolean software) {
@@ -276,7 +303,15 @@ public final class Experience {
     /** The years an offer asks for and where, from its own words. */
     public static Asked asked(String title, String text) {
         String all = Facts.norm((title == null ? "" : title) + "\n" + (text == null ? "" : text));
-        return asked(OfferFacts.years(all), all);
+        Asked a = asked(OfferFacts.years(all), all);
+        return freelanceOffer(title, text) ? new Asked(a.years(), "freelance") : a;
+    }
+
+    /** The offer is a freelance mission, by its title or by its words: then the freelance years count. */
+    public static boolean freelanceOffer(String title, String text) {
+        String t = Facts.norm(title == null ? "" : title);
+        String body = Facts.norm(text == null ? "" : text);
+        return FREELANCE_TITLE.matcher(t).find() && FREELANCE_OFFER.matcher(t + "\n" + body).find() || FREELANCE_SAID.matcher(body).find();
     }
 
     /** {@code years}: what the offer asks for, or null; {@code text}: its words, to know where these years must have been. */
@@ -304,25 +339,30 @@ public final class Experience {
         if (a.years() <= 0) {
             return new Compared(0, a.where(), "ok", t.development(), "", t);
         }
-        double outside = Math.max(0, t.development() - t.company());
+        boolean freelanceToo = a.countsFreelance();
+        // Internships and other work: for less when the offer asks for years in a company. The freelance months: in full for a
+        // freelance mission or an offer that takes them, never for another job.
+        double others = Math.max(0, t.besides() - t.company());
+        double onlyFreelance = Math.max(0, t.development() - t.besides());
         double weight = switch (a.where()) {
-            case "any" -> 1;
+            case "any", "freelance" -> 1;
             case "company" -> IN_COMPANY;
             default -> UNSAID;
         };
-        double credited = Math.round((t.company() + outside * weight) * 10) / 10.0;
-        String asks = "L’offre demande " + say(a.years()) + " d’expérience" + ("company".equals(a.where()) ? " en entreprise" : "") + ". ";
+        double credited = Math.round((t.company() + others * weight + (freelanceToo ? onlyFreelance : 0)) * 10) / 10.0;
+        String asks = "L’offre demande " + say(a.years()) + " d’expérience" + ("company".equals(a.where()) ? " en entreprise" : "")
+                + ("freelance".equals(a.where()) ? " pour une mission freelance" : "") + ". ";
         if (t.company() + 0.25 >= a.years()) {
             return new Compared(a.years(), a.where(), "ok", credited, asks + "Vous avez " + say(t.company()) + " en entreprise"
                     + (t.toConfirm() > 0 ? " (à confirmer dans votre profil)." : "."), t);
         }
-        boolean enough = t.development() + 0.25 >= a.years();
         String yours = asks + "Vous avez " + both(t) + ".";
-        if (enough && "any".equals(a.where())) {
-            return new Compared(a.years(), a.where(), "ok", credited, yours, t);
+        if (freelanceToo) {
+            return new Compared(a.years(), a.where(), t.development() + 0.25 >= a.years() ? "ok" : "short", credited, yours, t);
         }
-        return new Compared(a.years(), a.where(), enough ? "partly" : "short", credited,
-                yours + (enough ? " Certaines entreprises acceptent l’expérience freelance, d’autres non." : ""), t);
+        boolean enough = t.besides() + 0.25 >= a.years();
+        return new Compared(a.years(), a.where(), enough ? "partly" : "short", credited, yours + (onlyFreelance > 0
+                ? " Le freelance ne compte pas pour cette offre : il compte seulement pour une mission freelance." : ""), t);
     }
 
     /** « 8 ans de développement : 7,5 ans en freelance, 6 mois de stage, aucun emploi en entreprise ». */

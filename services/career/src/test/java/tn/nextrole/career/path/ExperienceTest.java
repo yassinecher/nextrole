@@ -85,18 +85,30 @@ class ExperienceTest {
         assertThat(Experience.asked("Dev", "2 ans d’expérience, stages inclus").where()).isEqualTo("any");
         assertThat(Experience.asked("Dev", "Au moins 4 ans d’expérience en développement web")).isEqualTo(new Experience.Asked(4, "unsaid"));
         assertThat(Experience.asked("Dev", "Entreprise créée il y a 20 ans. Débutants acceptés.").years()).isZero();
+        // A freelance mission, by its title or its words
+        assertThat(Experience.asked("Développeur React Freelance", "Mission de 6 mois, 3 ans d’expérience.").where()).isEqualTo("freelance");
+        assertThat(Experience.asked("Développeur Java", "Mission freelance de 3 mois en télétravail. 5 ans d’expérience.").where()).isEqualTo("freelance");
+        assertThat(Experience.asked("Développeur Java", "TJM selon profil, 4 ans d’expérience.").where()).isEqualTo("freelance");
+        assertThat(Experience.asked("Développeur Java", "CDI, 4 ans d’expérience. Freelances s’abstenir.").where()).isEqualTo("unsaid");
+        assertThat(Experience.asked("Développeur Java", "CDI à Tunis, 4 ans d’expérience.").where()).isEqualTo("unsaid");
     }
 
     @Test
-    void freelanceYearsAreSaidAndCountedForLessNeverAsACompany() {
+    void freelanceYearsCountOnlyForAFreelanceMission() {
         Experience.Total t = Experience.total(null, FREELANCER, TODAY);
+        assertThat(t.besides()).as("half of the internship").isEqualTo(0.25);
         Experience.Compared inCompany = Experience.compare(t, new Experience.Asked(5, "company"));
-        assertThat(inCompany.level()).as("not refused, not met").isEqualTo("partly");
-        assertThat(inCompany.credited()).isEqualTo(3.2);
+        assertThat(inCompany.level()).isEqualTo("short");
+        assertThat(inCompany.credited()).isEqualTo(0.1);
         assertThat(inCompany.note()).isEqualTo("L’offre demande 5 ans d’expérience en entreprise. Vous avez 8 ans de développement : 8 ans en freelance, "
-                + "6 mois de stage, aucun emploi en entreprise. Certaines entreprises acceptent l’expérience freelance, d’autres non.");
-        assertThat(Experience.compare(t, new Experience.Asked(5, "any")).level()).isEqualTo("ok");
-        assertThat(Experience.compare(t, new Experience.Asked(12, "unsaid")).level()).isEqualTo("short");
+                + "6 mois de stage, aucun emploi en entreprise. Le freelance ne compte pas pour cette offre : il compte seulement pour une mission freelance.");
+        assertThat(Experience.compare(t, new Experience.Asked(3, "unsaid")).level()).as("not said where: still not freelance").isEqualTo("short");
+        assertThat(Experience.compare(t, new Experience.Asked(5, "freelance")).level()).isEqualTo("ok");
+        assertThat(Experience.compare(t, new Experience.Asked(5, "freelance")).credited()).isEqualTo(8.0);
+        assertThat(Experience.compare(t, new Experience.Asked(5, "any")).level()).as("the offer says it takes freelance").isEqualTo("ok");
+        assertThat(Experience.compare(t, new Experience.Asked(12, "freelance")).level()).isEqualTo("short");
+        assertThat(t.forOffer(new Experience.Asked(3, "unsaid")).development()).isEqualTo(0.25);
+        assertThat(t.forOffer(new Experience.Asked(3, "freelance"))).isEqualTo(t);
         assertThat(Experience.compare(new Experience.Total(6, 6, 0, 0, 0), new Experience.Asked(5, "company")).level()).isEqualTo("ok");
         assertThat(Experience.compare(t, Experience.Asked.NOTHING).note()).isEmpty();
     }
@@ -109,6 +121,10 @@ class ExperienceTest {
         assertThat(Experience.overstated("J’ai 8 ans de développement, surtout en freelance.", t)).isEmpty();
         assertThat(Experience.overstated("Votre société existe depuis 25 ans.", t)).isEmpty();
         assertThat(Experience.overstated("Je suis développeur freelance depuis 8 ans et j’ai fait un stage en entreprise.", t)).isEmpty();
+        // For a job that is not a freelance mission, no year of freelance may be claimed
+        Experience.Total job = t.forOffer(new Experience.Asked(3, "unsaid"));
+        assertThat(Experience.overstated("J’ai 8 ans d’expérience en développement web.", job)).hasSize(1);
+        assertThat(Experience.overstated("Je suis développeur freelance depuis 8 ans.", job)).hasSize(1);
     }
 
     @Test

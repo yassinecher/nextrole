@@ -7,12 +7,15 @@ import { Ask, Confirm } from '../../core/modal';
 import { Lang } from '../career/model';
 import { ApplicationBase } from './base';
 import { OfferQuestions } from './offer-questions';
+import { AutoItem } from './auto-item';
+import { API as AUTO_API, Item as AutoItemView } from './auto-model';
+import { messageOf } from '../../core/api';
 import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind, STAGES, Stage, scored } from './model';
 
 /** S06: one offer, its tracking, its text, its CV of one page and its letter. Nothing is sent from here. */
 @Component({
   selector: 'nr-offer',
-  imports: [FormsModule, RouterLink, Icon, Confirm, OfferQuestions],
+  imports: [FormsModule, RouterLink, Icon, Confirm, OfferQuestions, AutoItem],
   styleUrl: '../../../design/boards/S06-offer.css',
   template: `
     <main class="main">
@@ -36,6 +39,26 @@ import { Detail, fromLocal, localInput, NEXT_KINDS, NextKind, STAGES, Stage, sco
 
         <div class="cols" style="align-items: flex-start">
           <div class="mc" style="display: flex; flex-direction: column; gap: 20px; min-width: 0">
+            @if (queued(); as q) {
+              <section class="card" aria-labelledby="h-queue" style="display: flex; flex-direction: column; gap: 10px">
+                <div class="row between wrap"><h2 class="h16" id="h-queue">Envoi avec votre Gmail</h2>
+                  <span class="badge" [class.bd-s]="q.status === 'sent' || q.status === 'planned'" [class.bd-w]="q.status === 'review' || q.status === 'failed'">{{ queueLabel(q) }}</span></div>
+                <p class="b13 c-sec" style="margin: 0">Cette candidature est dans vos candidatures automatiques : le CV et la lettre de cette page sont ceux qui partent. Une lettre changée ici attend un nouvel accord.</p>
+                <nr-auto-item [item]="q" (saved)="queued.set($event); reload()" (refresh)="loadQueued()" />
+              </section>
+            } @else if (a.stage === 'to_send' && queueChecked()) {
+              <section class="card" aria-labelledby="h-queue" style="display: flex; flex-direction: column; gap: 10px">
+                <h2 class="h16" id="h-queue">Envoyer avec votre Gmail</h2>
+                <p class="b13 c-sec" style="margin: 0">Le CV et la lettre de cette page partent par e-mail depuis votre Gmail, à vos heures d’envoi, après votre accord. Ce qui manque est préparé.</p>
+                <div class="row wrap" style="gap: 8px; align-items: flex-end">
+                  <label class="field" style="flex: 1 1 260px"><span class="lbl">Adresse de recrutement (si vous la connaissez)</span>
+                    <span class="input"><input type="email" [(ngModel)]="queueTo" name="queueTo" maxlength="254" placeholder="Sinon, celle que l’entreprise publie" /></span></label>
+                  <button class="btn btn-primary" type="button" [disabled]="!!busy() || a.cvVersion === null" (click)="queue()">
+                    @if (busy() === 'queue') { <span class="spin"></span>Préparation… } @else { <svg nrIcon="mail"></svg>Mettre dans la file d’envoi }</button>
+                </div>
+                <p class="c11 c-sec" style="margin: 0">Rien ne part sans votre accord, dans <a routerLink="/app/candidatures/auto">Candidatures automatiques</a> ou ici.</p>
+              </section>
+            }
             <section class="card" aria-labelledby="h-cv">
               <div class="row between wrap"><h2 class="h16" id="h-cv">CV pour cette offre</h2>
                 @if (a.cv) { <span class="badge" [class.bd-s]="!a.cvStale" [class.bd-w]="a.cvStale">{{ a.cvStale ? 'À refaire' : 'Prêt' }}</span> }</div>
@@ -189,6 +212,56 @@ export class Offer extends ApplicationBase {
   protected facts = { title: '', company: '', city: '', url: '', text: '' };
   protected track = { stage: 'to_send' as Stage, sentAt: '', nextKind: '' as NextKind | '', nextAt: '', notes: '' };
 
+  /** Its mail in the automatic queue, if it has one: the same CV and letter, one place to say yes. */
+  protected readonly queued = signal<AutoItemView | null>(null);
+  protected readonly queueChecked = signal(false);
+  protected queueTo = '';
+
+  constructor() {
+    super();
+    void this.loadQueued();
+  }
+
+  protected async loadQueued(): Promise<void> {
+    try {
+      const all = await this.api.get<AutoItemView[]>(`${AUTO_API}/items`);
+      this.queued.set(all.find((i) => i.applicationId === this.id) ?? null);
+    } catch {
+      this.queued.set(null);
+    } finally {
+      this.queueChecked.set(true);
+    }
+  }
+
+  protected queueLabel(i: AutoItemView): string {
+    switch (i.status) {
+      case 'planned': return i.sendAt ? `Part le ${fmtDateTime(i.sendAt)}` : 'Prévue';
+      case 'sending': return 'En cours d’envoi';
+      case 'sent': return i.sentAt ? `Envoyée le ${fmtDay(i.sentAt)}` : 'Envoyée';
+      case 'failed': return 'Pas partie : à revoir';
+      case 'skipped': return 'Passée par vous';
+      default: return i.channel === 'site' ? 'À postuler sur le site' : 'À relire';
+    }
+  }
+
+  protected async queue(): Promise<void> {
+    this.busy.set('queue');
+    try {
+      const to = this.queueTo.trim();
+      this.queued.set(await this.api.post<AutoItemView>(`${AUTO_API}/applications/${this.id}`, to ? { email: to } : {}));
+      this.toast.ok('Dans la file d’envoi : relisez, puis donnez votre accord');
+      void this.load();
+    } catch (e) {
+      this.toast.error(messageOf(e));
+    } finally {
+      this.busy.set('');
+    }
+  }
+
+  protected reload(): void {
+    void this.load();
+  }
+
   protected override loaded(a: Detail): void {
     this.letter = a.letter ?? '';
     this.facts = { title: a.title, company: a.company, city: a.city, url: a.url ?? '', text: a.text };
@@ -205,7 +278,7 @@ export class Offer extends ApplicationBase {
   }
 
   protected makeLetter(): void {
-    void this.run('letter', () => this.api.post<Detail>(this.url('/letter'), {}), 'Lettre écrite : relisez-la');
+    void this.run('letter', () => this.api.post<Detail>(this.url('/letter'), {}), 'Lettre écrite : relisez-la').then(() => this.loadQueued());
   }
 
   protected rewrite(): void {
@@ -215,7 +288,7 @@ export class Offer extends ApplicationBase {
   }
 
   protected saveLetter(): void {
-    void this.run('save', () => this.api.put<Detail>(this.url('/letter'), { text: this.letter }), 'Lettre enregistrée');
+    void this.run('save', () => this.api.put<Detail>(this.url('/letter'), { text: this.letter }), 'Lettre enregistrée').then(() => this.loadQueued());
   }
 
   protected async copy(text: string): Promise<void> {

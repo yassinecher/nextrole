@@ -92,6 +92,11 @@ public final class Facts {
      * vocabulary: a plain {@code contains} first skips most terms, and no text is normalized twice
      * (9 s per page on staging, 2026-11-25).
      */
+    /** {@link #hasNorm}, or another name of the same thing (« Server-Sent Events » for « SSE »). */
+    static boolean hasNamed(String n, String t) {
+        return hasNorm(n, t) || Abbreviations.others(t).stream().anyMatch(o -> hasNorm(n, o));
+    }
+
     private static boolean hasNorm(String n, String t) {
         if (t.isEmpty() || !n.contains(t)) {
             return false;
@@ -162,7 +167,7 @@ public final class Facts {
         List<String> missing = new ArrayList<>();
         String candidate = norm(candidateText);
         for (String term : asked) {
-            (hasNorm(candidate, norm(term)) ? matched : missing).add(term);
+            (hasNamed(candidate, norm(term)) ? matched : missing).add(term);
         }
         double share = asked.isEmpty() ? 0.4 : (double) matched.size() / asked.size();
         double title = titleCloseness(offerTitle, targets);
@@ -228,7 +233,7 @@ public final class Facts {
         List<String> matched = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         for (int i = 0; i < asked.size(); i++) {
-            (hasNorm(normalizedCandidate, askedNorms.get(i)) ? matched : missing).add(asked.get(i));
+            (hasNamed(normalizedCandidate, askedNorms.get(i)) ? matched : missing).add(asked.get(i));
         }
         double share = asked.isEmpty() ? 0.4 : (double) matched.size() / asked.size();
         double title = titleCloseness(offerTitle, targets);
@@ -291,7 +296,9 @@ public final class Facts {
         Matcher m = NUMBER.matcher(text);
         while (m.find()) {
             String number = m.group();
-            if (!src.contains(number.replace(',', '.')) && !src.contains(number.replace('.', ','))) {
+            // « disponible début 2027 »: a date to come is no claim
+            boolean coming = number.matches("20\\d\\d") && Integer.parseInt(number) >= java.time.Year.now().getValue();
+            if (!coming && !src.contains(number.replace(',', '.')) && !src.contains(number.replace('.', ','))) {
                 problems.add(number);
             }
         }
@@ -299,12 +306,12 @@ public final class Facts {
         while (n.find()) {
             // « JUnit. » at the end of a sentence is « JUnit »
             String word = n.group(1).replaceAll("\\.+$", "");
-            if (word.length() > 1 && !has(src, word)) {
+            if (word.length() > 1 && !Abbreviations.has(src, word)) {
                 problems.add(word);
             }
         }
         for (String term : termsIn(text, vocabulary)) {
-            if (!has(src, term) && (!ORDINARY.contains(norm(term)) || asWritten(text, term))) {
+            if (!Abbreviations.has(src, term) && (!ORDINARY.contains(norm(term)) || asWritten(text, term))) {
                 problems.add(term);
             }
         }
@@ -316,6 +323,15 @@ public final class Facts {
         });
         return new ArrayList<>(problems).subList(0, Math.min(problems.size(), 8));
     }
+
+    /** A way of working (« revues de code ») or a language (« anglais »): all the person's work, never the tool of one project. */
+    public static boolean practice(String term) {
+        String n = norm(term);
+        return LANGUAGES.contains(n) || PRACTICES.keySet().stream().anyMatch(p -> norm(p).equals(n));
+    }
+
+    private static final Set<String> LANGUAGES = Set.of("francais", "anglais", "arabe", "allemand", "espagnol", "italien", "derja", "tunisien",
+            "french", "english", "arabic", "german", "spanish", "italian");
 
     /** Skills that are also ordinary words: « la qualité du code » claims nothing, « Excel » does. */
     private static final Set<String> ORDINARY = Set.of("go", "express", "excel", "rest", "spring", "swift", "rust", "dart", "spark", "unity", "rails",

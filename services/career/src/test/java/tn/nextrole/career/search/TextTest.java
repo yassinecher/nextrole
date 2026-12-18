@@ -52,4 +52,23 @@ class TextTest {
     void noKeywordMeansEverything() {
         assertThat(Text.relevant("Comptable", List.of())).isTrue();
     }
+
+    /** « Pour votre profil » (2026-12-16): a role of one generic word says no job, so a plant manager is not « for you ». */
+    @Test
+    void aGenericWordSaysNoJob() {
+        assertThat(Text.specific("Engineer")).isFalse();
+        assertThat(Text.specific("Developer")).isFalse();
+        assertThat(Text.specific("Data Engineer")).isTrue();
+        assertThat(Text.specific("SRE")).isTrue();
+        List<String> roles = Text.specificRoles(List.of("Engineer", "Developer", "Technical Consultant", "Java Backend Engineer", "Data Engineer",
+                "Architecte Logiciel / Technical"));
+        assertThat(Text.precise("Plant Manager (Int’l automotive company)", roles)).isFalse();
+        assertThat(Text.precise("Trading Consultant", roles)).isFalse();
+        assertThat(Text.precise("Process Engineer", roles)).isFalse();
+        assertThat(Text.precise("Data Engineer", roles)).isTrue();
+        assertThat(Text.precise("Magasinier Technique", roles)).as("« Technical » alone").isFalse();
+        assertThat(Text.precise("Architecte logiciel senior", roles)).isTrue();
+        assertThat(Text.specific("Ingénieur logiciel")).isTrue();
+        assertThat(Text.specific("Technical")).isFalse();
+    }
 }

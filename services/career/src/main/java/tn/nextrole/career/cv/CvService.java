@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -103,9 +104,14 @@ public class CvService {
     private final RateLimiter limits;
     private final JsonMapper json;
     private final Rls rls;
+    private final ApplicationEventPublisher events;
+
+    /** A CV of the person was saved: what depends on it (the CVs made for offers) follows. */
+    public record Saved(UUID userId, UUID cvId, JsonNode tree) {
+    }
 
     CvService(CvRepository repo, ProfileService profiles, AiClient ai, AccountClient account, TransactionTemplate tx,
-              RateLimiter limits, JsonMapper json, Rls rls) {
+              RateLimiter limits, JsonMapper json, Rls rls, ApplicationEventPublisher events) {
         this.repo = repo;
         this.profiles = profiles;
         this.ai = ai;
@@ -114,6 +120,7 @@ public class CvService {
         this.limits = limits;
         this.json = json;
         this.rls = rls;
+        this.events = events;
     }
 
     // ---------------------------------------------------------------- the primary CV (other modules, /api/career/cv)
@@ -292,6 +299,7 @@ public class CvService {
             }
             repo.snapshot(userId, cvId, clean, blankToNull(note));
         });
+        events.publishEvent(new Saved(userId, cvId, clean));
         return get(userId, cvId);
     }
 
@@ -311,6 +319,7 @@ public class CvService {
             repo.replace(userId, cvId, clean);
             repo.snapshot(userId, cvId, clean, "Version " + v.n() + " reprise");
         });
+        events.publishEvent(new Saved(userId, cvId, clean));
         return get(userId, cvId);
     }
 

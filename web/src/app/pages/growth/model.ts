@@ -60,6 +60,17 @@ export interface GithubReview {
   roadmap: string[];
 }
 
+/** « Lire le code » : what the code of a repository shows, and the entries of the profile it may belong to (best: the likeliest). */
+export interface GithubDeep {
+  proof: {
+    name: string; url: string; title: string; summary: string; contributors: number; fork: boolean; note: string | null;
+    technologies: string[]; features: { text: string; file: string }[]; bullets: { text: string; file: string }[];
+  };
+  homes: { id: string; kind: string; title: string; org: string; best: boolean }[];
+}
+
+export interface GithubAttached { entryId: string; title: string; added: number; inCv: boolean }
+
 export interface GithubView {
   snapshot: { name: string; url: string };
   proposal: { title: string; text: string; dates: string; tools: string[] };

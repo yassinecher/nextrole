@@ -24,6 +24,7 @@ import tn.nextrole.career.path.Evidence;
 import tn.nextrole.career.path.PathService;
 import tn.nextrole.career.search.Companies;
 import tn.nextrole.career.search.CompanyContacts;
+import tn.nextrole.career.search.CompanyOffers;
 import tn.nextrole.career.search.CompanyReader;
 import tn.nextrole.career.search.JobRepository;
 import tn.nextrole.career.search.SearchService;
@@ -64,12 +65,15 @@ class CompanyFiles {
      */
     record CompanyFile(String slug, String name, String site, String siteSource, String status, OffsetDateTime checkedAt, String industry,
                        String about, List<String> technologies, List<String> shown, List<String> roles, OffsetDateTime readAt,
-                       List<CompanyContacts.Contact> contacts, List<Past> history, LocalDate lastContact, Proposal spontaneous) {
+                       List<CompanyContacts.Contact> contacts, List<Past> history, LocalDate lastContact, Proposal spontaneous, int offers,
+                       CompanyOffers.Result looked) {
     }
 
     /** Between two applications of the same person to a company that has published nothing new. */
     static final int AGAIN_DAYS = 180;
     private static final int OFFERS_DAYS = 180;
+    /** The offers still shown in « Offres ». */
+    private static final int OFFERS_OPEN_DAYS = 60;
     /** The daily search reads at most these many companies' sites before it keeps one. */
     private static final int TRIED = 2;
     private static final Logger log = LoggerFactory.getLogger(CompanyFiles.class);
@@ -81,6 +85,7 @@ class CompanyFiles {
     private final Campaign campaign;
     private final CompanyContacts contacts;
     private final CompanyReader reader;
+    private final CompanyOffers offers;
     private final JobRepository jobs;
     private final PathService paths;
     private final CvService cvs;
@@ -90,7 +95,7 @@ class CompanyFiles {
     private final JsonMapper json;
 
     CompanyFiles(AutoApplyRepository repo, ApplicationService applications, ApplicationRepository applicationRows, Campaign campaign,
-                 CompanyContacts contacts, CompanyReader reader, JobRepository jobs, PathService paths, CvService cvs, RateLimiter limits,
+                 CompanyContacts contacts, CompanyReader reader, CompanyOffers offers, JobRepository jobs, PathService paths, CvService cvs, RateLimiter limits,
                  AsPerson person, Rls rls, JsonMapper json) {
         this.repo = repo;
         this.applications = applications;
@@ -98,6 +103,7 @@ class CompanyFiles {
         this.campaign = campaign;
         this.contacts = contacts;
         this.reader = reader;
+        this.offers = offers;
         this.jobs = jobs;
         this.paths = paths;
         this.cvs = cvs;
@@ -130,7 +136,10 @@ class CompanyFiles {
         if (!Companies.named(Companies.key(typed))) {
             throw ApiException.badRequest("bad_company", "Écrivez le nom d’une entreprise, par exemple « Vermeg ».");
         }
-        return file(userId, read(userId, typed, true));
+        Read r = read(userId, typed, true);
+        // No offer of it on the job sites: the ones it publishes itself are looked for (the user, 2026-12-16)
+        CompanyOffers.Result looked = jobs.of(Set.of(r.company().key()), OFFERS_OPEN_DAYS, 1).isEmpty() ? offers.find(r.company()) : null;
+        return file(userId, looked == null || looked.added() == 0 ? r : read(userId, typed, false), looked);
     }
 
     CompanyFile lookAgain(UUID userId, String slug) {
@@ -181,11 +190,15 @@ class CompanyFiles {
     }
 
     private CompanyFile file(UUID userId, Read r) {
+        return file(userId, r, null);
+    }
+
+    private CompanyFile file(UUID userId, Read r, CompanyOffers.Result looked) {
         CompanyContacts.Company c = r.company();
         CompanyReader.Profile p = r.profile();
         return new CompanyFile(c.key().replace(' ', '-'), c.name(), c.site(), c.siteSource(), c.status(), c.checkedAt(), p.industry(), p.about(),
                 r.technologies(), r.technologies().stream().filter(r.evidence()::shows).toList(), p.roles(), p.at(), c.contacts(), r.history(),
-                lastContact(r.history()), proposal(userId, r));
+                lastContact(r.history()), proposal(userId, r), jobs.of(Set.of(c.key()), OFFERS_OPEN_DAYS, 100).size(), looked);
     }
 
     // ---------------------------------------------------------------- « Candidature spontanée »
@@ -285,7 +298,7 @@ class CompanyFiles {
             UUID id = repo.add(userId, new NewItem(runId, null, applicationId, "mail", AutoApplyService.line(aim.title(), 200),
                     AutoApplyService.line(c.name(), 160), c.key(), c.site(), to.email(), AutoApplyService.line(w.subject(), 200),
                     OfferCv.cut(w.mail(), 8000), w.letter(), w.check(), null, fit, Campaign.contact(c, json), sure ? null : "check_address", "spontaneous"));
-            return repo.item(id).orElseThrow();
+            return campaign.polish(userId, s, repo.item(id).orElseThrow(), Campaign.POLISH_ROUNDS);
         } catch (RuntimeException e) {
             applications.delete(applicationId);
             throw e;
@@ -327,10 +340,30 @@ class CompanyFiles {
             out.sort(Comparator.comparingInt(Near::score).reversed());
             return out;
         });
-        for (Near n : near.stream().limit(TRIED).toList()) {
+        return firstOf(userId, runId, near.stream().map(Near::name).limit(TRIED).toList());
+    }
+
+    /**
+     * The companies whose offers ask for more years than the person has (the user, 2026-12-16: « a junior applying to a lead post
+     * wastes their time: write to the company instead, about what they bring to its team »). The first that fits gets a
+     * spontaneous application, which waits for the person. Null: none fits.
+     */
+    Item instead(UUID userId, UUID runId, List<String> companies) {
+        Map<String, List<Past>> past = new HashMap<>();
+        person.run(userId, () -> {
+            applicationRows.list(userId).forEach(a -> past.computeIfAbsent(Companies.key(a.company()), k -> new ArrayList<>())
+                    .add(new Past(a.id(), a.title(), "spontaneous".equals(a.source()) ? "spontaneous" : "offer", a.stage(), a.sentAt(), a.createdAt())));
+            return null;
+        });
+        return firstOf(userId, runId, companies.stream().filter(c -> recent(past.getOrDefault(Companies.key(c), List.of())) == null)
+                .limit(TRIED).toList());
+    }
+
+    private Item firstOf(UUID userId, UUID runId, List<String> names) {
+        for (String name : names) {
             try {
                 Item item = person.run(userId, () -> {
-                    Read r = read(userId, n.name(), true);
+                    Read r = read(userId, name, true);
                     return proposal(userId, r).possible()
                             ? prepare(userId, runId, r, Spontaneous.choose(r.jobs(), r.technologies(), r.profile().roles(), r.evidence())) : null;
                 });

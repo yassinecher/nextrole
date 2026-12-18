@@ -7,6 +7,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import tn.nextrole.career.apply.Facts;
+import tn.nextrole.career.path.Experience;
 
 /**
  * Why an offer fits or not what a person asked of « Candidatures automatiques »: the job, then what the offer really says
@@ -23,11 +24,12 @@ public final class OfferFilter {
      * @param contracts cdi, cdd, sivp, stage, freelance; empty: any work contract, never a student's one
      * @param modes     onsite, hybrid, remote; empty: all. An offer that does not say is on site.
      * @param hours     any, full or part
-     * @param years     all their years of development, freelance included: years « en entreprise » never leave an offer out here
+     * @param years     their years of development without the freelance ones: what counts for an offer that is not a freelance mission
+     * @param freelance all their years, freelance included: what counts for a freelance mission
      * @param languages the languages their CV and profile show, normalized (« allemand »)
      */
     public record Wants(String zone, List<String> jobs, List<String> excluded, List<String> cities, List<String> contracts,
-                        List<String> modes, String hours, double years, Set<String> languages) {
+                        List<String> modes, String hours, double years, double freelance, Set<String> languages) {
 
         boolean students() {
             return contracts.contains("stage");
@@ -50,8 +52,8 @@ public final class OfferFilter {
     /** Below this match with the CV, an offer that names skills never gets an automatic application. */
     static final int MIN_SCORE = 40;
     /** An offer whose title says little (« Ingénieur informatique ») passes when its content is this close to the CV. */
-    private static final int TEXT_SCORE = 60;
-    private static final int TEXT_SKILLS = 4;
+    static final int TEXT_SCORE = 60;
+    static final int TEXT_SKILLS = 4;
 
     private static final Pattern STUDENT_TITLE = Pattern.compile("\\b(?:stages?|stagiaires?|pfe|sfe|intern|interns|internships?|trainees?|"
             + "traineeships?|alternance|alternante?s?|apprentie?s?|apprentissage|etudiante?s?|students?|werkstudent|fin d'etudes?)\\b");
@@ -61,6 +63,13 @@ public final class OfferFilter {
             + "looking for an? intern|recherch\\w+ (?:une?|des|\\d+) stagiaires?|contrat de stage)\\b");
     /** « Expérience (stage de fin d'études inclus) » is not a student offer: these words count at the top of the text only. */
     private static final Pattern STUDENT_TOP = Pattern.compile("\\b(?:stage|projet) de fin d'etudes\\b|\\bstage pfe\\b");
+    static final int LEAD_YEARS = 5;
+    static final int SENIOR_YEARS = 3;
+    private static final Pattern LEAD_TITLE = Pattern.compile("\\b(?:lead|leader|leads|head of|chef (?:de projet|d'equipe|de service|de pole)|"
+            + "manager|managers|responsable (?:d'equipe|technique|du pole|de l'equipe|developpement|it|informatique)|directeur|directrice|director|"
+            + "principal|architecte|architect|cto|vp)\\b");
+    private static final Pattern SENIOR_TITLE = Pattern.compile("\\b(?:senior|seniors|sr|confirmee?s?|experimentee?s?|experte?s?|staff)\\b");
+    private static final Pattern JUNIOR_TITLE = Pattern.compile("\\b(?:junior|juniors|jr|debutante?s?|medium|intermediaire|mid|entry)\\b");
     private static final Pattern PART = Pattern.compile("\\b(?:temps partiel|part[- _]time|mi[- ]temps|half[- ]time)\\b");
     private static final Pattern FULL = Pattern.compile("\\b(?:temps plein|plein temps|temps complet|full[- _]time)\\b");
 
@@ -115,9 +124,18 @@ public final class OfferFilter {
             return no("place", "Lieu : " + (o.place().isBlank() ? "non précisé" : cut(o.place().strip(), 80)) + ".");
         }
         Integer years = o.facts().minYears();
-        if (years != null && years - w.years() > 2) {
+        boolean mission = o.contracts().contains("freelance") || Experience.freelanceOffer(o.title(), o.text());
+        double counted = mission ? Math.max(w.years(), w.freelance()) : w.years();
+        if (years != null && years - counted > 2) {
             return no("years", "L’offre demande " + years + " ans d’expérience, votre parcours en montre "
-                    + (w.years() < 1 ? "moins d’un" : String.valueOf((int) Math.round(w.years()))) + ".");
+                    + (counted < 1 ? "moins d’un" : String.valueOf((int) Math.round(counted)))
+                    + (!mission && w.freelance() > w.years() ? " hors freelance (il compte seulement pour une mission freelance)." : "."));
+        }
+        Integer level = level(title);
+        if (level != null && level - counted > 0.5) {
+            return no("level", "Poste de " + (level >= LEAD_YEARS ? "lead ou de chef d’équipe" : "profil senior") + " : il demande en général "
+                    + level + " ans en entreprise, votre parcours en montre " + (counted < 1 ? "moins d’un" : String.valueOf((int) Math.round(counted)))
+                    + (!mission && w.freelance() > w.years() ? " hors freelance" : "") + ". Une candidature spontanée chez cette entreprise a plus de chances.");
         }
         String language = language(o.text(), w.languages());
         if (language != null) {
@@ -179,6 +197,17 @@ public final class OfferFilter {
             }
         }
         return null;
+    }
+
+    /** The years a title asks without saying it: a lead (or a manager) five, a senior three; a junior or medium post none. */
+    static Integer level(String normalizedTitle) {
+        if (JUNIOR_TITLE.matcher(normalizedTitle).find()) {
+            return null;
+        }
+        if (LEAD_TITLE.matcher(normalizedTitle).find()) {
+            return LEAD_YEARS;
+        }
+        return SENIOR_TITLE.matcher(normalizedTitle).find() ? Integer.valueOf(SENIOR_YEARS) : null;
     }
 
     private static Verdict no(String reason, String detail) {

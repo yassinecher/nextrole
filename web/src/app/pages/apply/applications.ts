@@ -7,6 +7,7 @@ import { Icon } from '../../core/icons';
 import { Modal } from '../../core/modal';
 import { Toaster } from '../../core/toast';
 import { Card, Detail, ListView, NEXT_LABEL, STAGE_LABEL, STAGES, Stage } from './model';
+import { API as AUTO_API, Item as AutoItemView } from './auto-model';
 
 type View = 'board' | 'list';
 type Sort = 'next' | 'recent' | 'company' | 'dated';
@@ -79,6 +80,7 @@ const COLUMNS: { title: string; stages: Stage[]; empty: string }[] = [
                     <span class="row wrap" style="gap: 4px">
                       <span class="badge" [class.bd-s]="c.hasCv && !c.cvStale" [class.bd-w]="c.cvStale" [class.bd-n]="!c.hasCv">CV{{ c.cvStale ? ' à refaire' : '' }}</span>
                       <span class="badge" [class.bd-s]="c.hasLetter" [class.bd-n]="!c.hasLetter">Lettre</span>
+                      @if (gmail()[c.id]; as g) { <span class="badge" [class.bd-s]="g.status === 'sent' || g.status === 'planned'" [class.bd-w]="g.status === 'review' || g.status === 'failed'" [attr.title]="'Envoi avec votre Gmail'"><svg nrIcon="mail" class="ic-12"></svg>{{ gmailLabel(g) }}</span> }
                     </span>
                     @if (c.nextAt) {
                       <span class="c11"><svg nrIcon="calendar" class="ic-12"></svg> {{ NEXT_LABEL[c.nextKind!] }} · {{ fmtDayShort(c.nextAt) }}</span>
@@ -216,8 +218,25 @@ export class Applications {
   protected readonly nextOne = computed(() => this.upcoming()[0] ?? null);
   protected readonly firstSent = computed(() => (this.data()?.items ?? []).map((c) => c.sentAt).filter((s): s is string => !!s).sort()[0] ?? null);
 
+  /** The mail of each application in the automatic queue: one offer, one CV, one letter, wherever it was started. */
+  protected readonly gmail = signal<Record<string, AutoItemView>>({});
+
+  protected gmailLabel(i: AutoItemView): string {
+    return { review: i.channel === 'site' ? 'Sur le site' : 'À relire', planned: 'Prévue', sending: 'En envoi', sent: 'Envoyée', failed: 'À revoir', skipped: 'Passée' }[i.status];
+  }
+
+  private async loadGmail(): Promise<void> {
+    try {
+      const all = await this.api.get<AutoItemView[]>(`${AUTO_API}/items`);
+      this.gmail.set(Object.fromEntries(all.filter((i) => i.applicationId).map((i) => [i.applicationId!, i])));
+    } catch {
+      // the board works without it
+    }
+  }
+
   constructor() {
     void this.load();
+    void this.loadGmail();
   }
 
   protected async load(): Promise<void> {

@@ -24,8 +24,21 @@ class GithubReadTest {
                 List.of("<artifactId>spring-boot-starter-web</artifactId>", "{\"dependencies\":{\"@angular/core\":\"22\"}}"),
                 List.of("Dockerfile", ".github/workflows/ci.yml")))
                 .containsExactly("Java", "TypeScript", "Spring Boot", "Angular", "Docker", "GitHub Actions");
-        assertThat(GithubRead.dependencyFiles(List.of("web/package.json", "pom.xml", "a/b/pom.xml", "node_modules/package.json")))
-                .containsExactly("pom.xml", "web/package.json");
+        assertThat(GithubRead.dependencyFiles(List.of("web/package.json", "pom.xml", "a/b/pom.xml", "a/b/c/pom.xml", "node_modules/package.json",
+                "web/node_modules/x/package.json")))
+                .as("a monorepo's modules, two folders down at most").containsExactly("pom.xml", "web/package.json", "a/b/pom.xml");
+        List<String> medianet = new java.util.ArrayList<>();
+        for (String m : List.of("admin-ai-service", "api-gateway", "auth-service", "candidature-service", "eureka-server", "notification-service",
+                "programme-service")) {
+            medianet.add("backend/" + m + "/pom.xml");
+        }
+        medianet.addAll(List.of("backend/pitch-media-service/requirements.txt", "frontend/nextjs-backoffice/package.json",
+                "frontend/nextjs-frontoffice/package.json"));
+        assertThat(GithubRead.dependencyFiles(medianet)).as("eight Java services do not hide the front-ends").hasSize(8)
+                .contains("backend/pitch-media-service/requirements.txt", "frontend/nextjs-backoffice/package.json", "frontend/nextjs-frontoffice/package.json");
+        // MEDIANET: a small Python service beside a big TypeScript and Java code
+        assertThat(GithubRead.technologies(Map.of("TypeScript", 9000L, "Java", 5000L, "Python", 200L), List.of(),
+                List.of("backend/pitch-media-service/requirements.txt"))).contains("Python");
     }
 
     @Test

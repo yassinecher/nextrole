@@ -36,7 +36,8 @@ public final class GithubRead {
     /** The dependency files read, at the root or one folder down. */
     static final List<String> DEPENDENCY_FILES = List.of("package.json", "pom.xml", "build.gradle", "build.gradle.kts",
             "requirements.txt", "pyproject.toml", "composer.json", "go.mod", "Cargo.toml", "Gemfile", "pubspec.yaml");
-    static final int MAX_DEPENDENCY_FILES = 4;
+    /** A monorepo has one per module (MEDIANET: eight, two folders down); read from GitHub's file host, outside the API's limit. */
+    static final int MAX_DEPENDENCY_FILES = 8;
 
     /** GitHub language names as the market's vocabulary writes them; others kept, noise left out. */
     private static final Map<String, String> LANGUAGES = Map.ofEntries(
@@ -98,14 +99,28 @@ public final class GithubRead {
 
     /** The dependency files of the tree worth reading, the root first. */
     static List<String> dependencyFiles(List<String> files) {
-        List<String> out = new ArrayList<>();
-        for (int depth = 0; depth <= 1; depth++) {
+        // The shallowest first, then one of each kind in turn: a pom.xml, a package.json, a requirements.txt… so that eight Java
+        // services do not hide the front-ends
+        Map<String, List<String>> byKind = new LinkedHashMap<>();
+        for (int depth = 0; depth <= 2; depth++) {
             for (String f : files) {
                 String[] parts = f.split("/");
-                if (parts.length == depth + 1 && DEPENDENCY_FILES.contains(parts[depth]) && !f.contains("node_modules")
-                        && out.size() < MAX_DEPENDENCY_FILES) {
-                    out.add(f);
+                if (parts.length == depth + 1 && DEPENDENCY_FILES.contains(parts[depth]) && !GENERATED.matcher(f).find()) {
+                    byKind.computeIfAbsent(parts[depth], k -> new ArrayList<>()).add(f);
                 }
+            }
+        }
+        List<String> out = new ArrayList<>();
+        for (int n = 0; out.size() < MAX_DEPENDENCY_FILES; n++) {
+            boolean any = false;
+            for (List<String> kind : byKind.values()) {
+                if (n < kind.size() && out.size() < MAX_DEPENDENCY_FILES) {
+                    out.add(kind.get(n));
+                    any = true;
+                }
+            }
+            if (!any) {
+                break;
             }
         }
         return out;
@@ -121,6 +136,11 @@ public final class GithubRead {
             }
         });
         String deps = String.join("\n", dependencyTexts);
+        // A Python service in a project of another language: under 5 % of the code, still Python
+        if (files.stream().anyMatch(f -> name(f).equals("requirements.txt") || name(f).equals("pyproject.toml"))
+                && languages.containsKey("Python")) {
+            out.add("Python");
+        }
         DEPENDENCIES.forEach((p, tech) -> {
             if (p.matcher(deps).find()) {
                 out.add(tech);
@@ -272,10 +292,15 @@ public final class GithubRead {
 
     /** Files the AI may see: no secrets file, no dependency folder. */
     static List<String> filesForAi(List<String> files) {
+        return safeFiles(files).stream().limit(250).toList();
+    }
+
+    /** All the files the AI may see, however many: a big project's modules are not all in its first 250 paths. */
+    static List<String> safeFiles(List<String> files) {
         return files.stream()
                 .filter(f -> !f.matches("(?i)(.*/)?(\\.env(\\..*)?|.*\\.pem|.*\\.key|id_rsa.*|.*secret.*|.*credential.*)"))
                 .filter(f -> !GENERATED.matcher(f).find())
-                .limit(250).toList();
+                .toList();
     }
 
     /**

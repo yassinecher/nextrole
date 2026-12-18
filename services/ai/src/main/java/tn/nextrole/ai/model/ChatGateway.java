@@ -110,11 +110,12 @@ public class ChatGateway {
     }
 
     private Result runChain(Request request, UUID userId) {
+        // A call the provider failed (a 503, a timeout) gave the person nothing: only answered calls count in their day
         List<Step> chain = rls.asSystem(() -> {
             if (userId != null) {
                 long today = jdbc.sql("""
                                 select count(*) from ai.usage
-                                where user_id = ? and at >= date_trunc('day', now()) and model is not null and task <> ?""")
+                                where user_id = ? and at >= date_trunc('day', now()) and model is not null and ok and task <> ?""")
                         .params(userId, Tasks.LISTEN).query(Long.class).single();
                 if (today >= catalog.settings().dailyCallsPerUser()) {
                     throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "ai_quota",

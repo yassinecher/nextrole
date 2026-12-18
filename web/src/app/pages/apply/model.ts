@@ -63,6 +63,11 @@ export interface Ranked {
   explain?: string[];
   /** In one of the candidate's preferred countries; null when they chose none or the offer names none. */
   inCountries?: boolean | null;
+  /** Why the automatic search left it aside for this person (« years », a short reason…), null when it did not. */
+  left?: string | null;
+  leftWhy?: string | null;
+  /** One of their jobs, a contract and a country they take: « Pour votre profil ». */
+  forYou?: boolean;
 }
 export interface OfferFacts {
   country: string | null; mode: 'remote' | 'hybrid' | 'onsite' | null; minYears: number | null; salary: string | null;
@@ -94,6 +99,8 @@ export interface CompanyFile {
   contacts: { email: string; kind: 'recruitment' | 'general'; source: 'offer' | 'site' | 'web'; sourceUrl: string | null; status: 'published' | 'to_check' | 'refused'; foundAt: string }[];
   history: { id: string; title: string; type: 'offer' | 'spontaneous'; stage: string; sentAt: string | null; createdAt: string }[]; lastContact: string | null;
   spontaneous: { possible: boolean; reason: string; text: string; title: string | null; titles: string[]; jobId: string | null };
+  /** Its open offers in Offres; looked: what « Chercher » found on its own site and job boards just now. */
+  offers?: number; looked?: { found: number; added: number; where: string } | null;
 }
 export interface CompaniesView { items: Company[]; total: number; lastRun: string | null }
 export interface Facet { value: string; offers: number }
@@ -118,6 +125,8 @@ export interface SearchView {
   facets?: Facets;
   /** The candidate's preferred countries (profile), for « Mes pays ». */
   countries?: string[];
+  /** How many of the offers are for the profile: with the best order they come first. */
+  forYou?: number;
 }
 
 export const NEED_LABEL: Record<Need['state'], string> = {

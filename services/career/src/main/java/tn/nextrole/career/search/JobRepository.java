@@ -138,6 +138,19 @@ public class JobRepository {
     }
 
     /** The summaries kept for these offers. */
+    /** Why the automatic search left each offer aside for this person: its reason and its own words (last 30 days). */
+    java.util.Map<UUID, String[]> leftAside(UUID userId) {
+        java.util.Map<UUID, String[]> out = new java.util.HashMap<>();
+        jdbc.sql("""
+                        select distinct on (job_id) job_id, reason, detail from career.auto_apply_seen
+                        where user_id = ? and decision = 'left' and reason not in ('later', 'company', 'duplicate', 'no_contact') and at > now() - interval '30 days'
+                        order by job_id, at desc""")
+                .param(userId)
+                .query((rs, n) -> out.put(rs.getObject("job_id", UUID.class), new String[] {rs.getString("reason"), rs.getString("detail")}))
+                .list();
+        return out;
+    }
+
     java.util.Map<UUID, String> summaries(java.util.Collection<UUID> ids) {
         if (ids.isEmpty()) {
             return java.util.Map.of();

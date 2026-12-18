@@ -44,6 +44,7 @@ public class CvImport {
     private static final int MAX_CHARS = 15000;
     private static final Pattern LINK = Pattern.compile("(?i)\\b(?:https?://|www\\.)[^\\s<>\"()]{3,200}|\\b(?:linkedin\\.com|github\\.com|gitlab\\.com|behance\\.net)/[^\\s<>\"()]{2,120}");
     private static final Pattern EMAIL = Pattern.compile("[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+");
+    private static final Pattern WORD_PART = Pattern.compile("<w:t(?:\\s[^>]*)?>([^<]*)</w:t>|</w:p>|<w:br\\b[^>]*/>|<w:tab\\b[^>]*/>");
     private static final Pattern NAME_LINE = Pattern.compile("^[\\p{Lu}][\\p{L}'’-]+(?:\\s+[\\p{Lu}][\\p{L}'’-]+){1,3}$");
 
     static final String SYSTEM = """
@@ -98,7 +99,7 @@ public class CvImport {
     }
 
     /** The plain text of a PDF or a Word (.docx) file. */
-    static String textOf(MultipartFile file) {
+    public static String textOf(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw ApiException.badRequest("no_file", "Choisissez un fichier PDF ou Word.");
         }
@@ -124,6 +125,12 @@ public class CvImport {
                 try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(bytes));
                      XWPFWordExtractor extractor = new XWPFWordExtractor(doc)) {
                     text = extractor.getText();
+                } catch (IOException | RuntimeException e) {
+                    // A Word file with a broken link (to a picture, say) still has its text (the GamingGear report, 2026-12-16)
+                    text = wordText(bytes);
+                    if (text == null) {
+                        throw e;
+                    }
                 }
             } else {
                 throw ApiException.badRequest("unsupported_file", "Format non pris en charge : envoyez un PDF ou un Word (.docx).");
@@ -140,6 +147,31 @@ public class CvImport {
             throw ApiException.badRequest("no_text", "Ce fichier ne contient presque pas de texte (un scan ?). Essayez un autre PDF ou le Word.");
         }
         return clean;
+    }
+
+    /** The text of a Word file read straight from its document part, one paragraph a line; null without one. */
+    static String wordText(byte[] bytes) {
+        try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(new ByteArrayInputStream(bytes))) {
+            for (java.util.zip.ZipEntry e = zip.getNextEntry(); e != null; e = zip.getNextEntry()) {
+                if (!e.getName().equals("word/document.xml")) {
+                    continue;
+                }
+                String xml = new String(zip.readNBytes(20 * 1024 * 1024), java.nio.charset.StandardCharsets.UTF_8);
+                StringBuilder b = new StringBuilder();
+                Matcher m = WORD_PART.matcher(xml);
+                while (m.find()) {
+                    if (m.group(1) != null) {
+                        b.append(m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"));
+                    } else {
+                        b.append(m.group().startsWith("<w:tab") ? "\t" : "\n");
+                    }
+                }
+                return b.toString();
+            }
+            return null;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     /** The links written in the CV (LinkedIn, GitHub, a portfolio), kept here: the AI never sees them. */
@@ -164,7 +196,7 @@ public class CvImport {
     }
 
     /** A CV usually starts with the person's name: its words are removed before the AI. */
-    static List<String> nameOnTop(String text) {
+    public static List<String> nameOnTop(String text) {
         for (String line : text.split("\\R", 6)) {
             String l = line.strip();
             if (l.isEmpty()) {

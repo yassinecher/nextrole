@@ -3,6 +3,7 @@ package tn.nextrole.career.apply;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -67,6 +68,9 @@ class AutoApplyController {
     }
 
     /** email: a recruitment address the person found themself. */
+    record TalkBody(@NotBlank @Size(max = Talk.MAX_TEXT) String text, @Pattern(regexp = "cv|letter|both") String parts) {
+    }
+
     record AddressBody(@Size(max = 254) String email) {
     }
 
@@ -167,6 +171,13 @@ class AutoApplyController {
         return service.prepare(me(), jobId, b == null ? null : b.email());
     }
 
+    /** « Envoyer avec mon Gmail » for an application of « Candidatures »: it joins the queue and waits for the person's yes. */
+    @PostMapping("/applications/{applicationId}")
+    AutoApplyRepository.Item queue(@PathVariable UUID applicationId, @Valid @RequestBody(required = false) AddressBody b) {
+        limits.check("auto-apply-one:" + me(), 15, Duration.ofHours(1));
+        return service.queue(me(), applicationId, b == null ? null : b.email());
+    }
+
     /** The CV and the letter exactly as they leave (or as they left). */
     @GetMapping("/items/{id}/cv.pdf")
     ResponseEntity<byte[]> itemCv(@PathVariable UUID id) {
@@ -203,6 +214,30 @@ class AutoApplyController {
         return service.remake(me(), id);
     }
 
+    /** « Retravailler avec l’IA »: what the person wants changed; the CV, the letter and the e-mail are made again with it. */
+    @PostMapping("/items/{id}/talk")
+    AutoApplyRepository.Item talk(@PathVariable UUID id, @Valid @RequestBody TalkBody b) {
+        limits.check("auto-apply-talk:" + me(), 30, Duration.ofHours(1));
+        return service.talk(me(), id, b.text(), b.parts());
+    }
+
+    record ConfirmBody(@NotBlank @Size(max = 200) String word) {
+    }
+
+    /** « C’est vrai pour moi »: the word joins the person's skills, and is no longer marked. */
+    @PostMapping("/items/{id}/confirm")
+    AutoApplyRepository.Item confirm(@PathVariable UUID id, @Valid @RequestBody ConfirmBody b) {
+        limits.check("auto-apply-talk:" + me(), 30, Duration.ofHours(1));
+        return service.confirm(me(), id, b.word());
+    }
+
+    /** « Améliorer jusqu’à 90 % »: a few AI answers, the best version stays. */
+    @PostMapping("/items/{id}/polish")
+    AutoApplyRepository.Item polish(@PathVariable UUID id) {
+        limits.check("auto-apply-talk:" + me(), 30, Duration.ofHours(1));
+        return service.polish(me(), id);
+    }
+
     /** « J’ai trouvé une adresse » for an offer prepared without one. */
     @PostMapping("/items/{id}/address")
     AutoApplyRepository.Item address(@PathVariable UUID id, @Valid @RequestBody AddressBody b) {
@@ -230,6 +265,11 @@ class AutoApplyController {
     @PostMapping("/items/{id}/applied")
     AutoApplyRepository.Item applied(@PathVariable UUID id) {
         return service.applied(me(), id);
+    }
+
+    @PostMapping("/items/{id}/restore")
+    AutoApplyRepository.Item restore(@PathVariable UUID id) {
+        return service.restore(me(), id);
     }
 
     @PostMapping("/items/{id}/skip")

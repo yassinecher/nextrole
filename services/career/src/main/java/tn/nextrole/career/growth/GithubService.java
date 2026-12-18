@@ -14,6 +14,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -281,9 +284,9 @@ public class GithubService {
         }
         List<String> deps = new ArrayList<>();
         for (String f : GithubRead.dependencyFiles(files)) {
-            String text = github.raw(path + "/contents/" + UriUtils.encodePath(f, StandardCharsets.UTF_8));
+            String text = github.code(login, name, branch, f);
             if (text != null) {
-                deps.add(text);
+                deps.add(text.length() > 40000 ? text.substring(0, 40000) : text);
             }
         }
         String readme = github.raw(path + "/readme");
@@ -382,21 +385,261 @@ public class GithubService {
         String note = null;
         List<String> redact = new ArrayList<>(account.nameParts(userId));
         redact.add(owner);
-        String user = GithubProject.prompt(s, extras);
-        Together.Answers<JsonNode> answers = Together.ask(List.<Supplier<JsonNode>>of(
+        // The deep read: every module, and the code of the files that tell most (its AI first)
+        List<String> code = deepen(owner, s);
+        String modules = GithubDeep.modules(s.files());
+        String user = GithubProject.prompt(s, extras, modules);
+        List<Supplier<JsonNode>> calls = new ArrayList<>(List.<Supplier<JsonNode>>of(
                 () -> ai.chat("github.project", List.of(new AiClient.Message("system", GithubProject.ABOUT), new AiClient.Message("user", user)), 600, 0.2, true, redact).data(),
                 () -> ai.chat("github.project", List.of(new AiClient.Message("system", GithubProject.DONE), new AiClient.Message("user", user)), 900, 0.2, true, redact).data()));
-        data = GithubProject.together(answers.done());
+        if (!code.isEmpty()) {
+            for (List<String> half : GithubDeep.halves(code)) {
+                String read = GithubDeep.codePrompt(s.name(), modules, half);
+                calls.add(() -> GithubDeep.marked(ai.chat("github.project", List.of(new AiClient.Message("system", GithubDeep.CODE_PROMPT),
+                        new AiClient.Message("user", read)), 900, 0.2, true, redact).data()));
+            }
+        }
+        Together.Answers<JsonNode> answers = Together.ask(calls);
+        data = GithubDeep.merge(GithubProject.together(answers.done().stream().filter(d -> !GithubDeep.isCode(d)).toList()),
+                answers.done().stream().filter(GithubDeep::isCode).toList());
+        List<String> read = new ArrayList<>(extras);
+        read.addAll(code);
         if (answers.silent() != null) {
             ApiException e = answers.silent();
             note = "quota_reached".equals(e.code()) ? e.getMessage() : data == null ? "L’IA ne répond pas pour le moment : voici ce que le code du dépôt montre."
                     : "L’IA n’a répondu qu’en partie : le reste vient du dépôt lui-même.";
             log.warn("Repository read without all of the AI's answer: {} {}", e.status(), e.code());
         }
-        GithubProject.Proof proof = GithubProject.read(data, s, extras, mine, Math.max(1, people), own < 0 || total == 0 ? null : (int) Math.round(own * 100.0 / total),
+        GithubProject.Proof proof = GithubProject.read(data, s, read, mine, Math.max(1, people), own < 0 || total == 0 ? null : (int) Math.round(own * 100.0 / total),
                 r.path("fork").asBoolean(false), GithubRead.checks(s, LocalDate.now(TUNIS)), note);
         repo.proof(userId, s, mine && !proof.fork(), proof);
         return proof;
+    }
+
+    /** The code of the files that tell most about the project, each as « path, then its lines »; several at once, none required. */
+    private List<String> deepen(String owner, GithubRead.Snapshot s) {
+        List<String> files = GithubDeep.keyFiles(s.files(), GithubDeep.KEY_FILES);
+        List<String> out = new ArrayList<>();
+        try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<String>> running = files.stream().map(f -> threads.submit(() -> {
+                String text = github.code(owner, s.name(), s.defaultBranch(), f);
+                String lines = text == null ? "" : GithubDeep.excerpt(f, text);
+                return lines.isBlank() ? null : f + "\n" + lines;
+            })).toList();
+            for (Future<String> f : running) {
+                try {
+                    String x = f.get();
+                    if (x != null) {
+                        out.add(x);
+                    }
+                } catch (java.util.concurrent.ExecutionException e) {
+                    log.info("One file of code not read: {}", e.getCause().getMessage());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- the code of one's own repository, into one's experience
+
+    /** What the code of one of the candidate's repositories shows, and the entries of their profile it may be the work of. */
+    public record Deep(GithubProject.Proof proof, List<GithubDeep.Home> homes) {
+    }
+
+    /** What went into the profile, and into the main CV when it has that entry. */
+    public record Attached(String entryId, String title, int added, boolean inCv) {
+    }
+
+    /** Reads the code of one of the candidate's own public repositories in depth; nothing enters the profile. */
+    Deep deep(UUID userId, String name) {
+        String login = login(userId);
+        JsonNode r = own(login, name);
+        GithubProject.Proof proof = prove(userId, "https://github.com/" + login + "/" + r.path("name").asString(name));
+        return new Deep(proof, GithubDeep.homes(proof.name(), proof.title(), profiles.doc(userId).path("entries")));
+    }
+
+    /** Entries of the profile a repository read in depth may belong to, the likeliest marked (none read: none). */
+    Deep lastRead(UUID userId, String name) {
+        GithubRepository.Row row = repo.find(userId, name).orElseThrow(ApiException::notFound);
+        if (row.analysis() == null) {
+            throw ApiException.notFound();
+        }
+        GithubProject.Proof proof = json.treeToValue(row.analysis(), GithubProject.Proof.class);
+        return new Deep(proof, GithubDeep.homes(proof.name(), proof.title(), profiles.doc(userId).path("entries")));
+    }
+
+    /**
+     * The lines the person ticked go into one of their experiences or projects, with the address of the repository; the same lines
+     * go into that item of the main CV. Only lines the code proved are taken; in a team, the tools are left to the person.
+     */
+    Attached attach(UUID userId, String name, String entryId, List<String> lines) {
+        GithubRepository.Row row = repo.find(userId, name).orElseThrow(ApiException::notFound);
+        JsonNode a = row.analysis();
+        if (a == null || !row.own()) {
+            throw ApiException.conflict("not_read", "Lisez d’abord le code de ce dépôt.");
+        }
+        List<String> offered = new ArrayList<>();
+        a.path("bullets").forEach(b -> offered.add(b.path("text").asString("")));
+        a.path("features").forEach(b -> offered.add(b.path("text").asString("")));
+        List<String> chosen = (lines == null ? List.<String>of() : lines).stream().map(l -> l == null ? "" : l.strip())
+                .filter(l -> !l.isEmpty() && offered.contains(l)).distinct().limit(8).toList();
+        if (chosen.isEmpty()) {
+            throw ApiException.badRequest("no_line", "Cochez au moins une ligne à ajouter.");
+        }
+        String url = a.path("url").asString(row.snapshot().url());
+        boolean alone = a.path("contributors").asInt(1) <= 1 && !a.path("fork").asBoolean(false);
+        List<String> tools = alone ? a.path("technologies").valueStream().map(t -> t.asString("")).filter(t -> !t.isBlank()).toList() : List.of();
+        return addLines(userId, entryId, chosen, url, tools, "Code GitHub : " + GithubRead.cut(row.name(), 80));
+    }
+
+    /** The lines go into the entry (and its address, when there is one), then into the same item of the main CV. */
+    private Attached addLines(UUID userId, String entryId, List<String> chosen, String url, List<String> tools, String note) {
+        return tx.execute(st -> {
+            ObjectNode doc = (ObjectNode) profiles.doc(userId).deepCopy();
+            ObjectNode entry = null;
+            for (JsonNode e : doc.path("entries")) {
+                if (entryId != null && entryId.equals(e.path("id").asString("")) && Set.of("job", "project").contains(e.path("kind").asString(""))) {
+                    entry = (ObjectNode) e;
+                }
+            }
+            if (entry == null) {
+                throw ApiException.notFound();
+            }
+            if (url != null) {
+                entry.put("repo", url);
+            }
+            List<String> bullets = new ArrayList<>(entry.path("bullets").valueStream().map(b -> b.asString("")).filter(b -> !b.isBlank()).toList());
+            int before = bullets.size();
+            for (String c : chosen) {
+                if (bullets.size() < 8 && bullets.stream().noneMatch(b -> Facts.norm(b).equals(Facts.norm(c)))) {
+                    bullets.add(c);
+                }
+            }
+            int added = bullets.size() - before;
+            ArrayNode b = entry.putArray("bullets");
+            bullets.forEach(b::add);
+            Set<String> named = new LinkedHashSet<>(entry.path("tools").valueStream().map(t -> t.asString("")).filter(t -> !t.isBlank()).toList());
+            for (String t : tools) {
+                if (named.size() < 12 && named.stream().noneMatch(n -> Facts.norm(n).equals(Facts.norm(t)))) {
+                    named.add(t);
+                }
+            }
+            ArrayNode t = entry.putArray("tools");
+            named.forEach(t::add);
+            profiles.save(userId, doc);
+            boolean inCv = cvs.primary(userId).map(cv -> {
+                ObjectNode tree = (ObjectNode) cv.tree().deepCopy();
+                boolean found = intoItem(tree, entryId, chosen, tools);
+                return found && cvs.replace(userId, cv.id(), tree, note);
+            }).orElse(false);
+            return new Attached(entryId, entry.path("title").asString(""), added, inCv);
+        });
+    }
+
+    // ---------------------------------------------------------------- the report of a project, into one's experience
+
+    private record Stored(UUID userId, String entryId, ProjectDocument.Read read, java.time.Instant at) {
+    }
+
+    /** The reports read in the last hour, until the person keeps lines of them: nothing of the file itself is kept. */
+    private final Map<String, Stored> documents = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Reads the report of a project (PDF or Word) for one experience of the profile: the lines it proves, each with its sentence.
+     * Nothing enters the profile; the file is not kept.
+     */
+    public ProjectDocument.Read readDocument(UUID userId, String entryId, org.springframework.web.multipart.MultipartFile file) {
+        limits.check("document-read:" + userId, 20, Duration.ofHours(1));
+        boolean known = false;
+        for (JsonNode e : profiles.doc(userId).path("entries")) {
+            known |= entryId != null && entryId.equals(e.path("id").asString("")) && Set.of("job", "project").contains(e.path("kind").asString(""));
+        }
+        if (!known) {
+            throw ApiException.notFound();
+        }
+        String text = tn.nextrole.career.profile.CvImport.textOf(file);
+        String own = ProjectDocument.own(text);
+        List<String> redact = new ArrayList<>(account.nameParts(userId));
+        redact.addAll(tn.nextrole.career.profile.CvImport.nameOnTop(text));
+        String user = ProjectDocument.prompt(own);
+        Together.Answers<JsonNode> answers = Together.ask(List.<Supplier<JsonNode>>of(
+                () -> ai.chat("profile.document", List.of(new AiClient.Message("system", ProjectDocument.LINES), new AiClient.Message("user", user)),
+                        1200, 0.2, true, redact).data(),
+                () -> GithubDeep.marked(ai.chat("profile.document", List.of(new AiClient.Message("system", ProjectDocument.FEATURES),
+                        new AiClient.Message("user", user)), 1200, 0.2, true, redact).data())));
+        if (answers.done().isEmpty()) {
+            throw answers.silent() != null ? answers.silent() : ApiException.unavailable("ai_unavailable", "L’IA ne répond pas pour le moment. Réessayez.");
+        }
+        JsonNode lines = answers.done().stream().filter(d -> !GithubDeep.isCode(d)).findFirst().orElse(null);
+        JsonNode more = answers.done().stream().filter(GithubDeep::isCode).findFirst().orElse(null);
+        String title = lines == null ? "" : GithubRead.scrub(GithubProject.clause(lines.path("title").asString(""), 90));
+        ProjectDocument.Read read = new ProjectDocument.Read(UUID.randomUUID().toString(), title,
+                ProjectDocument.checked(lines == null ? null : lines.path("bullets"), own, 240, 8),
+                ProjectDocument.checked(more == null ? null : more.path("features"), own, 200, 10),
+                answers.silent() == null ? null : "L’IA n’a répondu qu’en partie : relisez le rapport pour avoir le reste.");
+        java.time.Instant now = java.time.Instant.now();
+        documents.values().removeIf(d -> d.at().isBefore(now.minus(Duration.ofHours(1))));
+        if (documents.size() < 500) {
+            documents.put(read.id(), new Stored(userId, entryId, read, now));
+        }
+        return read;
+    }
+
+    /** The lines of a report the person ticked go into the experience it was read for, and into its item of the main CV. */
+    public Attached attachDocument(UUID userId, String entryId, String readId, List<String> lines) {
+        Stored s = readId == null ? null : documents.get(readId);
+        if (s == null || !s.userId().equals(userId) || !s.entryId().equals(entryId)) {
+            throw ApiException.conflict("document_gone", "Relisez le rapport : sa lecture date de plus d’une heure.");
+        }
+        List<String> offered = new ArrayList<>();
+        s.read().bullets().forEach(l -> offered.add(l.text()));
+        s.read().features().forEach(l -> offered.add(l.text()));
+        List<String> chosen = (lines == null ? List.<String>of() : lines).stream().map(l -> l == null ? "" : l.strip())
+                .filter(l -> !l.isEmpty() && offered.contains(l)).distinct().limit(8).toList();
+        if (chosen.isEmpty()) {
+            throw ApiException.badRequest("no_line", "Cochez au moins une ligne à ajouter.");
+        }
+        // The tools the ticked lines name, as the market writes them
+        List<String> tools = Facts.termsIn(String.join("\n", chosen), Facts.vocabulary(List.of()));
+        return addLines(userId, entryId, chosen, null, tools, "Rapport de projet : " + GithubRead.cut(s.read().title(), 60));
+    }
+
+    /** The lines go into the item of the CV made from that entry: six lines at most, none twice. */
+    static boolean intoItem(ObjectNode tree, String entryId, List<String> lines, List<String> tools) {
+        for (JsonNode section : tree.path("sections")) {
+            for (JsonNode i : section.path("items")) {
+                if (!entryId.equals(i.path("id").asString("")) || !(i instanceof ObjectNode item)) {
+                    continue;
+                }
+                ArrayNode bullets = item.withArray("bullets");
+                for (String l : lines) {
+                    boolean there = false;
+                    for (JsonNode x : bullets) {
+                        there |= Facts.norm(x.path("text").path("fr").asString(x.path("text").asString(""))).equals(Facts.norm(l));
+                    }
+                    if (!there && bullets.size() < 6) {
+                        bullets.addObject().put("id", java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 10)).putObject("text").put("fr", l);
+                    }
+                }
+                if (item.has("terms")) {
+                    ArrayNode terms = item.withArray("terms");
+                    for (String t : tools) {
+                        boolean there = false;
+                        for (JsonNode x : terms) {
+                            there |= Facts.norm(x.asString("")).equals(Facts.norm(t));
+                        }
+                        if (!there && terms.size() < 12) {
+                            terms.add(t);
+                        }
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     private RepoView view(GithubRepository.Row row) {
@@ -603,7 +846,7 @@ public class GithubService {
             b.append("\nCompétences demandées par le marché que ce projet montre : ")
                     .append(String.join(", ", gaps.stream().map(Link::skill).toList())).append("\n");
         }
-        b.append("\nFICHIERS :\n").append(String.join("\n", GithubRead.filesForAi(s.files()))).append("\n");
+        b.append("\nFICHIERS :\n").append(String.join("\n", GithubDeep.sample(GithubRead.safeFiles(s.files()), 250))).append("\n");
         String readme = GithubRead.scrub(s.readme());
         b.append("\nREADME :\n").append(readme.isBlank() ? "(aucun)" : readme.length() > 6000 ? readme.substring(0, 6000) : readme);
         return b.toString();

@@ -61,7 +61,10 @@ class ApplicationController {
     private final ApplicationService applications;
     private final PathService paths;
 
-    ApplicationController(ApplicationService applications, PathService paths) {
+    private final AutoApplyService autoApply;
+
+    ApplicationController(ApplicationService applications, PathService paths, AutoApplyService autoApply) {
+        this.autoApply = autoApply;
         this.applications = applications;
         this.paths = paths;
     }
@@ -116,12 +119,16 @@ class ApplicationController {
 
     @PostMapping("/{id}/letter")
     ApplicationService.Detail letter(@PathVariable UUID id, @Valid @RequestBody(required = false) LangBody b) {
-        return applications.makeLetter(me(), id, b == null ? null : b.lang());
+        ApplicationService.Detail d = applications.makeLetter(me(), id, b == null ? null : b.lang());
+        autoApply.letterChanged(me(), id, d.letter());
+        return d;
     }
 
     @PutMapping("/{id}/letter")
     ApplicationService.Detail saveLetter(@PathVariable UUID id, @Valid @RequestBody LetterBody b) {
-        return applications.saveLetter(me(), id, b.text());
+        ApplicationService.Detail d = applications.saveLetter(me(), id, b.text());
+        autoApply.letterChanged(me(), id, d.letter());
+        return d;
     }
 
     /** What the offer asks for, how well the CV shows it, and the questions about the gaps. */

@@ -28,6 +28,9 @@ class GithubController {
     record AccountRequest(@NotBlank @Size(max = 200) String login) {
     }
 
+    record AttachRequest(@NotBlank @Size(max = 40) String entryId, @Size(max = 20) List<@Size(max = 300) String> lines) {
+    }
+
     private final GithubService github;
 
     GithubController(GithubService github) {
@@ -74,6 +77,23 @@ class GithubController {
     @PostMapping("/repos/{name}/cv")
     GithubService.RepoView cv(@PathVariable String name) {
         return github.addToCv(me(), checked(name));
+    }
+
+    /** « Lire le code » : the deep read of one repository, and the experiences it may belong to. */
+    @PostMapping("/repos/{name}/deep")
+    GithubService.Deep deep(@PathVariable String name) {
+        return github.deep(me(), checked(name));
+    }
+
+    @GetMapping("/repos/{name}/deep")
+    GithubService.Deep lastRead(@PathVariable String name) {
+        return github.lastRead(me(), checked(name));
+    }
+
+    /** The ticked lines go into one experience of the profile and of the main CV. */
+    @PostMapping("/repos/{name}/attach")
+    GithubService.Attached attach(@PathVariable String name, @Valid @RequestBody AttachRequest body) {
+        return github.attach(me(), checked(name), body.entryId(), body.lines());
     }
 
     @PostMapping("/repos/{name}/review")

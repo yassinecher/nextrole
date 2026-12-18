@@ -346,7 +346,7 @@ final class ContactPages {
         return h.isEmpty() || !h.contains(".") ? null : (url.toLowerCase(Locale.ROOT).startsWith("http://") ? "http://" : "https://") + h + "/";
     }
 
-    private static String resolve(String base, String href) {
+    static String resolve(String base, String href) {
         if (href.isBlank() || href.matches("(?i)(?:mailto|tel|javascript|data|whatsapp):.*")) {
             return null;
         }

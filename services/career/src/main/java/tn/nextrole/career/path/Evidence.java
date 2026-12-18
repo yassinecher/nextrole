@@ -5,6 +5,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import tn.nextrole.career.apply.Abbreviations;
 import tn.nextrole.career.apply.Facts;
 
 /**
@@ -144,6 +145,8 @@ public final class Evidence {
                 out.addAll(group);
             }
         }
+        // « SSE » and « Server-Sent Events »: the abbreviations of the trade
+        Abbreviations.names(skill).stream().filter(x -> !out.contains(x)).forEach(out::add);
         return out;
     }
 

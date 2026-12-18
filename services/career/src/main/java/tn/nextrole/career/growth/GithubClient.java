@@ -32,6 +32,9 @@ import tools.jackson.databind.json.JsonMapper;
  * GitHub OAuth app already used for sign-in (GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, sent as HTTP Basic,
  * as GitHub documents for an OAuth app reading public data) or a token (GITHUB_TOKEN), 5 000 an hour.
  * These values live in .env only.
+ * <p>
+ * The text of a few files of code (a deep read, 2026-12-15) comes from GitHub's own file host, raw.githubusercontent.com: plain
+ * files of a public repository, outside the API's hourly limit, ten at most per read.
  */
 @Component
 public class GithubClient {
@@ -71,6 +74,7 @@ public class GithubClient {
 
     private final RestClient http;
     private final String base;
+    private final String rawBase;
     private final String authorization;
     private final long minIntervalMs;
     private final Map<String, Cached> cache = new LinkedHashMap<>(256, 0.75f, true);
@@ -81,8 +85,10 @@ public class GithubClient {
                  @Value("${GITHUB_CLIENT_ID:}") String clientId,
                  @Value("${GITHUB_CLIENT_SECRET:}") String clientSecret,
                  @Value("${GITHUB_TOKEN:}") String token,
-                 @Value("${career.github.min-interval-ms:1000}") long minIntervalMs) {
+                 @Value("${career.github.min-interval-ms:1000}") long minIntervalMs,
+                 @Value("${career.github.raw-url:https://raw.githubusercontent.com}") String rawBase) {
         this.base = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
+        this.rawBase = rawBase.endsWith("/") ? rawBase.substring(0, rawBase.length() - 1) : rawBase;
         this.http = RestClient.builder()
                 .requestFactory(new org.springframework.http.client.SimpleClientHttpRequestFactory() {
                     {
@@ -116,6 +122,42 @@ public class GithubClient {
     String raw(String path) {
         Answer a = get(path, RAW_TYPE);
         return a.found() ? a.text() : null;
+    }
+
+    private static final Pattern PART = Pattern.compile("[A-Za-z0-9._-]{1,100}");
+
+    /**
+     * The text of one file of a public repository, from GitHub's file host, or null. Never through the API: the hourly limit stays
+     * for the pages that need it. Kept in memory like the API's answers.
+     */
+    String code(String owner, String repo, String branch, String file) {
+        if (!PART.matcher(owner).matches() || !PART.matcher(repo).matches() || !branch.matches("[A-Za-z0-9._/-]{1,100}") || branch.contains("..")
+                || file.contains("..") || file.startsWith("/")) {
+            return null;
+        }
+        String url = rawBase + "/" + owner + "/" + repo + "/" + org.springframework.web.util.UriUtils.encodePath(branch + "/" + file, StandardCharsets.UTF_8);
+        String key = "raw " + url;
+        synchronized (cache) {
+            Cached c = cache.get(key);
+            if (c != null && c.at().plus(CACHE).isAfter(Instant.now())) {
+                return c.answer().found() ? c.answer().text() : null;
+            }
+        }
+        long started = System.currentTimeMillis();
+        Answer answer;
+        try {
+            answer = http.get().uri(URI.create(url)).header(HttpHeaders.USER_AGENT, "nextrole")
+                    .exchange((req, res) -> res.getStatusCode().value() < 300 ? new Answer(res.getStatusCode().value(), read(res.getBody()), null)
+                            : new Answer(404, null, null));
+        } catch (ResourceAccessException e) {
+            count(false, "network", started);
+            return null;
+        }
+        count(answer.found(), answer.found() ? null : "http_404", started);
+        synchronized (cache) {
+            cache.put(key, new Cached(Instant.now(), answer));
+        }
+        return answer.found() ? answer.text() : null;
     }
 
     /** The URL of the last page, from the Link header (GitHub's pagination), or null. */

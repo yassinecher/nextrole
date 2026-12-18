@@ -109,6 +109,9 @@ const TABS: Tab[] = ['a-relire', 'prevues', 'envoyees', 'ecartees', 'suivi', 're
             @switch (tab()) {
               @case ('a-relire') {
                 <div class="list">
+                  @if (recommended().length) {
+                    <p class="callout" style="margin: 0"><svg nrIcon="external"></svg><span><b>{{ recommended().length }} offre{{ recommended().length > 1 ? 's' : '' }} sans adresse e-mail</b> : {{ recommended().length > 1 ? 'elles ne peuvent pas partir' : 'elle ne peut pas partir' }} en automatique. Le CV et la lettre sont prêts : postulez vous-même depuis <a routerLink="/app/offres" [queryParams]="{ vue: 'recommandees' }">Offres › Recommandées</a>.</span></p>
+                  }
                   @if (ready().length > 1) {
                     <div class="bar">
                       <label class="check"><input type="checkbox" [checked]="picked().length === ready().length" [indeterminate]="picked().length > 0 && picked().length < ready().length" (change)="pickAll()" />Tout sélectionner</label>
@@ -156,7 +159,7 @@ const TABS: Tab[] = ['a-relire', 'prevues', 'envoyees', 'ecartees', 'suivi', 're
                 @if (skipped().length) {
                   <section class="card" aria-labelledby="h-skip" style="margin-top: 16px">
                     <h2 class="h16" id="h-skip">Passées par vous</h2>
-                    <div>@for (i of skipped(); track i.id) { <div class="lf"><div><b>{{ i.title }}</b> <span class="c-sec">· {{ i.company || 'Entreprise non précisée' }}</span></div><span class="c11 c-sec">{{ fmtDay(i.createdAt) }}</span></div> }</div>
+                    <div>@for (i of skipped(); track i.id) { <div class="lf"><div><b>{{ i.title }}</b> <span class="c-sec">· {{ i.company || 'Entreprise non précisée' }}</span></div><span class="c11 c-sec">{{ fmtDay(i.createdAt) }} @if (i.applicationId) { <button class="btn btn-ghost btn-sm" type="button" [disabled]="!!busy()" (click)="restore(i)">@if (busy() === i.id) { <span class="spin"></span> } Remettre en attente</button> }</span></div> }</div>
                   </section>
                 }
               }
@@ -252,7 +255,9 @@ export class AutoApply implements OnDestroy {
   protected readonly selected = signal<ReadonlySet<string>>(new Set());
 
   private readonly with = (...status: Item['status'][]) => this.items().filter((i) => status.includes(i.status));
-  protected readonly todo = computed(() => this.with('review', 'failed', 'sending'));
+  /** What can leave by e-mail; the offers without an address are recommendations, on the Offres page. */
+  protected readonly todo = computed(() => this.with('review', 'failed', 'sending').filter((i) => i.channel !== 'site'));
+  protected readonly recommended = computed(() => this.with('review', 'failed').filter((i) => i.channel === 'site'));
   protected readonly planned = computed(() => this.with('planned').sort((a, b) => (a.sendAt ?? '').localeCompare(b.sendAt ?? '')));
   protected readonly sent = computed(() => this.with('sent').sort((a, b) => (b.sentAt ?? '').localeCompare(a.sentAt ?? '')));
   protected readonly skipped = computed(() => this.with('skipped'));
@@ -495,6 +500,16 @@ export class AutoApply implements OnDestroy {
     this.pick(item, false);
   }
 
+  /** A skipped application waits again for the person's yes. */
+  protected restore(i: Item): Promise<void> {
+    return this.act(i.id, async () => {
+      const item = await this.api.post<Item>(`${API}/items/${i.id}/restore`);
+      this.items.update((all) => [item, ...all.filter((x) => x.id !== item.id)]);
+      this.toast.ok(item.channel === 'site' ? 'Sans adresse e-mail : elle est dans Offres › Recommandées.' : 'Remise en attente : relisez-la.');
+      this.show('a-relire');
+    });
+  }
+
   protected prepare(o: Left): Promise<void> {
     return this.act(o.jobId, async () => {
       const item = await this.api.post<Item>(`${API}/offers/${o.jobId}`);
@@ -519,7 +534,11 @@ export class AutoApply implements OnDestroy {
   protected lastText(): string {
     const v = this.view();
     if (!v?.lastResult || !v.lastRunAt) return 'La première recherche n’a pas encore eu lieu.';
-    return `Le ${fmtDateTime(v.lastRunAt)} : ${resultText(v.lastResult)}`;
+    const r = v.lastResult;
+    // Nothing new to answer: say when new offers come, so the person does not search again for nothing
+    const next = r.status === 'done' && !r.offers && v.nextOffersAt
+      ? ` Les sites d’emploi sont relus ${whenText(v.nextOffersAt)} : une recherche avant cette heure retrouve les mêmes offres.` : '';
+    return `Le ${fmtDateTime(v.lastRunAt)} : ${resultText(r)}${next}`;
   }
 
   protected ko(size: number): string {

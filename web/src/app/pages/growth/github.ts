@@ -6,9 +6,11 @@ import { fmtDay } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Toaster } from '../../core/toast';
 import { GrowthHead } from './growth';
-import { GithubAccount, GithubRepo, GithubReview, GithubView, PRIORITY_LABEL } from './model';
+import { GithubAccount, GithubAttached, GithubDeep, GithubRepo, GithubReview, GithubView, PRIORITY_LABEL } from './model';
 
 interface Edit { title: string; text: string; dates: string; tools: string[] }
+/** What the person keeps of a deep read: the ticked lines and the experience they go into. */
+interface Pick { entryId: string; lines: string[] }
 
 /** « Mes projets GitHub »: choose a repository, accept its project entry, have it reviewed. */
 @Component({
@@ -22,6 +24,9 @@ interface Edit { title: string; text: string; dates: string; tools: string[] }
     .tools label { flex-direction: row; align-items: center }
     textarea { height: auto; min-height: 64px; padding: 10px; font: inherit }
     ul { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px }
+    .line { display: flex; flex-direction: row !important; align-items: flex-start; gap: 8px }
+    .line input { margin-top: 3px }
+    select.input { height: 36px }
   `,
   template: `
     <main class="main">
@@ -63,10 +68,52 @@ interface Edit { title: string; text: string; dates: string; tools: string[] }
               <div class="row wrap">
                 <button class="btn btn-secondary btn-sm" type="button" [disabled]="!!busy()" (click)="open(r)">
                   @if (busy() === r.name + ':read') { <span class="spin"></span>Lecture… } @else { <svg nrIcon="plus"></svg>{{ r.proposalStatus === 'added' ? 'Voir' : 'Importer' }} }</button>
+                <button class="btn btn-secondary btn-sm" type="button" [disabled]="!!busy()" (click)="deep(r)">
+                  @if (busy() === r.name + ':deep') { <span class="spin"></span>Lecture du code… } @else { <svg nrIcon="search"></svg>Lire le code }</button>
                 <button class="btn btn-secondary btn-sm" type="button" [disabled]="!!busy()" (click)="review(r)">
                   @if (busy() === r.name + ':review') { <span class="spin"></span>Revue… } @else { <svg nrIcon="sparkle"></svg>Faire la revue }</button>
               </div>
             </div>
+
+            @if (busy() === r.name + ':deep') {
+              <p class="c11 c-sec" role="status">nextrole lit les fichiers de code du dépôt. Cela peut prendre une minute.</p>
+            }
+            @if (deeps()[r.name]; as d) {
+              <div class="box">
+                <b class="b13">Ce que le code montre</b>
+                <span class="c11 c-sec">{{ d.proof.title }}. Chaque ligne vient d’un fichier du dépôt. Cochez ce que vous voulez dans votre CV.</span>
+                @if (d.proof.note) { <p class="callout warn" role="status">{{ d.proof.note }}</p> }
+                @if (d.proof.contributors > 1) {
+                  <p class="callout warn" role="status">Projet en équipe ({{ d.proof.contributors }} personnes) : cochez seulement ce que vous avez fait vous-même.</p>
+                }
+                @for (l of d.proof.bullets; track l.text) {
+                  <label class="line b13"><input type="checkbox" [checked]="picked(r, l.text)" (change)="flip(r, l.text)" />
+                    <span>{{ l.text }} <span class="c11 c-sec">({{ l.file }})</span></span></label>
+                }
+                @if (d.proof.features.length) {
+                  <b class="c11">Autres choses que le code montre</b>
+                  @for (l of d.proof.features; track l.text) {
+                    <label class="line b13"><input type="checkbox" [checked]="picked(r, l.text)" (change)="flip(r, l.text)" />
+                      <span>{{ l.text }} <span class="c11 c-sec">({{ l.file }})</span></span></label>
+                  }
+                }
+                @if (!d.proof.bullets.length && !d.proof.features.length) {
+                  <p class="b13 c-sec">Le code lu ne montre pas encore de ligne sûre pour un CV.</p>
+                } @else if (!d.homes.length) {
+                  <p class="b13 c-sec">Ajoutez d’abord ce projet ou l’expérience où vous l’avez fait à votre profil (bouton « Importer »).</p>
+                } @else {
+                  <label class="c11">C’est le code de :
+                    <select class="input" [(ngModel)]="pick(r, d).entryId">
+                      @for (h of d.homes; track h.id) { <option [value]="h.id">{{ h.title }}{{ h.org ? ' · ' + h.org : '' }}</option> }
+                    </select></label>
+                  <div class="row">
+                    <button class="btn btn-primary btn-sm" type="button" [disabled]="!!busy() || !pick(r, d).lines.length" (click)="attach(r, d)">
+                      @if (busy() === r.name + ':attach') { <span class="spin"></span> } Ajouter à cette expérience</button>
+                    <span class="c11 c-sec">{{ pick(r, d).lines.length }} {{ pick(r, d).lines.length > 1 ? 'lignes cochées' : 'ligne cochée' }}</span>
+                  </div>
+                }
+              </div>
+            }
 
             @if (views()[r.name]; as v) {
               @if (v.proposalStatus === 'offered') {
@@ -140,6 +187,8 @@ export class GrowthGithub {
   protected readonly error = signal('');
   protected readonly busy = signal<string | null>(null);
   private readonly edits = new Map<string, Edit>();
+  protected readonly deeps = signal<Record<string, GithubDeep>>({});
+  private readonly picks = new Map<string, Pick>();
 
   constructor() {
     void this.load();
@@ -192,6 +241,56 @@ export class GrowthGithub {
   protected toggle(v: GithubView, tool: string): void {
     const e = this.edit(v);
     e.tools = e.tools.includes(tool) ? e.tools.filter((t) => t !== tool) : [...e.tools, tool];
+  }
+
+  /** The lines for a CV are ticked at first, the other findings are not; the likeliest experience is chosen. */
+  protected pick(r: GithubRepo, d: GithubDeep): Pick {
+    let p = this.picks.get(r.name);
+    if (!p) {
+      p = { entryId: (d.homes.find((h) => h.best) ?? d.homes[0])?.id ?? '', lines: d.proof.bullets.map((b) => b.text) };
+      this.picks.set(r.name, p);
+    }
+    return p;
+  }
+
+  protected picked(r: GithubRepo, line: string): boolean {
+    return this.picks.get(r.name)?.lines.includes(line) ?? false;
+  }
+
+  protected flip(r: GithubRepo, line: string): void {
+    const d = this.deeps()[r.name];
+    if (!d) {
+      return;
+    }
+    const p = this.pick(r, d);
+    p.lines = p.lines.includes(line) ? p.lines.filter((l) => l !== line) : [...p.lines, line];
+  }
+
+  protected async deep(r: GithubRepo): Promise<void> {
+    this.busy.set(`${r.name}:deep`);
+    try {
+      const d = await this.api.post<GithubDeep>(this.url(r, 'deep'));
+      this.picks.delete(r.name);
+      this.deeps.update((all) => ({ ...all, [r.name]: d }));
+    } catch (e) {
+      this.toaster.error(messageOf(e));
+    } finally {
+      this.busy.set(null);
+    }
+  }
+
+  protected async attach(r: GithubRepo, d: GithubDeep): Promise<void> {
+    const p = this.pick(r, d);
+    this.busy.set(`${r.name}:attach`);
+    try {
+      const done = await this.api.post<GithubAttached>(this.url(r, 'attach'), { entryId: p.entryId, lines: p.lines });
+      this.toaster.ok(done.added === 0 ? `Ces lignes étaient déjà dans « ${done.title} ».`
+        : `${done.added > 1 ? done.added + ' lignes ajoutées' : 'Une ligne ajoutée'} à « ${done.title} »` + (done.inCv ? ' et à votre CV principal.' : '.'));
+    } catch (e) {
+      this.toaster.error(messageOf(e));
+    } finally {
+      this.busy.set(null);
+    }
   }
 
   protected passed(w: GithubReview): number {

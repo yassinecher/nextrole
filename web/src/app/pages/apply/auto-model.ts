@@ -20,6 +20,8 @@ export interface AutoView {
   missing: ('gmail' | 'cv' | 'cv_pdf' | 'keywords')[]; running: boolean; lastRunAt: string | null; lastResult: RunResult | null;
   nextRunAt: string | null; waiting: number; planned: number; suggested: { keywords: string[]; cities: string[] };
   jobs: { id: string; title: string; keywords: string[] }[];
+  /** When the job boards are read next: a search before finds the same offers. */
+  nextOffersAt?: string | null;
 }
 
 export interface OfferContact {
@@ -30,10 +32,14 @@ export interface OfferContact {
 export interface Item {
   type: 'offer' | 'spontaneous'; id: string; jobId: string | null; applicationId: string | null; channel: 'mail' | 'site'; title: string; company: string;
   url: string | null; to: string | null; subject: string | null; body: string; letter: string | null; checkWords: string[];
-  score: number | null; fit: { why?: string | null; matched?: string[]; missing?: string[]; experience?: Compared | null } | null; contact: OfferContact | null;
+  score: number | null; fit: { why?: string | null; matched?: string[]; missing?: string[]; experience?: Compared | null; quality?: Quality | null } | null; contact: OfferContact | null;
   status: 'review' | 'planned' | 'sending' | 'sent' | 'failed' | 'skipped'; error: string | null; createdAt: string;
   approvedAt: string | null; sendAt: string | null; sentAt: string | null; bounced: string[];
+  /** « Retravailler avec l’IA »: the person's requests and the AI's answers. */
+  talk?: TalkLine[] | null;
 }
+
+export interface TalkLine { role: 'user' | 'assistant'; text: string; at: string; parts?: 'cv' | 'letter' | 'both' | 'none' }
 
 export interface Left {
   jobId: string; title: string; company: string | null; location: string | null; url: string; source: string; reason: string;
@@ -86,7 +92,7 @@ export const STOPPED: Record<string, string> = {
   gmail_google_limit: 'Gmail limite vos envois pour l’instant.',
   gmail_not_open: 'L’envoi par Gmail n’est pas encore ouvert sur nextrole.',
   quota_reached: 'Votre limite d’IA est atteinte pour l’instant.',
-  ai_unavailable: 'L’IA ne répondait pas. Nouvel essai bientôt.',
+  ai_unavailable: 'L’IA ne répondait pas, rien n’a été préparé avec elle. Relancez dans quelques minutes.',
   no_cv: 'Votre CV n’est pas encore créé.',
   cv_pdf: 'Votre CV en PDF manque.',
   keywords: 'Choisissez au moins un métier.',
@@ -115,10 +121,13 @@ export const NOT_SENT: Record<string, string> = {
   unconfirmed: 'Envoi non confirmé. Regardez vos messages envoyés dans Gmail avant de recommencer.',
 };
 
+/** The score of the CV and the letter, measured before they leave; left: what is still to make better. */
+export interface Quality { cv: number; letter: number; left: { part: string; text: string }[] }
+
 /** Why an offer was left aside. */
 export const LEFT: Record<string, string> = {
-  student: 'Stage ou PFE', title_excluded: 'Mot exclu', contract: 'Contrat', hours: 'Temps de travail', mode: 'Lieu de travail',
-  place: 'Ville', years: 'Expérience', language: 'Langue', skills: 'Compétences', ai: 'Contenu du poste', company: 'Même entreprise',
+  student: 'Stage ou PFE', title: 'Autre métier', title_excluded: 'Mot exclu', contract: 'Contrat', hours: 'Temps de travail', mode: 'Lieu de travail',
+  place: 'Ville', years: 'Expérience', level: 'Poste trop senior', language: 'Langue', skills: 'Compétences', ai: 'Contenu du poste', company: 'Même entreprise',
   duplicate: 'Déjà postulé', no_contact: 'Pas d’adresse',
 };
 

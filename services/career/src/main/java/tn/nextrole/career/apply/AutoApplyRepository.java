@@ -76,7 +76,7 @@ class AutoApplyRepository {
     record Item(UUID id, UUID userId, UUID jobId, UUID applicationId, String channel, String title, String company, String companyKey, String url,
                 String to, String subject, String body, String letter, List<String> checkWords, Integer score, JsonNode fit, JsonNode contact,
                 String status, String error, OffsetDateTime createdAt, OffsetDateTime approvedAt, OffsetDateTime sendAt, OffsetDateTime sentAt,
-                List<String> bounced, String type) {
+                List<String> bounced, String type, JsonNode talk) {
 
         /** True while its address is one a mail already came back from. */
         boolean toAnotherAddress() {
@@ -113,7 +113,7 @@ class AutoApplyRepository {
             + "cv_pdf_at, running_since, last_run_on, last_run_at, last_result::text as last_result";
     private static final String ITEM = "id, user_id, job_id, application_id, channel, title, company, company_key, url, to_email, subject, body, letter, "
             + "check_words::text as check_words, score, fit::text as fit, contact::text as contact, status, error, created_at, approved_at, "
-            + "send_at, sent_at, bounced, type";
+            + "send_at, sent_at, bounced, type, talk::text as talk";
     /** A run that started this long ago has died (a restart): it can be taken again. */
     private static final String RUN_IS_FREE = "(running_since is null or running_since < now() - interval '30 minutes')";
 
@@ -339,6 +339,12 @@ class AutoApplyRepository {
         return jdbc.sql("select " + ITEM + " from career.auto_apply_items where id = ?").param(id).query(this::toItem).optional();
     }
 
+    /** The queued mail of one application of « Candidatures », if it has one. */
+    Optional<Item> ofApplication(UUID applicationId) {
+        return jdbc.sql("select " + ITEM + " from career.auto_apply_items where application_id = ? order by created_at desc limit 1")
+                .param(applicationId).query(this::toItem).optional();
+    }
+
     /** The mail as the person left it; false when it already left. */
     boolean write(UUID id, String to, String subject, String body, String letter, List<String> checkWords, JsonNode contact) {
         return jdbc.sql("update career.auto_apply_items set to_email = ?, subject = ?, body = ?, letter = ?, check_words = cast(? as jsonb), "
@@ -347,12 +353,40 @@ class AutoApplyRepository {
                 .update() == 1;
     }
 
+    /** The score of the CV and the letter, kept in its fit. */
+    void quality(UUID id, JsonNode quality) {
+        jdbc.sql("update career.auto_apply_items set fit = jsonb_set(coalesce(fit, '{}'::jsonb), '{quality}', cast(? as jsonb)) where id = ?")
+                .params(text(quality), id).update();
+    }
+
+    /** The conversation of « Retravailler avec l’IA » for one application. */
+    void talked(UUID id, JsonNode talk) {
+        jdbc.sql("update career.auto_apply_items set talk = cast(? as jsonb) where id = ?").params(text(talk), id).update();
+    }
+
+    /** What the letter states that the CV does not show, measured again (the person confirmed a fact). */
+    void checked(UUID id, List<String> checkWords) {
+        jdbc.sql("update career.auto_apply_items set check_words = cast(? as jsonb) where id = ?").params(list(checkWords), id).update();
+    }
+
     /** Written again with what the person added to their profile: it waits for their yes, even when it was planned. */
     boolean remade(UUID id, String subject, String body, String letter, List<String> checkWords, JsonNode fit) {
         return jdbc.sql("update career.auto_apply_items set subject = ?, body = ?, letter = ?, check_words = cast(? as jsonb), fit = cast(? as jsonb), "
                         + "status = 'review', send_at = null, approved_at = null, error = case when error = 'check_address' then error end "
                         + "where id = ? and status in ('review', 'failed', 'planned')")
                 .params(subject, body, letter, list(checkWords), text(fit), id)
+                .update() == 1;
+    }
+
+    /**
+     * The letter changed in « Candidatures »: the queued mail carries it too, and waits for a new yes. A site item keeps the
+     * letter as its text.
+     */
+    boolean newLetter(UUID applicationId, String letter, List<String> checkWords) {
+        return jdbc.sql("update career.auto_apply_items set letter = ?, body = case when channel = 'site' then ? else body end, "
+                        + "check_words = cast(? as jsonb), status = 'review', send_at = null, approved_at = null "
+                        + "where application_id = ? and status in ('review', 'failed', 'planned') and letter is distinct from ?")
+                .params(letter, letter, list(checkWords), applicationId, letter)
                 .update() == 1;
     }
 
@@ -481,6 +515,15 @@ class AutoApplyRepository {
         return jdbc.sql("select count(distinct user_id) from career.auto_apply_items where ? = any(bounced)").param(email).query(Integer.class).single();
     }
 
+    /** « Remettre en attente »: a skipped application waits again; without an address to keep, on the offer's page. */
+    boolean restore(UUID id, boolean keepAddress) {
+        return jdbc.sql("update career.auto_apply_items set status = 'review', decided_at = null, error = null, send_at = null, "
+                        + "channel = case when ? then channel else 'site' end, to_email = case when ? then to_email else null end "
+                        + "where id = ? and status = 'skipped'")
+                .param(keepAddress).param(keepAddress).param(id)
+                .update() == 1;
+    }
+
     boolean skip(UUID id) {
         return jdbc.sql("update career.auto_apply_items set status = 'skipped', decided_at = now(), error = null, send_at = null "
                         + "where id = ? and status in ('review', 'failed', 'planned')")
@@ -590,7 +633,8 @@ class AutoApplyRepository {
                 rs.getString("letter"), strings(rs.getString("check_words")), (Integer) rs.getObject("score"), tree(rs.getString("fit")),
                 tree(rs.getString("contact")), rs.getString("status"), rs.getString("error"), rs.getObject("created_at", OffsetDateTime.class),
                 rs.getObject("approved_at", OffsetDateTime.class), rs.getObject("send_at", OffsetDateTime.class),
-                rs.getObject("sent_at", OffsetDateTime.class), List.of((String[]) rs.getArray("bounced").getArray()), rs.getString("type"));
+                rs.getObject("sent_at", OffsetDateTime.class), List.of((String[]) rs.getArray("bounced").getArray()), rs.getString("type"),
+                tree(rs.getString("talk")));
     }
 
     private JsonNode tree(String text) {

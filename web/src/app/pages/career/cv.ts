@@ -12,7 +12,7 @@ import { CvDesignPanel } from './cv-design';
 import { CvPreview } from './cv-sheet';
 import { designOf } from './cv-templates';
 import {
-  CvItem, CvSection, CvTree, CvVersion, CvView, Lang, SectionType, Text, clone,
+  CvBullet, CvItem, CvSection, CvTree, CvVersion, CvView, Lang, SectionType, Text, clone,
   missing, pick, plain, rid, side, withSide,
 } from './model';
 import { ProfileTabs } from './profile';
@@ -132,6 +132,7 @@ abstract class CvBase {
   imports: [FormsModule, RouterLink, Icon, Modal, Confirm, ProfileTabs, BiField, CvPreview, CvChat],
   styleUrl: '../../../design/boards/S05-my-cv.css',
   styles: `
+    .keep.on { color: var(--text-brand); background: var(--bg-brand-soft) }
     .edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start }
     .edl, .edb, .edr { display: flex; flex-direction: column; gap: 14px; min-width: 0 }
     .edr { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; scrollbar-width: thin; padding: 2px }
@@ -274,7 +275,10 @@ abstract class CvBase {
                         }
                         @if (s.type === 'jobs' || s.type === 'projects') {
                           @for (b of i.bullets ?? []; track b.id; let bi = $index) {
-                            <nr-bi [lang]="lang()" [area]="true" [label]="'Point ' + (bi + 1)" [(text)]="b.text" (textChange)="touch()">
+                            <nr-bi [lang]="lang()" [area]="true" [label]="'Point ' + (bi + 1) + (b.keep ? ' · gardé dans chaque CV' : '')" [(text)]="b.text" (textChange)="touch()">
+                              <button class="ib ib-ghost ib-sm keep" type="button" [class.on]="b.keep" [attr.aria-pressed]="!!b.keep"
+                                      [attr.aria-label]="b.keep ? 'Ne plus garder ce point dans chaque CV par offre' : 'Garder ce point dans chaque CV par offre'"
+                                      [title]="b.keep ? 'Gardé dans chaque CV par offre' : 'Garder dans chaque CV par offre'" (click)="toggleKeep(b)"><svg nrIcon="pin"></svg></button>
                               <button class="ib ib-ghost ib-sm" type="button" aria-label="Monter le point" [disabled]="bi === 0" (click)="move(i.bullets!, bi, -1)"><svg nrIcon="chevron-up"></svg></button>
                               <button class="ib ib-ghost ib-sm" type="button" aria-label="Retirer le point" (click)="removeBullet(i, bi)"><svg nrIcon="trash"></svg></button>
                             </nr-bi>
@@ -581,6 +585,16 @@ export class CvPage extends CvBase {
 
   protected addBullet(i: CvItem): void {
     (i.bullets ??= []).push({ id: rid(), text: { fr: '', en: '' } });
+    this.touch();
+  }
+
+  /** A kept line goes into every CV made for an offer, even when the offer does not ask for it. */
+  protected toggleKeep(b: CvBullet): void {
+    if (b.keep) {
+      delete b.keep;
+    } else {
+      b.keep = true;
+    }
     this.touch();
   }
 

@@ -40,7 +40,19 @@ export function whenText(at: string): string {
     .to { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font: 400 13px/18px var(--font); }
     .to b { overflow-wrap: anywhere; }
     .letter { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 12px 14px; max-height: 280px; overflow: auto; border-radius: var(--r-md); background: var(--bg-subtle); font: 400 13px/20px var(--font); }
-    .form, .more { display: flex; flex-direction: column; gap: 14px; padding-top: 12px; border-top: 1px solid var(--border-default); }
+    .form, .more, .talk { display: flex; flex-direction: column; gap: 14px; padding-top: 12px; border-top: 1px solid var(--border-default); }
+    .talk { gap: 10px; }
+    .checks { margin: 0; align-items: flex-start; }
+    .checks ul { margin: 6px 0 0; padding-left: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+    .checks li { display: inline-flex; align-items: center; gap: 6px; }
+    .quality { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .quality ul { flex-basis: 100%; margin: 2px 0 0; padding-left: 18px; }
+    .msgs { display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow: auto; }
+    .msg { max-width: 85%; padding: 8px 12px; border-radius: var(--r-md); font: 400 13px/19px var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .msg.me { align-self: flex-end; background: var(--bg-brand-subtle, var(--bg-success)); }
+    .msg.ai { align-self: flex-start; background: var(--bg-subtle); }
+    .msg .c11 { display: block; margin-top: 4px; }
+    .ideas { display: flex; flex-wrap: wrap; gap: 6px; }
   `,
   template: `
     @let i = item();
@@ -70,14 +82,28 @@ export function whenText(at: string): string {
           </div>
         }
         @if ((i.fit?.experience?.asked ?? 0) > 0) { <nr-experience [compared]="i.fit!.experience!" /> }
+        @if (i.fit?.quality; as q) {
+          <div class="quality" role="group" aria-label="Qualité de la candidature">
+            <span class="badge" [class.bd-s]="q.cv >= 90" [class.bd-w]="q.cv < 90">CV pour ce poste : {{ q.cv }}&nbsp;%</span>
+            <span class="badge" [class.bd-s]="q.letter >= 90" [class.bd-w]="q.letter < 90">Lettre : {{ q.letter }}&nbsp;%</span>
+            @if (q.left.length) {
+              <ul class="c12 c-sec">@for (p of q.left.slice(0, 4); track p.text) { <li>{{ p.text }}</li> }</ul>
+            }
+          </div>
+        }
         @if (i.checkWords.length) {
-          <p class="callout warn" style="margin: 0" role="note"><svg nrIcon="eye"></svg><span>À vérifier, votre CV ne le dit pas : <b>{{ i.checkWords.join(', ') }}</b></span></p>
+          <div class="callout warn checks" role="note"><svg nrIcon="eye"></svg>
+            <div><span>À vérifier, votre CV ne le dit pas. Si c’est vrai, dites-le : il ne sera plus signalé.</span>
+              <ul>@for (w of i.checkWords; track w) {
+                <li><b>{{ w }}</b>@if (['review', 'failed', 'planned'].includes(i.status) && !w.includes('(')) { <button class="btn btn-ghost btn-sm" type="button" [disabled]="!!busy()" (click)="confirm(w)"><svg nrIcon="check" class="ic-12"></svg>C’est vrai pour moi</button> }</li>
+              }</ul></div>
+          </div>
         }
         @if (i.channel === 'mail') {
           <span class="to"><svg nrIcon="mail" class="ic-14 c-sec"></svg><b>{{ i.to }}</b>
             <span class="c11 c-sec">@switch (i.contact?.source) { @case ('offer') { donnée par l’offre } @case ('site') { trouvée sur <a [href]="i.contact!.url" target="_blank" rel="noopener noreferrer">le site de l’entreprise</a> } @case ('web') { lue sur <a [href]="i.contact!.url" target="_blank" rel="noopener noreferrer">une page publique</a> } @case ('person') { écrite par vous } }</span></span>
         } @else {
-          <p class="callout" style="margin: 0"><svg nrIcon="external"></svg><span>Pas d’adresse publique pour cette offre. Postulez sur son site : la lettre et le CV sont prêts.</span></p>
+          <p class="callout" style="margin: 0"><svg nrIcon="external"></svg><span><b>Recommandée, pas automatique :</b> cette offre n’a pas d’adresse e-mail publique. Ouvrez-la et cliquez « Postuler » sur son site : la lettre et le CV sont prêts.</span></p>
           @if (i.company && ['review', 'failed'].includes(i.status)) { <nr-own-address [company]="i.company" label="Écrire l’e-mail" [working]="busy() === 'address'" [blocked]="!!busy()" (use)="address($event)" /> }
         }
       }
@@ -108,7 +134,43 @@ export function whenText(at: string): string {
         </div>
       }
 
+      @if (talking() && i.applicationId && ['review', 'failed', 'planned'].includes(i.status)) {
+        <section class="talk" [attr.aria-label]="'Retravailler avec l’IA : ' + i.title">
+          <b class="b13">Retravailler avec l’IA</b>
+          <span class="c11 c-sec">Dites ce que vous voulez changer. L’IA refait le CV, la lettre ou l’e-mail, sans rien inventer. Rien ne part avant votre accord.</span>
+          @if (i.talk?.length) {
+            <div class="msgs" role="log" aria-live="polite">
+              @for (m of i.talk!; track $index) {
+                <div class="msg" [class.me]="m.role === 'user'" [class.ai]="m.role === 'assistant'">{{ m.text }}
+                  @if (m.role === 'assistant' && m.parts && m.parts !== 'none') { <span class="c11 c-sec">{{ PARTS[m.parts] }}</span> }</div>
+              }
+            </div>
+          }
+          @if (busy() === 'talk') {
+            <span class="row b13 c-sec" style="gap: 8px" role="status"><span class="spin"></span>L’IA refait votre candidature… environ une minute.</span>
+          } @else {
+            @if (!i.talk?.length) {
+              <div class="ideas">@for (t of IDEAS; track t) { <button class="chip" type="button" (click)="ask = t">{{ t }}</button> }</div>
+            }
+            <label class="field"><span class="lbl">Votre demande</span><span class="input area"><textarea rows="3" [(ngModel)]="ask" [name]="'t' + i.id" maxlength="1000"
+              placeholder="Ex. : mettez Spring Boot en avant, une lettre plus courte, un ton plus direct…" (keydown.control.enter)="talk()"></textarea></span></label>
+            <span class="row wrap" style="gap: 8px">
+              <button class="btn btn-primary btn-sm" type="button" [disabled]="!!busy() || !ask.trim()" (click)="talk()"><svg nrIcon="send"></svg>Envoyer à l’IA</button>
+              <button class="btn btn-ghost btn-sm" type="button" (click)="talking.set(false)">Fermer</button>
+            </span>
+          }
+        </section>
+      }
+
       <div class="row wrap" style="gap: 8px">
+        @if (i.applicationId && ['review', 'failed', 'planned'].includes(i.status) && !talking()) {
+          @if (i.fit?.quality; as q) {
+            @if (q.cv < 90 || q.letter < 90) {
+              <button class="btn btn-secondary btn-sm" type="button" [disabled]="!!busy()" (click)="polish()"><svg nrIcon="sparkle"></svg>{{ busy() === 'polish' ? 'Amélioration…' : 'Améliorer jusqu’à 90 %' }}</button>
+            }
+          }
+          <button class="btn btn-secondary btn-sm" type="button" (click)="talking.set(true)"><svg nrIcon="message"></svg>Retravailler avec l’IA</button>
+        }
         @if (i.type !== 'spontaneous' && i.applicationId && ['review', 'failed'].includes(i.status)) {
           <button class="btn btn-ghost btn-sm" type="button" [attr.aria-expanded]="asking()" (click)="asking.set(!asking())"><svg nrIcon="message"></svg>{{ asking() ? 'Fermer les questions' : 'Renforcer ma candidature' }}</button>
         }
@@ -179,6 +241,11 @@ export class AutoItem {
   protected readonly stale = signal(false);
   protected readonly busy = signal<string | null>(null);
   protected edit = { to: '', subject: '', body: '', letter: '' };
+  /** « Retravailler avec l’IA »: open, and the request being written. */
+  protected readonly talking = signal(false);
+  protected ask = '';
+  protected readonly PARTS: Record<string, string> = { cv: 'CV refait', letter: 'Lettre et e-mail refaits', both: 'CV, lettre et e-mail refaits' };
+  protected readonly IDEAS = ['Une lettre plus courte', 'Un ton plus direct', 'Mettez en avant ce que l’offre demande', 'Plus de mots-clés de l’offre dans le CV'];
   protected readonly pending = computed(() => ['review', 'failed', 'planned', 'sending'].includes(this.item().status));
 
   protected get files(): string {
@@ -247,6 +314,41 @@ export class AutoItem {
       this.stale.set(false);
       this.saved.emit(i);
       this.toast.ok('La candidature est refaite. Relisez-la.');
+    });
+  }
+
+  /** The person's request: the AI makes the application again, which then waits for their yes. */
+  protected talk(): Promise<void> {
+    const text = this.ask.trim();
+    if (!text) return Promise.resolve();
+    return this.run('talk', async () => {
+      const i = await this.api.post<Item>(`${API}/items/${this.item().id}/talk`, { text });
+      this.ask = '';
+      this.take(i);
+      this.saved.emit(i);
+      this.toast.ok('C’est refait. Relisez, puis approuvez.');
+    });
+  }
+
+  /** « C’est vrai pour moi »: the word joins the person's skills and is no longer marked. */
+  protected confirm(word: string): Promise<void> {
+    return this.run('confirm', async () => {
+      const i = await this.api.post<Item>(`${API}/items/${this.item().id}/confirm`, { word });
+      this.take(i);
+      this.saved.emit(i);
+      this.toast.ok('C’est noté dans vos compétences. Ce mot ne sera plus signalé.');
+    });
+  }
+
+  /** « Améliorer jusqu’à 90 % »: the CV and the letter are made again, the best version stays. */
+  protected polish(): Promise<void> {
+    return this.run('polish', async () => {
+      const i = await this.api.post<Item>(`${API}/items/${this.item().id}/polish`, {});
+      this.take(i);
+      this.saved.emit(i);
+      const q = i.fit?.quality;
+      this.toast.ok(q && q.cv >= 90 && q.letter >= 90 ? 'Le CV et la lettre sont à 90 % ou plus. Relisez, puis approuvez.'
+        : 'C’est la meilleure version trouvée. Relisez, puis approuvez.');
     });
   }
 

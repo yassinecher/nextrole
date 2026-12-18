@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Api, messageOf } from '../../core/api';
 import { Icon } from '../../core/icons';
+import { Toaster } from '../../core/toast';
 
 /** « Trouver une entreprise »: by its name, with or without an offer in nextrole. Its public site is read, then its page opens. */
 @Component({
@@ -16,7 +17,7 @@ import { Icon } from '../../core/icons';
   template: `
     <section class="card" [attr.aria-label]="heading()">
       <div><h2 class="h16">{{ heading() }}</h2>
-        <p class="b13 c-sec" style="margin: 2px 0 0">Elle vous plaît mais n’a pas d’offre pour vous ? Nous lisons son site et cherchons l’adresse qui reçoit les candidatures.</p></div>
+        <p class="b13 c-sec" style="margin: 2px 0 0">Écrivez son nom. Si les sites d’emploi n’ont pas ses offres, nous les cherchons sur son propre site, avec l’adresse qui reçoit les candidatures.</p></div>
       <form (ngSubmit)="look()">
         <label class="field"><span class="lbl">Nom de l’entreprise</span>
           <span class="input"><input type="text" name="company" [(ngModel)]="name" maxlength="120" placeholder="Vermeg" autocomplete="off" [readonly]="busy()" /></span></label>
@@ -29,8 +30,9 @@ import { Icon } from '../../core/icons';
 export class CompanyLook {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
+  private readonly toast = inject(Toaster);
 
-  readonly heading = input('Écrire à une entreprise');
+  readonly heading = input('Ajouter une entreprise');
   protected name = '';
   protected readonly busy = signal(false);
   protected readonly error = signal('');
@@ -40,7 +42,8 @@ export class CompanyLook {
     this.busy.set(true);
     this.error.set('');
     try {
-      const c = await this.api.post<{ slug: string }>('/api/career/companies/look', { name: this.name.trim() });
+      const c = await this.api.post<{ slug: string; looked?: { found: number; added: number } | null }>('/api/career/companies/look', { name: this.name.trim() });
+      if (c.looked) this.toast.ok(c.looked.found ? `${c.looked.found} offre${c.looked.found > 1 ? 's' : ''} trouvée${c.looked.found > 1 ? 's' : ''} sur son site` : 'Aucune offre publiée sur son site pour l’instant.');
       void this.router.navigate(['/app/entreprises', c.slug]);
     } catch (e) {
       this.error.set(messageOf(e));

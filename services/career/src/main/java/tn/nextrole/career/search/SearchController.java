@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import tn.nextrole.career.apply.ApplicationService;
+import tn.nextrole.career.path.PathService;
 import tn.nextrole.platform.security.ActorContext;
 
 /** The offers of the deep search for the candidate (S02, S25) and its runs for the admin (S19). */
@@ -19,8 +20,10 @@ class SearchController {
     private final SearchService search;
     private final ApplicationService applications;
     private final Insights insights;
+    private final PathService paths;
 
-    SearchController(SearchService search, ApplicationService applications, Insights insights) {
+    SearchController(SearchService search, ApplicationService applications, Insights insights, PathService paths) {
+        this.paths = paths;
         this.search = search;
         this.applications = applications;
         this.insights = insights;
@@ -58,7 +61,12 @@ class SearchController {
                         SearchService.EXPERIENCE.contains(exp) ? exp : "", salary,
                         java.util.List.of("fr", "en", "ar").contains(lang) ? lang : "", relocation, sponsorship,
                         skill.length() > 40 ? "" : skill.strip()));
-        return search.forCandidate(me, filters, offset, size, applications.appliedJobs(me));
+        java.util.List<String> wanted = new java.util.ArrayList<>();
+        paths.wanted(me).forEach(w -> {
+            wanted.add(w.title());
+            wanted.addAll(w.keywords());
+        });
+        return search.forCandidate(me, filters, offset, size, applications.appliedJobs(me), wanted);
     }
 
     /** The AI's summary and « pourquoi elle vous va » for one offer: asked once, then kept (lot F). */

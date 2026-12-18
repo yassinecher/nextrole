@@ -119,6 +119,10 @@ public final class CvTree {
                             ObjectNode bullet = bullets.addObject();
                             bullet.put("id", id(b, ids));
                             bullet.set("text", t);
+                            // The person's own pin: this line goes into every CV made for an offer
+                            if (b.path("keep").asBoolean(false)) {
+                                bullet.put("keep", true);
+                            }
                         }
                     }
                 }

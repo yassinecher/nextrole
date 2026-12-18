@@ -43,6 +43,7 @@ class GithubFlowTest extends ServiceIntegrationTest {
 
     private static final List<JsonNode> AI_CALLS = new CopyOnWriteArrayList<>();
     private static final List<String> GITHUB_CALLS = new CopyOnWriteArrayList<>();
+    private static final List<String> RAW_CALLS = new CopyOnWriteArrayList<>();
     private static final Map<String, String> LINKED = new ConcurrentHashMap<>();
     private static volatile String review = "{}";
     private static volatile boolean aiDown;
@@ -56,6 +57,7 @@ class GithubFlowTest extends ServiceIntegrationTest {
         registry.add("nextrole.career.account-url", () -> base);
         registry.add("career.github.api-url", () -> base + "/gh");
         registry.add("career.github.min-interval-ms", () -> "0");
+        registry.add("career.github.raw-url", () -> base + "/raw");
         registry.add("GITHUB_CLIENT_ID", () -> "");
         registry.add("GITHUB_CLIENT_SECRET", () -> "");
         registry.add("GITHUB_TOKEN", () -> "");
@@ -74,6 +76,61 @@ class GithubFlowTest extends ServiceIntegrationTest {
     JdbcClient jdbc;
     @Autowired
     List<EventHandler> handlers;
+
+    /** « Lire le code » : the code of the files that tell most is read, and the lines ticked go into one experience and its CV item. */
+    @Test
+    @Order(0)
+    void theCodeOfARepositoryGoesIntoAnExperience() {
+        UUID yas = UUID.randomUUID();
+        String token = bearer(yas, "candidate", "career", "ai");
+        LINKED.put(yas.toString(), "98765");
+        String entry = UUID.randomUUID().toString();
+        var saved = put("/api/career/profile", JSON.readTree("""
+                {"target":"Développeur Java","entries":[{"id":"%s","kind":"job","title":"Développeur Java","org":"Stock Lina","dates":"2024",
+                  "text":"Une application de stock.","bullets":["Écrit une API REST"],"tools":["Java"]}]}""".formatted(entry)), token);
+        assertThat(saved.statusCode()).as(saved.body()).isEqualTo(200);
+        rls.asSystem(() -> jdbc.sql("insert into career.cvs (user_id, name, tree, is_primary) values (?, 'Mon CV', cast(? as jsonb), true)")
+                .params(yas, """
+                        {"header":{"name":"Y"},"sections":[{"id":"experience","type":"jobs","title":{"fr":"Expériences"},
+                          "items":[{"id":"%s","title":{"fr":"Développeur Java"},"bullets":[{"id":"b1","text":{"fr":"Écrit une API REST"}}]}]}]}""".formatted(entry))
+                .update());
+        String line = "Développé un agent IA qui choisit les outils du stock avec OpenRouter";
+        review = """
+                {"title":"Suivi du stock d’un magasin","summary":"Une application de stock.","architecture":"","planned":[],
+                 "features":[{"text":"Un agent IA qui choisit un outil du stock","file":"src/ai/StockAgent.java"}],
+                 "bullets":[{"text":"%s","file":"src/ai/StockAgent.java"},{"text":"Développé un moteur Kubernetes maison","file":"src/Main.java"}]}"""
+                .formatted(line);
+        AI_CALLS.clear();
+        var read = post("/api/career/github/repos/gestion-stock/deep", Map.of(), token);
+        assertThat(read.statusCode()).as(read.body()).isEqualTo(200);
+        JsonNode d = read(read);
+        assertThat(d.get("proof").get("bullets").toString()).as("OpenRouter is in the code read").contains(line).doesNotContain("Kubernetes");
+        assertThat(d.get("homes").get(0).get("id").asString()).isEqualTo(entry);
+        assertThat(d.get("homes").get(0).get("best").asBoolean()).isTrue();
+        assertThat(RAW_CALLS).contains("/lina-dev/gestion-stock/main/src/ai/StockAgent.java");
+        assertThat(GITHUB_CALLS).noneMatch(c -> c.contains("StockAgent"));
+        assertThat(AI_CALLS).hasSize(3);
+        assertThat(AI_CALLS.toString()).contains("EXTRAITS DE CODE", "OpenRouter", "MODULES").doesNotContain("s3cr3t", "lina@example.com", "import java.util");
+        assertThat(profile(token)).doesNotContain(line);
+        assertThat(read(get("/api/career/github/repos/gestion-stock/deep", token)).get("proof").get("bullets").toString()).contains(line);
+
+        String attach = "/api/career/github/repos/gestion-stock/attach";
+        assertThat(post(attach, Map.of("entryId", entry, "lines", List.of("Dirigé une équipe de 40 personnes")), token).statusCode())
+                .as("only what the code proved").isEqualTo(400);
+        assertThat(post(attach, Map.of("entryId", UUID.randomUUID().toString(), "lines", List.of(line)), token).statusCode()).isEqualTo(404);
+        for (int i = 0; i < 2; i++) {
+            var done = post(attach, Map.of("entryId", entry, "lines", List.of(line)), token);
+            assertThat(done.statusCode()).as(done.body()).isEqualTo(200);
+            assertThat(read(done).get("added").asInt()).isEqualTo(1 - i);
+            assertThat(read(done).get("inCv").asBoolean()).isTrue();
+        }
+        assertThat(profile(token)).contains(line, "https://github.com/lina-dev/gestion-stock", "Spring Boot");
+        String tree = rls.asSystem(() -> jdbc.sql("select tree::text from career.cvs where user_id = ?").param(yas).query(String.class).single());
+        assertThat(tree.split(line, -1)).hasSize(2);
+        assertThat(tree).contains("Écrit une API REST");
+        assertThat(post("/api/career/github/repos/gestion-stock/attach", Map.of("entryId", entry, "lines", List.of(line)),
+                bearer(UUID.randomUUID(), "candidate", "career", "ai")).statusCode()).as("someone else").isEqualTo(404);
+    }
 
     @Test
     @Order(2) // ends with GitHub refusing more calls, which the shared client remembers
@@ -271,6 +328,61 @@ class GithubFlowTest extends ServiceIntegrationTest {
         }
     }
 
+    @Test
+    @Order(4)
+    void theReportOfAProjectGoesIntoAnExperience() throws java.io.IOException {
+        UUID sam = UUID.randomUUID();
+        String token = bearer(sam, "candidate", "career", "ai");
+        String entry = UUID.randomUUID().toString();
+        String school = UUID.randomUUID().toString();
+        var saved = put("/api/career/profile", JSON.readTree("""
+                {"target":"Développeur IA","entries":[{"id":"%s","kind":"project","title":"Chatbot PC","org":"GamingGear","dates":"2025","text":"",
+                  "bullets":[],"tools":["Python"]},{"id":"%s","kind":"education","title":"Ingénieur","org":"ESPRIT","dates":"2026"}]}"""
+                .formatted(entry, school)), token);
+        assertThat(saved.statusCode()).as(saved.body()).isEqualTo(200);
+        String line = "Entraîné un classificateur Random Forest de 100 estimateurs pour recommander des composants PC";
+        review = """
+                {"title":"Chatbot de configuration PC",
+                 "bullets":[{"text":"%s","quote":"le classificateur Random Forest avec 100 estimateurs et des poids de classes équilibrés"},
+                   {"text":"Obtenu 76 %% de conversion en achat","quote":"76 %% des configurations finalisées ont abouti à un achat réel"}],
+                 "features":[{"text":"Vérification du socket du processeur et de la carte mère",
+                   "quote":"La vérification de compatibilité contrôle le socket du processeur et de la carte mère"}]}""".formatted(line);
+        AI_CALLS.clear();
+        byte[] file = docx(ProjectDocumentTest.REPORT + "Écrit par Samir Ben Salah, samir@example.com\n");
+        String path = "/api/career/profile/entries/" + entry + "/document";
+        var read = upload(path, "file", "rapport.docx", file, token);
+        assertThat(read.statusCode()).as(read.body()).isEqualTo(200);
+        JsonNode r = read(read);
+        assertThat(r.get("bullets").toString()).contains(line).doesNotContain("76");
+        assertThat(r.get("features").toString()).contains("socket du processeur");
+        assertThat(AI_CALLS).hasSize(2).allMatch(c -> c.get("task").asString().equals("profile.document"));
+        assertThat(AI_CALLS.toString()).contains("Random Forest").doesNotContain("PCPartPicker", "GPT-4", "samir@example.com");
+        assertThat(profile(token)).doesNotContain(line);
+        assertThat(upload("/api/career/profile/entries/" + school + "/document", "file", "rapport.docx", file, token).statusCode())
+                .as("a diploma has no report").isEqualTo(404);
+
+        String keep = path + "/" + r.get("id").asString();
+        assertThat(post(keep, Map.of("lines", List.of("Dirigé une équipe de 40 personnes")), token).statusCode()).as("only what the report said").isEqualTo(400);
+        assertThat(post(keep, Map.of("lines", List.of(line)), bearer(UUID.randomUUID(), "candidate", "career", "ai")).statusCode())
+                .as("someone else").isEqualTo(409);
+        assertThat(post(path + "/" + UUID.randomUUID(), Map.of("lines", List.of(line)), token).statusCode()).isEqualTo(409);
+        var done = post(keep, Map.of("lines", List.of(line, "Vérification du socket du processeur et de la carte mère")), token);
+        assertThat(done.statusCode()).as(done.body()).isEqualTo(200);
+        assertThat(read(done).get("added").asInt()).isEqualTo(2);
+        assertThat(profile(token)).contains(line, "Vérification du socket");
+    }
+
+    private static byte[] docx(String text) throws java.io.IOException {
+        try (org.apache.poi.xwpf.usermodel.XWPFDocument doc = new org.apache.poi.xwpf.usermodel.XWPFDocument();
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            for (String l : text.split("\n")) {
+                doc.createParagraph().createRun().setText(l);
+            }
+            doc.write(out);
+            return out.toByteArray();
+        }
+    }
+
     private String profile(String token) {
         return read(get("/api/career/profile", token)).get("doc").toString();
     }
@@ -279,6 +391,18 @@ class GithubFlowTest extends ServiceIntegrationTest {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
             server.createContext("/gh", GithubFlowTest::github);
+            server.createContext("/raw", x -> {
+                String path = x.getRequestURI().getRawPath().substring(4);
+                RAW_CALLS.add(path);
+                if (path.equals("/lina-dev/gestion-stock/main/pom.xml")) {
+                    reply(x, 200, "<artifactId>spring-boot-starter-web</artifactId>");
+                } else if (path.equals("/lina-dev/gestion-stock/main/src/ai/StockAgent.java")) {
+                    reply(x, 200, "package lina.stock;\nimport java.util.List;\n\n/** Agent du stock. */\nclass StockAgent {\n"
+                            + "  // OpenRouter choisit un outil : chercher_produit, commander\n  String run(String question) { return tools.call(question); }\n}\n");
+                } else {
+                    reply(x, 404, "");
+                }
+            });
             server.createContext("/internal/chat", x -> {
                 AI_CALLS.add(JSON.readTree(new String(x.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
                 if (aiDown) {
@@ -336,9 +460,7 @@ class GithubFlowTest extends ServiceIntegrationTest {
         } else if (path.startsWith(repo + "/git/trees/main")) {
             reply(x, 200, """
                     {"truncated":false,"tree":[{"path":"pom.xml","type":"blob"},{"path":"src","type":"tree"},
-                     {"path":"src/Main.java","type":"blob"},{"path":"Dockerfile","type":"blob"},{"path":".env","type":"blob"}]}""");
-        } else if (path.equals(repo + "/contents/pom.xml")) {
-            reply(x, 200, "<artifactId>spring-boot-starter-web</artifactId>");
+                     {"path":"src/Main.java","type":"blob"},{"path":"src/ai/StockAgent.java","type":"blob"},{"path":"Dockerfile","type":"blob"},{"path":".env","type":"blob"}]}""");
         } else if (path.equals(repo + "/readme")) {
             reply(x, 200, "# Stock\n\nAPI Spring Boot pour le stock. Contact : lina@example.com\n\npassword=s3cr3t");
         } else if (path.equals(repo + "/commits?per_page=1")) {

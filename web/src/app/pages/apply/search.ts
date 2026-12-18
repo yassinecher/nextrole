@@ -12,6 +12,8 @@ import { offerDate } from './dates';
 import { FilterMenu, FilterOption } from './filter-menu';
 import { CompanyLook } from './company-look';
 import { OfferContact } from './contact';
+import { AutoItem } from './auto-item';
+import { API as AUTO_API, Item as AutoItemView, LEFT } from './auto-model';
 
 type Zone = 'all' | 'tunisia' | 'world';
 
@@ -44,6 +46,8 @@ const CARD_STYLES = `
   .xp .sk { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .tag.ok { background: var(--bg-success); color: var(--text-brand); }
   .tag.miss { background: none; border: 1px dashed var(--border-strong); color: var(--text-secondary); }
+  .aside { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--bg-warning, #fff7e6); font: 400 12px/17px var(--font); color: var(--text-primary); }
+  .aside b { font-weight: 600; }
 `;
 
 /** One offer, as job sites show it: title, company and city, contract and remote, date, source, why it fits. */
@@ -82,6 +86,9 @@ const CARD_STYLES = `
         <p class="why" [attr.title]="reason(j)"><b>Pour vous :</b> {{ reason(j) }}</p>
       } @else if (j.needsProfile) {
         <p class="why">Remplissez <a routerLink="/app/profil">votre profil</a> pour savoir pourquoi elle vous va.</p>
+      }
+      @if (j.left && j.left !== 'title' && !j.applicationId) {
+        <p class="aside"><b>Mise de côté par vos candidatures automatiques : {{ leftLabel[j.left] ?? j.left }}.</b>@if (j.leftWhy) { {{ j.leftWhy }} } Vous pouvez quand même postuler.</p>
       }
       @if (j.summary) { <p class="sum" [attr.title]="j.summary">{{ j.summary }}</p> }
       @if (j.explain?.length) {
@@ -132,6 +139,7 @@ export class JobCard {
   protected readonly contractLabel = CONTRACT_LABEL;
   protected readonly modeLabel = MODE_LABEL;
   protected readonly countryLabel = COUNTRY_LABEL;
+  protected readonly leftLabel = LEFT;
   protected readonly scored = scored;
   protected readonly slug = companySlug;
   protected readonly date = (j: Ranked) => offerDate(j);
@@ -229,7 +237,7 @@ const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source', 'pays', 'mod
 /** S02: the offers of the deep search, with a search bar and filters as on usual job sites. */
 @Component({
   selector: 'nr-job-search',
-  imports: [FormsModule, RouterLink, Icon, JobCard, Pager, FilterMenu, CompanyLook],
+  imports: [FormsModule, RouterLink, Icon, JobCard, Pager, FilterMenu, CompanyLook, AutoItem],
   styleUrl: '../../../design/boards/S02-job-search.css',
   styles: `
     .bar { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto; gap: 8px; padding: 12px; }
@@ -243,6 +251,10 @@ const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source', 'pays', 'mod
     .sortl { display: inline-flex; align-items: center; gap: 8px; font: 400 13px/18px var(--font); color: var(--text-secondary); }
     .list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .list.wait { opacity: .55; transition: opacity .15s .15s; }
+    .part { grid-column: 1 / -1; padding: 8px 0 0; }
+    .part h2 { margin: 0; font: 600 16px/22px var(--font); }
+    .part p { margin: 2px 0 0; font: 400 13px/18px var(--font); color: var(--text-secondary); }
+    .reco { display: flex; flex-direction: column; gap: 12px; border-color: var(--border-brand); }
     .state { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 24px; }
     .state h3 { margin: 0; font: 600 15px/21px var(--font); }
     .skel { height: 168px; border-radius: var(--r-lg); background: linear-gradient(90deg, var(--bg-muted) 0%, var(--bg-subtle, #f6f7f5) 50%, var(--bg-muted) 100%);
@@ -280,10 +292,25 @@ const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source', 'pays', 'mod
       </div>
       <div class="seg" role="tablist" aria-label="Offres ou entreprises">
         <button type="button" role="tab" [attr.aria-selected]="view() === 'offers'" [class.is-active]="view() === 'offers'" (click)="show('offers')">Offres</button>
+        <button type="button" role="tab" [attr.aria-selected]="view() === 'recommended'" [class.is-active]="view() === 'recommended'" (click)="show('recommended')">Recommandées@if (recommended()?.length) { ({{ recommended()!.length }}) }</button>
         <button type="button" role="tab" [attr.aria-selected]="view() === 'companies'" [class.is-active]="view() === 'companies'" (click)="show('companies')">Entreprises</button>
         <button type="button" role="tab" [attr.aria-selected]="view() === 'google'" [class.is-active]="view() === 'google'" (click)="show('google')">Recherches Google</button>
       </div>
-      @if (view() === 'google') {
+      @if (view() === 'recommended') {
+        <section class="card" aria-labelledby="h-reco" style="display: flex; flex-direction: column; gap: 12px">
+          <div><h2 class="h16" id="h-reco">Recommandées pour vous</h2>
+            <p class="b13 c-sec">Des offres qui vont avec votre profil, mais sans adresse e-mail publique : elles ne peuvent pas partir en automatique. Le CV et la lettre sont prêts pour chacune. Ouvrez l’offre, cliquez « Postuler » sur son site, puis « J’ai postulé » ici.</p></div>
+          @if (recommendedError()) {
+            <p class="callout" role="alert">{{ recommendedError() }}</p>
+          } @else if (recommended(); as list) {
+            @for (i of list; track i.id) {
+              <nr-auto-item [item]="i" (saved)="replaceRecommended($event)" (refresh)="loadRecommended()" />
+            } @empty {
+              <p class="b13 c-sec" style="margin: 0">Aucune pour l’instant. Les <a routerLink="/app/candidatures/auto">candidatures automatiques</a> préparent aussi ces offres quand elles n’ont pas d’adresse e-mail.</p>
+            }
+          } @else { <div class="loading"><span class="spin"></span>Chargement…</div> }
+        </section>
+      } @else if (view() === 'google') {
         <section class="card" aria-labelledby="h-hidden" style="display: flex; flex-direction: column; gap: 12px">
           <div><h2 class="h16" id="h-hidden">Offres cachées</h2>
             <p class="b13 c-sec">Les offres qui ne passent pas par les sites d’emploi. Chaque lien ouvre Google dans un nouvel onglet : c’est vous qui cherchez, nextrole n’y va pas.</p></div>
@@ -341,7 +368,7 @@ const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source', 'pays', 'mod
             }
           </div>
           <nr-pager [total]="c.items.length" [size]="pageSize" [(page)]="companyPage" label="Pages des entreprises" />
-          <nr-company-look heading="Trouver une autre entreprise" />
+          <nr-company-look heading="Ajouter une entreprise" />
           <p class="c11 c-sec">La page d’une entreprise montre ses offres et, si vous le demandez, ce que dit son site public. Aucune adresse n’est devinée.</p>
         } @else if (companiesError()) {
           <div class="card state" role="alert">
@@ -399,8 +426,31 @@ const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source', 'pays', 'mod
           @if (!d.keywords.length && d.total) {
             <p class="callout">Indiquez le poste visé dans <a routerLink="/app/profil">votre profil</a> : les offres seront classées pour vous.</p>
           }
+          @if (atTop() && readyOnes().length) {
+            <section class="card reco" aria-labelledby="h-reco-top">
+              <div class="row between wrap" style="gap: 8px">
+                <div><h2 class="h16" id="h-reco-top">1. Recommandées pour vous ({{ readyOnes().length }})</h2>
+                  <p class="b13 c-sec" style="margin: 2px 0 0">Le CV et la lettre sont déjà prêts. Ouvrez l’offre, postulez sur son site, puis dites-le ici.</p></div>
+                <button class="btn btn-secondary btn-sm" type="button" (click)="show('recommended')">Tout voir<svg nrIcon="arrow-right"></svg></button>
+              </div>
+              @for (i of readyOnes().slice(0, 2); track i.id) {
+                <nr-auto-item [item]="i" (saved)="replaceRecommended($event)" (refresh)="loadRecommended()" />
+              }
+            </section>
+          }
           <div class="list" [class.wait]="loading()" [attr.aria-busy]="loading()">
-            @for (j of d.items; track j.id) {
+            @for (j of d.items; track j.id; let n = $index) {
+              @if (ranked() && (n === 0 ? f().page === 0 || !j.forYou : j.forYou !== d.items[n - 1].forYou)) {
+                <div class="part">
+                  @if (j.forYou) {
+                    <h2>{{ readyOnes().length ? '2. ' : '' }}Pour votre profil <span class="c-sec">({{ d.forYou }})</span></h2>
+                    <p>Vos métiers, vos contrats et vos pays. Vous pouvez postuler à chacune, ou la préparer pour vos candidatures automatiques.</p>
+                  } @else {
+                    <h2>{{ readyOnes().length ? '3. ' : '' }}À explorer <span class="c-sec">({{ d.total - (d.forYou ?? 0) }})</span></h2>
+                    <p>Les autres offres : un autre métier, un autre contrat, ou une offre que vos candidatures automatiques ont mise de côté.</p>
+                  }
+                </div>
+              }
               <nr-job-card [job]="j" [busy]="adding() === j.id" [explaining]="explaining() === j.id" (add)="add($event, true)" (explain)="explain($event)" />
             } @empty {
               <div class="card state" style="grid-column: 1 / -1">
@@ -461,7 +511,10 @@ export class JobSearch extends SearchBase {
   protected text = '';
   protected where = '';
   protected readonly sheet = signal(false);
-  protected readonly view = signal<'offers' | 'companies' | 'google'>('offers');
+  protected readonly view = signal<'offers' | 'recommended' | 'companies' | 'google'>('offers');
+  /** The offers prepared without an address: the person applies on the offer's own site. */
+  protected readonly recommended = signal<AutoItemView[] | null>(null);
+  protected readonly recommendedError = signal('');
   protected readonly pageSize = 20;
   protected readonly companyPage = signal(0);
   protected readonly companiesError = signal('');
@@ -471,6 +524,11 @@ export class JobSearch extends SearchBase {
   protected readonly keywords = computed(() => (this.data()?.keywords ?? []).slice(0, 6));
   /** How many menu filters are on. */
   protected readonly active = computed(() => MENUS.filter((k) => !!this.f()[k]).length);
+  /** The ready recommendations, shown first on the first page (the user, 2026-12-16). */
+  protected readonly readyOnes = computed(() => this.recommended() ?? []);
+  protected readonly atTop = computed(() => this.f().page === 0 && !this.f().q && !this.active());
+  /** The best order with a profile: « Pour votre profil », then « À explorer ». */
+  protected readonly ranked = computed(() => !this.f().tri && !this.f().q && !!this.data()?.keywords.length && (this.data()?.forYou ?? 0) > 0);
 
   private readonly facets = computed(() => this.data()?.facets);
   protected readonly dateOptions = computed(() => this.opts(this.facets()?.days, this.f().date, (v) => DATE_LABEL[v] ?? v));
@@ -536,6 +594,26 @@ export class JobSearch extends SearchBase {
       this.where = f.ou;
       void this.load();
     });
+    if (this.route.snapshot.queryParamMap.get('vue') === 'recommandees') {
+      void this.show('recommended');
+    } else {
+      void this.loadRecommended();
+    }
+  }
+
+  /** Waiting ones only: once applied or passed, they live in « Mes candidatures ». */
+  protected async loadRecommended(): Promise<void> {
+    this.recommendedError.set('');
+    try {
+      const all = await this.api.get<AutoItemView[]>(`${AUTO_API}/items`);
+      this.recommended.set(all.filter((i) => i.channel === 'site' && ['review', 'failed'].includes(i.status)));
+    } catch (e) {
+      this.recommendedError.set(messageOf(e));
+    }
+  }
+
+  protected replaceRecommended(i: AutoItemView): void {
+    this.recommended.update((l) => (l ?? []).map((x) => (x.id === i.id ? i : x)).filter((x) => x.channel === 'site' && ['review', 'failed'].includes(x.status)));
   }
 
   /** LinkedIn's own job search, opened by the user: Tunisia, last 7 days. */
@@ -596,8 +674,11 @@ export class JobSearch extends SearchBase {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  protected async show(v: 'offers' | 'companies' | 'google'): Promise<void> {
+  protected async show(v: 'offers' | 'recommended' | 'companies' | 'google'): Promise<void> {
     this.view.set(v);
+    if (v === 'recommended' && !this.recommended()) {
+      await this.loadRecommended();
+    }
     if (v === 'companies' && !this.companies()) {
       this.companiesError.set('');
       try {

@@ -83,8 +83,9 @@ class AutoApplyRulesTest {
     @Test
     void yearsAskedInACompanyLowerTheScoreOfAFreelancerWithoutLeavingTheOfferOut() {
         Experience.Compared senior = Experience.compare(FREELANCER, Experience.asked("Senior .NET", "5 ans d’expérience en entreprise exigés"));
-        assertThat(OfferReading.withYears(80, senior)).isEqualTo(75);
+        assertThat(OfferReading.withYears(80, senior)).as("freelance years do not count for a job in a company").isEqualTo(65);
         assertThat(OfferReading.withYears(80, Experience.compare(FREELANCER, Experience.asked("Dev", "Java")))).isEqualTo(80);
+        assertThat(OfferReading.withYears(80, Experience.compare(FREELANCER, Experience.asked("Développeur .NET Freelance", "Mission, 5 ans d’expérience")))).isEqualTo(80);
         assertThat(OfferReading.withYears(80, Experience.compare(new Experience.Total(6, 6, 0, 0, 0), new Experience.Asked(5, "company")))).isEqualTo(80);
     }
 
@@ -177,6 +178,52 @@ class AutoApplyRulesTest {
                 + fact + "\n\nPendant ce stage, j’ai écrit des tests pour chaque partie du code, corrigé ce que les essais montraient, puis expliqué mes choix à "
                 + "l’équipe. J’ai aussi écrit la documentation utile aux personnes qui reprennent le projet après moi.\n\nJe serais heureuse d’en parler avec vous "
                 + "et de répondre à vos questions sur ce projet.\n\nCordialement,";
+    }
+
+    /** Request of 2026-12-16: a company whose offer asks for more years than the person has, in their own work, gets a spontaneous application. */
+    @Test
+    void aCompanyAskingForMoreYearsInTheSameWorkIsWrittenToInstead() {
+        assertThat(Campaign.tooSenior(judged("Faurecia", 90, "years"))).isTrue();
+        assertThat(Campaign.tooSenior(judged("Faurecia", Campaign.SENIOR_SCORE, "years"))).isTrue();
+        assertThat(Campaign.tooSenior(judged("SCET Tunisie", 10, "years"))).as("another job: no").isFalse();
+        assertThat(Campaign.tooSenior(judged("Oolab", 44, "level"))).as("a lead post, as before").isTrue();
+        assertThat(Campaign.tooSenior(judged("Entreprise Anonyme", 90, "years"))).as("nobody to write to").isFalse();
+        assertThat(Campaign.tooSenior(judged("Faurecia", 90, "place"))).isFalse();
+        assertThat(Campaign.tooSenior(judged("Faurecia", 90, null))).as("an offer to answer").isFalse();
+    }
+
+    /** Seen on 2026-12-16: the backup model wrote one line per paragraph and no closing; the letter is a letter all the same. */
+    @Test
+    void aLetterHasItsParagraphsAndItsClosing() {
+        String flat = "Madame, Monsieur,\nKartago cultive des dattes.\nJ'ai conçu une plateforme.\nJe reste à votre disposition pour un entretien.";
+        String shaped = Letters.shaped(flat, false);
+        assertThat(shaped.split("\\n\\s*\\n")).hasSize(5);
+        assertThat(shaped).endsWith("\n\nCordialement,");
+        assertThat(Letters.shaped("Dear Hiring Manager,\n\nI built it.\n\nKind regards,", true)).isEqualTo("Dear Hiring Manager,\n\nI built it.\n\nKind regards,");
+        assertThat(Letters.shaped("Bonjour,\n\nJ'ai fait.\n\nCordialement", false)).as("already a letter").isEqualTo("Bonjour,\n\nJ'ai fait.\n\nCordialement");
+    }
+
+    /** Seen on 2026-12-16: « cultive », « commercialise » were taken for facts about the person in a spontaneous application. */
+    @Test
+    void whatTheCompanyDoesIsNotSaidOfThePerson() {
+        OfferCv.Offer kds = new OfferCv.Offer("Ingénieur logiciel", "KARTAGO DATTES ET SNACKS KDS", "",
+                "Kartago cultive et commercialise des dattes Deglet Nour, destinées aux particuliers et aux revendeurs en Tunisie.");
+        String mail = "J'ai vu que Kartago cultive et commercialise des dattes pour les particuliers et les revendeurs. J'ai conçu une plateforme en Python.";
+        for (String word : List.of("cultive", "commercialise", "particuliers", "revendeurs")) {
+            assertThat(MailAndLetter.ofTheEmployer(mail, word, kds, List.of("Python"))).as(word).isTrue();
+        }
+        assertThat(MailAndLetter.saidOfTheCompany(Facts.norm("Chez Kartago, j'ai commercialise des dattes"), "commercialise", kds.company()))
+                .as("the person speaks after the name").isFalse();
+        assertThat(MailAndLetter.saidOfTheCompany(Facts.norm("J'ai commercialise des dattes"), "commercialise", kds.company())).isFalse();
+        String letter = "Kartago cultive et commercialise des dattes, destinées aux particuliers et aux revendeurs en Tunisie.";
+        assertThat(OfferCv.unstated(letter, json("{\"sections\":[]}"), "", "Python", kds, List.of("Python"))).as("the offer's words, said of the company").isEmpty();
+        assertThat(OfferCv.unstated("J'ai commercialisé des revendeurs.", json("{\"sections\":[]}"), "", "Python", kds, List.of("Python")))
+                .as("said of the person").contains("revendeurs");
+    }
+
+    private static tn.nextrole.career.search.SearchService.Judged judged(String company, int score, String reason) {
+        return new tn.nextrole.career.search.SearchService.Judged(UUID.randomUUID(), List.of(), "Agent Builder", "agent builder", company, score,
+                List.of(), List.of(), new tn.nextrole.career.search.OfferFilter.Verdict(reason, "", false));
     }
 
     private static MailAndLetter.Draft draft(String mail, String letter) {

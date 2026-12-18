@@ -319,19 +319,19 @@ class CareerFlowTest extends ServiceIntegrationTest {
         assertThat(AI_CALLS.getLast()).contains("cv.offer", "Boutique en Angular").doesNotContain("amine@example.com");
         JsonNode plan = app.get("cvPlan");
         assertThat(plan.get("by").asString()).isEqualTo("ai");
-        assertThat(plan.get("changes").toString()).contains("Titre repris de l’offre", "Spring Boot, Java", "Projet placé en tête",
+        assertThat(plan.get("changes").toString()).contains("Titre : le poste", "Java, Spring Boot", "Projet placé en tête",
                 "Boutique en Angular", "Jeu en Unity").doesNotContain("Kubernetes");
-        assertThat(plan.get("notes").get(0).asString()).contains("« Docker »");
+        assertThat(plan.get("notes").get(0).asString()).contains("« Docker", "votre résumé est gardé");
         assertThat(plan.get("gaps").toString()).contains("Docker", "Travail en équipe agile");
         assertThat(plan.get("skills")).hasSize(6);
         JsonNode one = app.get("cv");
         assertThat(one.get("design").get("pages").asInt()).isEqualTo(1);
         assertThat(one.get("header").get("title").get("fr").asString()).isEqualTo("Développeur Java Spring Boot");
-        assertThat(one.get("summary").get("fr").asString()).as("Docker is not on the CV").isEqualTo("Ingénieur logiciel : Java et Spring Boot.");
+        assertThat(one.get("summary").get("fr").asString()).as("Docker is not on the CV").isEqualTo("Ingénieur logiciel : **Java** et **Spring Boot**.");
         assertThat(one.get("hidden").has("jeu")).isTrue();
         assertThat(one.get("hidden").has("b2")).isTrue();
         assertThat(one.get("hidden").has("b1")).as("never the last bullet").isFalse();
-        assertThat(one.get("sections").toString()).contains("[\"Spring Boot\",\"Java\",\"Python\",\"Angular\"]");
+        assertThat(one.get("sections").toString()).contains("[\"Spring Boot\",\"Java\",\"Angular\",\"JUnit\",\"REST\",\"Python\"]");
         assertThat(app.get("cvStale").asBoolean()).isFalse();
         assertThat(app.get("cvFromVersion").asInt()).isEqualTo(version);
         assertThat(app.get("match").get("missing").toString()).isEqualTo("[\"Docker\"]");

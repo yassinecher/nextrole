@@ -54,7 +54,7 @@ public class SearchService {
                   boolean remote, String employmentType, String postedAt, String foundAt, int score, List<String> matched,
                   List<String> missing, UUID applicationId, boolean fits, List<String> contracts, Boolean contractFits,
                   List<Link> links, String validThrough, String summary, String why, OfferFacts.Facts facts,
-                  List<String> explain, Boolean inCountries) {
+                  List<String> explain, Boolean inCountries, String left, String leftWhy, boolean forYou) {
     }
 
     /** How many offers each site gives, for the source filter. */
@@ -74,8 +74,9 @@ public class SearchService {
                   int salary, int relocation, int sponsorship) {
     }
 
+    /** @param forYou how many of the {@code total} offers are for the person's profile: with the best order, they come first */
     record CandidateView(List<Ranked> items, int total, List<String> keywords, String lastRun, List<SourceCount> sources,
-                         Facets facets, List<String> countries) {
+                         Facets facets, List<String> countries, int forYou) {
     }
 
     /**
@@ -343,18 +344,24 @@ public class SearchService {
         return rls.asSystem(jobs::overview);
     }
 
+    /** When the job boards are read next, so new offers come; null: never by itself. */
+    public OffsetDateTime nextPass() {
+        if ("-".equals(cron)) {
+            return null;
+        }
+        try {
+            var at = CronExpression.parse(cron).next(java.time.ZonedDateTime.now(TUNIS));
+            return at == null ? null : at.toOffsetDateTime();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     AdminView admin() {
         return rls.asSystem(() -> {
             List<String> keywords = jobs.memberKeywords();
-            String next = null;
-            if (!"-".equals(cron)) {
-                try {
-                    var at = CronExpression.parse(cron).next(java.time.ZonedDateTime.now(TUNIS));
-                    next = at == null ? null : at.toOffsetDateTime().toString();
-                } catch (IllegalArgumentException e) {
-                    next = null;
-                }
-            }
+            OffsetDateTime pass = nextPass();
+            String next = pass == null ? null : pass.toString();
             List<JobRepository.Run> runs = jobs.runs(20);
             List<Map<String, Object>> sources = new ArrayList<>();
             JsonNode last = runs.stream().filter(r -> "done".equals(r.status())).findFirst().map(JobRepository.Run::sources).orElse(null);
@@ -542,6 +549,14 @@ public class SearchService {
     }
 
     CandidateView forCandidate(UUID userId, Filters f, int offset, int limit, Map<UUID, UUID> applied) {
+        return forCandidate(userId, f, offset, limit, applied, List.of());
+    }
+
+    /**
+     * @param wanted the person's jobs in « Mes métiers », with their keywords: the automatic search looks for them, so the
+     *               offers page ranks with them too (the user, 2026-12-16: the two pages must agree)
+     */
+    CandidateView forCandidate(UUID userId, Filters f, int offset, int limit, Map<UUID, UUID> applied, List<String> wanted) {
         String zone = f.zone();
         String contract = f.contract();
         List<String> query = Text.queryWords(f.q());
@@ -562,6 +577,15 @@ public class SearchService {
                 targets.add(k.asString("").strip());
             }
         });
+        for (String w : wanted) {
+            if (w != null && !w.isBlank() && targets.stream().noneMatch(t -> Facts.norm(t).equals(Facts.norm(w)))) {
+                targets.add(w.strip());
+            }
+        }
+        // What the automatic search said of each offer it left aside, for the person to read on the card
+        Map<UUID, String[]> leftAside = rls.asSystem(() -> jobs.leftAside(userId));
+        // « Engineer » or « Developer » alone says no job: only the roles that do decide « Pour votre profil »
+        List<String> roles = Text.specificRoles(targets);
         List<String> wantedContracts = new ArrayList<>();
         profile.path("contracts").forEach(c -> wantedContracts.add(c.asString("")));
         Set<String> kinds = Text.wantedKinds(wantedContracts, targets);
@@ -695,11 +719,18 @@ public class SearchService {
             Facts.Match m = Facts.match(p.offer(), j.title(), candidate, targets, terms);
             Boolean contractFits = Text.kindFits(kinds, contracts);
             Boolean inCountries = countries.isEmpty() || of.country() == null ? null : countries.contains(of.country());
+            String[] left = p.copies().stream().map(x -> leftAside.get(x.id())).filter(Objects::nonNull).findFirst().orElse(null);
+            // « Pour votre profil »: one of their jobs (the automatic search's strict rule), a contract and a country they take, and
+            // nothing the automatic search found against it
+            // The automatic search's own rule (OfferFilter): the job in the title, or a CV that shows most of what the offer asks
+            boolean job = Text.precise(j.title(), roles) || m.score() >= OfferFilter.TEXT_SCORE && m.matched().size() >= OfferFilter.TEXT_SKILLS;
+            boolean forYou = !roles.isEmpty() && job && !Boolean.FALSE.equals(contractFits) && !Boolean.FALSE.equals(inCountries) && left == null;
             ranked.add(new Ranked(j.id(), j.title(), j.company(), j.location(), j.zone(), j.source(), j.url(), p.remote(),
                     j.employmentType(), j.postedAt() == null ? null : j.postedAt().toString(), j.foundAt().toString(), m.score(),
                     m.matched().stream().limit(4).toList(), m.missing().stream().limit(3).toList(), applicationId, fits, contracts,
                     contractFits, p.links(), p.until() == null ? null : p.until().toString(), null, null, of,
-                    explain(m, j.title(), targets, contracts, contractFits, inCountries, of), inCountries));
+                    explain(m, j.title(), targets, contracts, contractFits, inCountries, of), inCountries, left == null ? null : left[0],
+                    left == null ? null : left[1], forYou));
             if (p.copies().size() > 1) {
                 copies.put(j.id(), p.copies().stream().map(JobRepository.Job::id).toList());
             }
@@ -728,7 +759,8 @@ public class SearchService {
                 .map(x -> new Facet(Facts.SKILL_NAMES.getOrDefault(x.value(), x.value()), x.offers())).toList();
         Facets facets = new Facets(days, contractFacets, remoteCount, byCount(perCity), byCount(perSource), byCount(perCountry),
                 byCount(perMode), expFacets, byCount(perLang), skillFacets, stated[0], stated[1], stated[2]);
-        return new CandidateView(page, ranked.size(), targets, lastRun, sources, facets, List.copyOf(countries));
+        return new CandidateView(page, ranked.size(), targets, lastRun, sources, facets, List.copyOf(countries),
+                (int) ranked.stream().filter(Ranked::forYou).count());
     }
 
     /**
@@ -875,7 +907,9 @@ public class SearchService {
             case "closing" -> Comparator.comparing(Ranked::validThrough, Comparator.nullsLast(Comparator.naturalOrder()))
                     .thenComparing(bestScore);
             // A stage for someone who looks for a job (or the reverse) comes last (user, 2026-11-25), then the job, then the CV.
+            // The offers for the person's profile first, then the others to explore (the user, 2026-12-16)
             default -> Comparator.comparing((Ranked r) -> !query.isEmpty() && !inTitle.contains(r.id()))
+                    .thenComparing((Ranked r) -> !r.forYou())
                     .thenComparing((Ranked r) -> Boolean.FALSE.equals(r.contractFits()))
                     .thenComparing((Ranked r) -> Boolean.FALSE.equals(r.inCountries()))
                     .thenComparing(Comparator.comparing(Ranked::fits).reversed()).thenComparing(bestScore)
@@ -903,7 +937,7 @@ public class SearchService {
             out.add(new Ranked(r.id(), r.title(), r.company(), r.location(), r.zone(), r.source(), r.url(), r.remote(),
                     r.employmentType(), r.postedAt(), r.foundAt(), r.score(), r.matched(), r.missing(), r.applicationId(),
                     r.fits(), r.contracts(), r.contractFits(), r.links(), r.validThrough(), summary, why, r.facts(), r.explain(),
-                    r.inCountries()));
+                    r.inCountries(), r.left(), r.leftWhy(), r.forYou()));
         }
         return out;
     }

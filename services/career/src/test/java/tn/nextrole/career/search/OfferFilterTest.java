@@ -11,7 +11,7 @@ import tn.nextrole.career.apply.Facts;
 class OfferFilterTest {
 
     private static final OfferFilter.Wants ME = new OfferFilter.Wants("tunisia", List.of("Développeur Full Stack", "Développeur Java", "QA Automation Engineer"),
-            List.of("Commercial"), List.of("Tunis"), List.of("cdi", "cdd"), List.of(), "any", 1, Set.of());
+            List.of("Commercial"), List.of("Tunis"), List.of("cdi", "cdd"), List.of(), "any", 1, 1, Set.of());
     private static final String CV = "java spring boot angular postgresql docker git rest sql junit";
 
     @Test
@@ -28,8 +28,19 @@ class OfferFilterTest {
                 + "Stage de fin d'études inclus dans l'expérience.")).isNull();
         assertThat(reason(ME, "Développeur Java", "SIVP, CDI", "Java")).isNull();
 
-        OfferFilter.Wants student = new OfferFilter.Wants("tunisia", ME.jobs(), List.of(), List.of(), List.of("stage"), List.of(), "any", 0, Set.of());
+        OfferFilter.Wants student = new OfferFilter.Wants("tunisia", ME.jobs(), List.of(), List.of(), List.of("stage"), List.of(), "any", 0, 0, Set.of());
         assertThat(reason(student, "Stage PFE - Développeur Java", "stage", "Java")).isNull();
+    }
+
+    @Test
+    void aLeadOrSeniorPostWithoutTheYearsIsLeftForASpontaneousApplication() {
+        assertThat(reason(ME, "Développeur Java - Lead Technique", "", "Java")).isEqualTo("level");
+        assertThat(reason(ME, "Développeur Java Senior", "", "Java")).isEqualTo("level");
+        assertThat(check(ME, "Développeur Java Senior", "", "Java", "Tunis", false).detail()).contains("candidature spontanée");
+        assertThat(reason(ME, "Développeur Java Medium/Senior", "", "Java")).as("a medium post takes them").isNull();
+        assertThat(reason(ME, "Développeur Java", "", "Java")).isNull();
+        OfferFilter.Wants years = new OfferFilter.Wants("tunisia", ME.jobs(), List.of(), List.of(), List.of(), List.of(), "any", 6, 6, Set.of());
+        assertThat(reason(years, "Développeur Java - Lead Technique", "", "Java")).isNull();
     }
 
     @Test
@@ -86,7 +97,7 @@ class OfferFilterTest {
     }
 
     private static OfferFilter.Wants wants(List<String> modes, String hours) {
-        return new OfferFilter.Wants("tunisia", ME.jobs(), List.of(), List.of(), List.of(), modes, hours, 1, Set.of());
+        return new OfferFilter.Wants("tunisia", ME.jobs(), List.of(), List.of(), List.of(), modes, hours, 1, 1, Set.of());
     }
 
     private static String reason(OfferFilter.Wants w, String title, String type, String text) {

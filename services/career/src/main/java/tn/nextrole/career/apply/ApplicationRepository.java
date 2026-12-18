@@ -42,6 +42,65 @@ class ApplicationRepository {
     private final JdbcClient jdbc;
     private final JsonMapper json;
 
+    /**
+     * What the person's own public repositories show, as « Progresser » read them (career.github_repos, RLS: their own rows):
+     * the facts a CV for an offer may use besides the CV and the profile.
+     */
+    List<String> proven(UUID userId) {
+        return proven(userId, java.util.Set.of());
+    }
+
+    /** The address of a repository as the profile and the analysis both write it. */
+    static String address(String url) {
+        return url == null ? "" : url.strip().toLowerCase(java.util.Locale.ROOT).replaceAll("(\\.git)?/*$", "");
+    }
+
+    /** What the code of each repository proved; one tied to an entry of the profile ({@code tied}) is said with that entry. */
+    List<String> proven(UUID userId, java.util.Set<String> tied) {
+        return jdbc.sql("select name, analysis::text as analysis from career.github_repos where user_id = ? and own and analysis is not null "
+                        + "order by read_at desc limit 8")
+                .param(userId)
+                .query((rs, n) -> {
+                    JsonNode a = json.readTree(rs.getString("analysis"));
+                    if (tied.contains(address(a.path("url").asString("")))) {
+                        return "";
+                    }
+                    StringBuilder b = new StringBuilder("Projet (code lu sur GitHub) : ").append(a.path("title").asString(rs.getString("name")));
+                    String summary = a.path("summary").asString("");
+                    if (!summary.isBlank()) {
+                        b.append(". ").append(summary);
+                    }
+                    List<String> tools = a.path("technologies").valueStream().map(x -> x.asString("")).filter(x -> !x.isBlank()).limit(12).toList();
+                    if (!tools.isEmpty()) {
+                        b.append("\n  Outils : ").append(String.join(", ", tools));
+                    }
+                    a.path("features").forEach(f -> b.append("\n  Fait : ").append(f.path("text").asString("")));
+                    a.path("bullets").forEach(f -> b.append("\n  Fait : ").append(f.path("text").asString("")));
+                    List<String> practices = a.path("practices").valueStream().map(x -> x.asString("")).filter(x -> !x.isBlank()).toList();
+                    if (!practices.isEmpty()) {
+                        b.append("\n  Pratiques : ").append(String.join(", ", practices));
+                    }
+                    return b.toString();
+                })
+                .list().stream().filter(x -> !x.isEmpty()).toList();
+    }
+
+    /** What the code of a repository tied to an entry proved, in that entry's block: its features, each once. */
+    java.util.Map<String, List<String>> provenByAddress(UUID userId) {
+        java.util.Map<String, List<String>> out = new java.util.LinkedHashMap<>();
+        jdbc.sql("select analysis::text as analysis from career.github_repos where user_id = ? and own and analysis is not null order by read_at desc limit 8")
+                .param(userId)
+                .query((rs, n) -> json.readTree(rs.getString("analysis")))
+                .list()
+                .forEach(a -> {
+                    List<String> lines = new java.util.ArrayList<>();
+                    a.path("features").forEach(f -> lines.add(f.path("text").asString("")));
+                    a.path("bullets").forEach(f -> lines.add(f.path("text").asString("")));
+                    out.putIfAbsent(address(a.path("url").asString("")), lines.stream().filter(l -> !l.isBlank()).distinct().toList());
+                });
+        return out;
+    }
+
     ApplicationRepository(JdbcClient jdbc, JsonMapper json) {
         this.jdbc = jdbc;
         this.json = json;
@@ -112,6 +171,13 @@ class ApplicationRepository {
                                cv_made_at = now(), updated_at = now()
                         where id = ?""")
                 .params(json.writeValueAsString(cv), json.writeValueAsString(plan), lang, fromVersion, id)
+                .update();
+    }
+
+    /** The CV made for this offer, changed without the AI (a line the person pinned): when it was made stays. */
+    void replaceCv(UUID id, JsonNode cv) {
+        jdbc.sql("update career.applications set cv = cast(? as jsonb), updated_at = now() where id = ?")
+                .params(json.writeValueAsString(cv), id)
                 .update();
     }
 

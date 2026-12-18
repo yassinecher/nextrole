@@ -59,7 +59,7 @@ public final class Readiness {
         }
         double coreShare = core == 0 ? 0 : (double) coreShown / core;
         double usefulShare = useful == 0 ? coreShare : (double) usefulShown / useful;
-        // Freelance years count, for less than years inside a company: the job's page says both figures
+        // A job of « Mes métiers » is not a freelance mission: freelance years do not count; the job's page says both figures
         Experience.Compared compared = Experience.compare(years, new Experience.Asked(yearsAsked, "unsaid"));
         double experience = yearsAsked <= 0 ? 1 : Math.min(1, compared.credited() / yearsAsked);
         int score = (int) Math.round(100 * (0.65 * coreShare + 0.15 * usefulShare + 0.20 * experience));

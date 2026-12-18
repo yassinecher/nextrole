@@ -222,10 +222,13 @@ class AutoApplyFlowTest extends ServiceIntegrationTest {
         assertThat(MAILS).as("nothing leaves before the person says so").isEmpty();
         assertThat(told(sarra)).containsExactly("auto_apply_review 3");
 
-        // The offers are read in one call, then each gets its CV and its words: in the person's name, with a token good for ai
-        // only, and never their contact details
-        assertThat(ASKED.stream().map(AutoApplyFlowTest::task).toList()).containsExactly("apply.select", "cv.offer", "apply.package", "cv.offer",
-                "apply.package", "cv.offer", "apply.package");
+        // The offers are read in one call, then each gets its CV (two calls at once) and its words: in the person's name, with a
+        // token good for ai only, and never their contact details. A letter under the score is written once more, told what is
+        // missing; a version that is not better is put back.
+        assertThat(ASKED.stream().map(AutoApplyFlowTest::task).toList()).containsExactly("apply.select", "cv.offer", "cv.offer", "apply.package",
+                "apply.package", "cv.offer", "cv.offer", "apply.package", "apply.package", "cv.offer", "cv.offer", "apply.package", "apply.package");
+        assertThat(ASKED.stream().filter(c -> c.contains("apply.package") && c.contains("DEMANDES DU CANDIDAT")).toList()).hasSize(3)
+                .allSatisfy(c -> assertThat(c).contains("La lettre doit faire au moins 180 mots"));
         assertThat(ASKED).allSatisfy(call -> {
             String claims = new String(Base64.getUrlDecoder().decode(call.split("[ .]")[2]), StandardCharsets.UTF_8);
             assertThat(claims).contains("\"aud\":\"ai\"", sarra.toString());
@@ -396,6 +399,11 @@ class AutoApplyFlowTest extends ServiceIntegrationTest {
         // « Passer »
         assertThat(read(post(item(byHand, "/skip"), Map.of(), token)).get("status").asString()).isEqualTo("skipped");
         assertThat(stages(token)).contains("Acier Nord dropped");
+        // « Remettre en attente », then skipped again: nothing is lost
+        assertThat(read(post(item(byHand, "/restore"), Map.of(), token)).get("status").asString()).isEqualTo("review");
+        assertThat(stages(token)).contains("Acier Nord to_send");
+        assertThat(post(item(byHand, "/restore"), Map.of(), token).statusCode()).isEqualTo(409);
+        assertThat(read(post(item(byHand, "/skip"), Map.of(), token)).get("status").asString()).isEqualTo("skipped");
 
         // One run at a time
         rls.asSystem(() -> jdbc.sql("update career.auto_apply set running_since = now() where user_id = ?").param(sarra).update());
@@ -443,7 +451,10 @@ class AutoApplyFlowTest extends ServiceIntegrationTest {
         assertThat(of(items, "Acier Deux").get("error").asString()).isEqualTo("check_address");
         assertThat(of(items, "Acier Trois").get("status").asString()).isEqualTo("review");
         assertThat(of(items, "Acier Trois").get("checkWords").toString()).as("not in the CV").contains("Kubernetes", "8");
-        assertThat(ASKED.stream().filter(c -> c.contains("apply.package") && c.contains("Company: Acier Trois"))).as("asked to write it again once").hasSize(2);
+        assertThat(ASKED.stream().filter(c -> c.contains("apply.package") && c.contains("Company: Acier Trois") && !c.contains("DEMANDES DU CANDIDAT")))
+                .as("asked to write it again once").hasSize(2);
+        assertThat(ASKED.stream().filter(c -> c.contains("Company: Acier Trois") && c.contains("DEMANDES DU CANDIDAT")).findFirst().orElseThrow())
+                .as("then made better: what the CV does not show is asked out").contains("Retirez de la lettre ce que le CV ne montre pas : 8, Kubernetes");
         assertThat(of(items, "Steel Six").get("subject").asString()).as("in the offer's language").isEqualTo("Application: Welder – Sarra Mansour");
         assertThat(of(items, "Steel Six").get("body").asString()).startsWith("Hello,");
         assertThat(read(get("/api/career/applications/" + of(items, "Steel Six").get("applicationId").asString(), token)).get("cv").toString())
@@ -650,6 +661,66 @@ class AutoApplyFlowTest extends ServiceIntegrationTest {
         assertThat(MAILS).isEmpty();
     }
 
+    /** Request of 2026-12-16: a search without a new offer to answer gives the day's number to spontaneous applications. */
+    @Test
+    void withoutANewOfferTheDayGoesToSpontaneousApplications() {
+        for (String name : List.of("Alpha Logiciels", "Beta Logiciels", "Gamma Logiciels", "Delta Logiciels")) {
+            String key = name.toLowerCase(java.util.Locale.ROOT);
+            String domain = key.replace(' ', '-') + ".test";
+            company(key, name, "rh@" + domain, "{\"industry\":\"Services informatiques\",\"about\":\"" + name + " développe des logiciels en Java.\","
+                    + "\"technologies\":[\"Java\",\"Spring Boot\"],\"roles\":[\"Développeur Java\"],\"pages\":[\"https://" + domain + "\"]}");
+            // Published a month ago: too old to answer, but it says what the company does
+            offer(key.replace(' ', '-'), "Développeur Java", name, 30, "Java et Spring Boot. Envoyez votre CV à rh@" + domain);
+        }
+        UUID sarra = ready();
+        String token = bearer(sarra, "candidate", "career", "ai");
+        read(put(PATH, settings(false, "auto", 3, "Développeur Java").put("spontaneous", true), token));
+        assertThat(post(PATH + "/run", Map.of(), token).statusCode()).isEqualTo(202);
+        JsonNode result = ended(token).get("lastResult");
+        assertThat(result.get("status").asString()).as(result.toString()).isEqualTo("done");
+        assertThat(result.path("offers").asInt(-1)).isZero();
+        assertThat(result.get("spontaneous").asInt()).as("up to the day's number").isEqualTo(3);
+        JsonNode items = read(get(PATH + "/items", token));
+        assertThat(items).hasSize(3);
+        assertThat(items.valueStream().map(i -> i.get("type").asString() + " " + i.get("status").asString()).distinct())
+                .as("each waits for the person, « Envoi automatique » included").containsExactly("spontaneous review");
+        assertThat(items.valueStream().map(i -> i.get("company").asString()).distinct()).as("one company each").hasSize(3);
+        assertThat(MAILS).isEmpty();
+
+        // The next search: the day is full
+        assertThat(post(PATH + "/run", Map.of(), token).statusCode()).isEqualTo(202);
+        assertThat(ended(token).get("lastResult").get("reason").asString()).isEqualTo("day_full");
+    }
+
+    /** Request of 2026-12-16: an application of « Candidatures » joins the automatic queue with its own letter, and waits. */
+    @Test
+    void anApplicationOfCandidaturesJoinsTheQueue() {
+        offer("queue", "Développeur Java", "Pont Neuf", 1, "Vous maîtrisez Java et Spring Boot. Envoyez votre CV à rh@pont-neuf.test");
+        UUID sarra = ready();
+        String token = bearer(sarra, "candidate", "career", "ai");
+        UUID job = rls.asSystem(() -> jdbc.sql("select id from career.jobs where key = 'auto:queue'").query(UUID.class).single());
+        String application = read(post("/api/career/applications", Map.of("jobId", job.toString()), token)).get("id").asString();
+        String letter = "Madame, Monsieur,\n\nJ’ai construit une API de paiement en Spring Boot et je voudrais rejoindre Pont Neuf.\n\nCordialement,";
+        assertThat(put("/api/career/applications/" + application + "/letter", Map.of("text", letter), token).statusCode()).isEqualTo(200);
+        String at = PATH + "/applications/" + application;
+        assertThat(post(at, Map.of(), bearer(UUID.randomUUID(), "candidate", "career", "ai")).statusCode()).as("someone else").isEqualTo(404);
+
+        ASKED.clear();
+        JsonNode item = read(post(at, Map.of(), token));
+        assertThat(item.get("applicationId").asString()).isEqualTo(application);
+        assertThat(item.get("type").asString() + " " + item.get("channel").asString() + " " + item.get("status").asString()).isEqualTo("offer mail review");
+        assertThat(item.get("to").asString()).isEqualTo("rh@pont-neuf.test");
+        assertThat(item.get("letter").asString()).as("the person's own letter").contains("API de paiement en Spring Boot");
+        assertThat(ASKED.stream().map(AutoApplyFlowTest::task).toList()).as("no letter written again").doesNotContain("apply.package");
+        assertThat(post(at, Map.of(), token).statusCode()).as("once").isEqualTo(409);
+        assertThat(post(PATH + "/offers/" + job, Map.of(), token).statusCode()).as("one offer, one application").isEqualTo(409);
+        assertThat(read(get(PATH + "/items", token))).hasSize(1);
+        // The letter changed in « Candidatures » is the one that leaves
+        put("/api/career/applications/" + application + "/letter", Map.of("text", letter.replace("Pont Neuf.", "Pont Neuf, avec Docker.")), token);
+        assertThat(read(get(PATH + "/items", token)).get(0).get("letter").asString()).contains("avec Docker");
+        assertThat(MAILS).isEmpty();
+    }
+
     /** The questions of one offer, an answer read as a recruiter would, and the CV that follows once the person has said yes. */
     @Test
     void theQuestionsOfAnOfferFeedTheProfileAndTheCv() {
@@ -708,6 +779,43 @@ class AutoApplyFlowTest extends ServiceIntegrationTest {
         assertThat(overview.get("sections").get("client").asInt()).isEqualTo(1);
         assertThat(overview.get("sources").get("said").asInt()).isPositive();
         assertThat(overview.get("hasCv").asBoolean()).isTrue();
+    }
+
+    /** « Retravailler avec l’IA »: each request makes the application again, told all earlier ones, and it waits for a new yes. */
+    @Test
+    void theAiRemakesAnApplicationOnRequest() {
+        offer("kotlin", "Développeuse Java", "Lune Bleue", 1, "Vous maîtrisez Java et Spring Boot. Envoyez votre CV à rh@lune-bleue.test");
+        UUID lina = ready();
+        String token = bearer(lina, "candidate", "career", "ai");
+        UUID job = rls.asSystem(() -> jdbc.sql("select id from career.jobs where key = 'auto:kotlin'").query(UUID.class).single());
+        JsonNode item = read(post(PATH + "/offers/" + job, Map.of(), token));
+        assertThat(item.get("talk")).isEmpty();
+
+        ASKED.clear();
+        var first = post(item(item, "/talk"), Map.of("text", "Une lettre plus courte, s’il vous plaît"), token);
+        assertThat(first.statusCode()).as(first.body()).isEqualTo(200);
+        JsonNode once = read(first);
+        assertThat(ASKED.stream().map(AutoApplyFlowTest::task).toList()).as("the letter only").containsOnly("apply.package");
+        assertThat(ASKED.getFirst()).contains("DEMANDES DU CANDIDAT", "Une lettre plus courte", "LETTRE ACTUELLE", "E-MAIL ACTUEL");
+        assertThat(once.get("talk")).hasSize(2);
+        assertThat(once.get("talk").get(1).get("text").asString()).isEqualTo("J’ai raccourci la lettre.");
+        assertThat(once.get("talk").get(1).get("parts").asString()).isEqualTo("letter");
+        assertThat(once.get("status").asString()).isEqualTo("review");
+
+        assertThat(read(post(item(item, "/approve"), Map.of(), token)).get("status").asString()).isEqualTo("planned");
+        ASKED.clear();
+        JsonNode twice = read(post(item(item, "/talk"), Map.of("text", "Mettez Spring Boot en avant dans le CV"), token));
+        assertThat(ASKED.stream().map(AutoApplyFlowTest::task).toList()).as("the CV only").containsExactly("cv.offer", "cv.offer");
+        assertThat(ASKED.getFirst()).as("every request, again").contains("Une lettre plus courte", "Mettez Spring Boot en avant").doesNotContain("LETTRE ACTUELLE");
+        assertThat(twice.get("status").asString()).as("a new yes").isEqualTo("review");
+        assertThat(twice.get("talk")).hasSize(4);
+        assertThat(twice.get("talk").get(3).get("parts").asString()).isEqualTo("cv");
+
+        assertThat(post(item(item, "/talk"), Map.of("text", " "), token).statusCode()).isEqualTo(400);
+        assertThat(post(item(item, "/talk"), Map.of("text", "Plus court"), bearer(UUID.randomUUID(), "candidate", "career", "ai")).statusCode())
+                .as("someone else").isEqualTo(404);
+        post(item(item, "/skip"), Map.of(), token);
+        assertThat(post(item(item, "/talk"), Map.of("text", "Plus court"), token).statusCode()).isEqualTo(409);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -955,6 +1063,14 @@ class AutoApplyFlowTest extends ServiceIntegrationTest {
         if ("-".equals(fact)) {
             return JSON.createObjectNode().put("mail", "").put("letter", "Non.");
         }
+        ObjectNode letter = letter(prompt, company, fact);
+        if (prompt.contains("DEMANDES DU CANDIDAT")) {
+            letter.put("answer", "J’ai raccourci la lettre.");
+        }
+        return letter;
+    }
+
+    private static ObjectNode letter(String prompt, String company, String fact) {
         boolean en = prompt.contains("Write in English");
         if (prompt.contains("no position is published")) {
             Matcher name = Pattern.compile("(?m)^Name: (.+)$").matcher(prompt);

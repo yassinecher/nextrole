@@ -68,7 +68,7 @@ public class AutoApplyService {
      */
     record View(Settings settings, PdfInfo cvPdf, AccountClient.GmailStatus gmail, List<String> missing, boolean running,
                 OffsetDateTime lastRunAt, JsonNode lastResult, OffsetDateTime nextRunAt, int waiting, int planned, Suggested suggested,
-                List<PathService.Wanted> jobs) {
+                List<PathService.Wanted> jobs, OffsetDateTime nextOffersAt) {
     }
 
     record Suggested(List<String> keywords, List<String> cities) {
@@ -98,6 +98,8 @@ public class AutoApplyService {
     static final int MAX_CITIES = 10;
     /** After a short failure (the AI silent, a restart), the day's search is tried again during these hours. */
     private static final int RETRY_HOURS = 6;
+    /** Spontaneous applications one search prepares at most, within the day's number: each costs a few AI answers. */
+    static final int SPONTANEOUS_PER_RUN = 3;
     private static final int DAYS_SHOWN = 28;
     private static final ZoneId TUNIS = ZoneId.of("Africa/Tunis");
     private static final Set<String> SHORT_FAILURES = Set.of("ai_unavailable", "account_unavailable", "restart");
@@ -163,7 +165,8 @@ public class AutoApplyService {
                 gmail, missing(userId, s, row, gmail, chosen), running, row == null ? null : row.lastRunAt(),
                 row == null ? null : row.lastResult(), row == null ? null : nextRun(row, ZonedDateTime.now(TUNIS)),
                 count.getOrDefault("review", 0) + count.getOrDefault("failed", 0), count.getOrDefault("planned", 0),
-                new Suggested(words(applications.targets(userId), MAX_KEYWORDS), city.isEmpty() ? List.of() : List.of(city)), chosen);
+                new Suggested(words(applications.targets(userId), MAX_KEYWORDS), city.isEmpty() ? List.of() : List.of(city)), chosen,
+                campaign.nextOffers());
     }
 
     View save(UUID userId, Settings w) {
@@ -260,7 +263,23 @@ public class AutoApplyService {
 
     List<Item> items(UUID userId) {
         repo.endStuckSendings(userId);
-        return repo.items(userId, 200);
+        List<Item> all = repo.items(userId, 200);
+        // Those measured with older rules: checked and measured again once (no AI), so that each shows today's
+        boolean scored = false;
+        for (Item i : all) {
+            if (Set.of("review", "planned", "failed").contains(i.status()) && i.applicationId() != null && (i.fit() == null || i.fit().path("quality").path("v").asInt(0) != Quality.VERSION)) {
+                try {
+                    // The rules changed: the words to check are read again with them (no AI), then the score
+                    String body = "mail".equals(i.channel()) ? i.body() : null;
+                    repo.checked(i.id(), applications.check(userId, i.applicationId(), body == null ? "" : body, i.letter()));
+                    repo.quality(i.id(), campaign.score(userId, own(i.id())).json(json));
+                    scored = true;
+                } catch (RuntimeException e) {
+                    log.warn("One application not scored: {}", e.toString());
+                }
+            }
+        }
+        return scored ? repo.items(userId, 200) : all;
     }
 
     private Item own(UUID id) {
@@ -295,6 +314,18 @@ public class AutoApplyService {
             throw decided();
         }
         return own(id);
+    }
+
+    /** The letter was changed in « Candidatures »: its queued mail carries the same letter, measured again, and waits for a new yes. */
+    void letterChanged(UUID userId, UUID applicationId, String letter) {
+        Item i = repo.ofApplication(applicationId).orElse(null);
+        if (i == null || !userId.equals(i.userId()) || !Set.of("review", "failed", "planned").contains(i.status()) || Objects.equals(i.letter(), letter)) {
+            return;
+        }
+        List<String> check = applications.check(userId, applicationId, "mail".equals(i.channel()) ? i.body() : "", letter);
+        if (repo.newLetter(applicationId, letter, check)) {
+            repo.quality(i.id(), campaign.score(userId, own(i.id())).json(json));
+        }
     }
 
     /** « Approuver »: the mail is planned in the person's hours, not sent at once. */
@@ -385,6 +416,30 @@ public class AutoApplyService {
         return own(id);
     }
 
+    /**
+     * « Remettre en attente »: the application waits again for the person's yes. Its address is kept only if it is still one to
+     * write to: a general mailbox that only a web search gave goes, the offer's own « Postuler » is used instead.
+     */
+    Item restore(UUID userId, UUID id) {
+        Item item = own(id);
+        boolean keep = "mail".equals(item.channel()) && item.to() != null && !onlyAGuess(item);
+        if (!repo.restore(id, keep)) {
+            throw ApiException.conflict("not_skipped", "Cette candidature n’est pas écartée.");
+        }
+        moveTo(userId, item.applicationId(), "to_send");
+        return own(id);
+    }
+
+    private boolean onlyAGuess(Item item) {
+        try {
+            return contacts.of(item.company()).contacts().stream().anyMatch(c -> c.email().equalsIgnoreCase(item.to()) && "general".equals(c.kind())
+                    && "to_check".equals(c.status()) && !"person".equals(c.source()));
+        } catch (RuntimeException e) {
+            log.info("Contacts not read on restore: {}", e.toString());
+            return false;
+        }
+    }
+
     /** « Le mail est revenu »: the application waits for another address, and this one is no longer used for this person. */
     Item bounced(UUID userId, UUID id) {
         Item item = own(id);
@@ -405,6 +460,50 @@ public class AutoApplyService {
             throw decided();
         }
         return campaign.remake(userId, settings(userId), i);
+    }
+
+    /** « Retravailler avec l’IA »: the person's request makes this application again; it then waits for their yes. */
+    Item talk(UUID userId, UUID id, String text, String parts) {
+        Item i = own(id);
+        if (!Set.of("review", "failed", "planned").contains(i.status()) || i.applicationId() == null) {
+            throw decided();
+        }
+        String said = text == null ? "" : text.strip();
+        if (said.isEmpty()) {
+            throw ApiException.badRequest("empty_message", "Écrivez ce que vous voulez changer.");
+        }
+        return campaign.talk(userId, settings(userId), i, said, parts);
+    }
+
+    /**
+     * « C’est vrai pour moi »: a word the check marked (« revues de code ») is a fact of the person. It joins the skills of their
+     * profile, so that no application marks it again, and this one is measured again.
+     */
+    Item confirm(UUID userId, UUID id, String word) {
+        Item i = own(id);
+        if (!Set.of("review", "failed", "planned").contains(i.status()) || i.applicationId() == null) {
+            throw decided();
+        }
+        String fact = word == null ? "" : word.replaceAll("\\s*\\(.*\\)\\s*$", "").strip();
+        if (fact.isEmpty() || fact.length() > 40 || i.checkWords().stream().noneMatch(w -> w.equals(word))) {
+            throw ApiException.badRequest("unknown_word", "Ce mot n’est pas dans la liste à vérifier.");
+        }
+        ObjectNode proposal = json.createObjectNode();
+        proposal.putArray("skills").addObject().put("name", fact).put("group", "").put("evidence", "Confirmé par vous sur une candidature");
+        profiles.add(userId, proposal, "confirmed");
+        String body = "mail".equals(i.channel()) ? i.body() : null;
+        repo.checked(id, applications.check(userId, i.applicationId(), body == null ? "" : body, i.letter()));
+        repo.quality(id, campaign.score(userId, own(id)).json(json));
+        return own(id);
+    }
+
+    /** « Améliorer jusqu’à 90 % »: the CV and the letter are made again until both reach the score, the best version stays. */
+    Item polish(UUID userId, UUID id) {
+        Item i = own(id);
+        if (!Set.of("review", "failed", "planned").contains(i.status()) || i.applicationId() == null) {
+            throw decided();
+        }
+        return campaign.polish(userId, settings(userId), i, Campaign.POLISH_ROUNDS + 1);
     }
 
     /** An address the person found themself (a search on Google, a card…): checked by its form, and never one that came back. */
@@ -447,6 +546,35 @@ public class AutoApplyService {
         }
         try {
             return campaign.prepareOne(userId, settings(userId), job, to);
+        } catch (DuplicateKeyException e) {
+            throw prepared();
+        }
+    }
+
+    /**
+     * « Envoyer avec mon Gmail » on an application of « Candidatures »: it joins the queue with its CV and letter, and waits
+     * for the person's yes in « À relire ». Without a public address, it waits as a recommendation (the offer's own site).
+     */
+    Item queue(UUID userId, UUID applicationId, String email) {
+        String to = address(repo, userId, email);
+        ApplicationRepository.Row a = applications.rowOf(userId, applicationId);
+        if (!"to_send".equals(a.stage())) {
+            throw ApiException.conflict("already_sent", "Cette candidature n’est plus « à envoyer » : elle est déjà partie.");
+        }
+        Item had = repo.ofApplication(applicationId).orElse(null);
+        if (had != null) {
+            throw "skipped".equals(had.status())
+                    ? ApiException.conflict("auto_apply_skipped", "Vous l’aviez passée : remettez-la en attente dans Candidatures automatiques › Passées par vous.")
+                    : ApiException.conflict("auto_apply_queued", "Elle est déjà dans la file d’envoi.");
+        }
+        if (cvs.find(userId).isEmpty()) {
+            throw ApiException.conflict("no_cv", "Créez d’abord votre CV dans Profil et CV : le CV d’une offre et la lettre en sont tirés.");
+        }
+        if (a.jobId() != null && repo.jobsOf(userId).contains(a.jobId())) {
+            throw prepared();
+        }
+        try {
+            return campaign.queue(userId, settings(userId), a, to);
         } catch (DuplicateKeyException e) {
             throw prepared();
         }
@@ -600,15 +728,43 @@ public class AutoApplyService {
             return;
         }
         campaign.run(userId, runId, s, room, result, runner::isShutdown);
-        if (s.spontaneous() && "done".equals(result.path("status").asString("")) && !runner.isShutdown()
+        spontaneous(userId, runId, s, midnight, result);
+    }
+
+    /**
+     * After the published offers, what is left of the day's number goes to spontaneous applications (the user, 2026-12-16: « even
+     * when there are no offers, a spontaneous application can be effective »): first the companies whose offer asked for more years
+     * than the person has, then, if they want it, the companies whose work fits theirs. Each waits for the person, whatever the mode.
+     * An AI that does not answer stops the search, so the page says so and a scheduled search is tried again.
+     */
+    private void spontaneous(UUID userId, UUID runId, Settings s, OffsetDateTime midnight, ObjectNode result) {
+        List<String> senior = result.path("tooSenior").valueStream().map(x -> x.asString("")).filter(x -> !x.isBlank()).toList();
+        boolean instead = !senior.isEmpty();
+        boolean daily = s.spontaneous();
+        int made = 0;
+        while ((instead || daily) && made < SPONTANEOUS_PER_RUN && "done".equals(result.path("status").asString("")) && !runner.isShutdown()
                 && rls.asSystem(() -> repo.countSince(userId, midnight)) < s.perDay()) {
-            // After the published offers only, and one at most: it waits for the person whatever the mode
+            Item item = null;
             try {
-                if (companies.daily(userId, runId) != null) {
-                    result.put("review", result.path("review").asInt(0) + 1).put("spontaneous", 1);
+                if (instead) {
+                    item = companies.instead(userId, runId, senior);
+                    instead = item != null;
+                }
+                if (item == null && daily) {
+                    item = companies.daily(userId, runId);
+                    daily = item != null;
                 }
             } catch (RuntimeException e) {
-                log.warn("No spontaneous application today: {}", e instanceof ApiException refusal ? refusal.code() : e.toString());
+                String code = e instanceof ApiException refusal ? refusal.code() : e.toString();
+                log.warn("No more spontaneous applications in this search: {}", code);
+                if (Campaign.STOPS.contains(code)) {
+                    Campaign.stopped(result, code);
+                }
+                break;
+            }
+            if (item != null) {
+                made++;
+                result.put("review", result.path("review").asInt(0) + 1).put("spontaneous", made);
             }
         }
     }

@@ -68,8 +68,8 @@ const MOST: Record<Words, number> = { keywords: 8, cities: 10, excluded: 10 };
                 <span class="hint">Les plus proches de votre profil, en 90 jours.</span></label>
               <label class="field"><span class="lbl">Langue de la candidature</span><span class="sel"><select name="lang" [ngModel]="form().lang" (ngModelChange)="set({ lang: $event })"><option value="offer">Celle de l’offre</option><option value="fr">Français</option><option value="en">Anglais</option></select><svg nrIcon="chevron-down" class="ic"></svg></span></label>
             </div>
-            <label class="check"><input type="checkbox" name="without" [ngModel]="form().withoutEmail" (ngModelChange)="set({ withoutEmail: $event })" />Préparer aussi les offres sans adresse e-mail</label>
-            <label class="check" style="align-items: flex-start"><input type="checkbox" name="spont" [ngModel]="form().spontaneous" (ngModelChange)="set({ spontaneous: $event })" /><span>Proposer aussi des candidatures spontanées<br><span class="c11 c-sec">Une entreprise par jour au plus, si son activité va avec votre CV. Elles attendent toujours votre accord.</span></span></label>
+            <label class="check" style="align-items: flex-start"><input type="checkbox" name="without" [ngModel]="form().withoutEmail" (ngModelChange)="set({ withoutEmail: $event })" /><span>Préparer aussi les offres sans adresse e-mail<br><span class="c11 c-sec">Elles ne partent pas en automatique : vous les trouvez dans Offres › Recommandées, avec le CV et la lettre prêts.</span></span></label>
+            <label class="check" style="align-items: flex-start"><input type="checkbox" name="spont" [ngModel]="form().spontaneous" (ngModelChange)="set({ spontaneous: $event })" /><span>Proposer aussi des candidatures spontanées<br><span class="c11 c-sec">Quand les offres du jour ne remplissent pas votre nombre par jour : des entreprises dont le travail va avec votre CV, ou qui cherchaient plus d’années que vous n’en avez. Elles attendent toujours votre accord.</span></span></label>
           </div></details>
       </section>
 

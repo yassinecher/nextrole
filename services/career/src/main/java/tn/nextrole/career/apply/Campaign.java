@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -63,7 +64,8 @@ class Campaign {
     }
 
     /** What a search decided: the offers to answer, the best first, and those left aside. */
-    private record Picked(int judged, List<Pick> order, List<Seen> left) {
+    /** tooSenior: the companies whose offer asks for more years than the person has, closest first: a spontaneous application suits them better. */
+    private record Picked(int judged, List<Pick> order, List<Seen> left, List<String> tooSenior) {
     }
 
     /** Offers older than this are no longer answered. */
@@ -75,9 +77,14 @@ class Campaign {
     private static final int COMPARED = 3;
     private static final int READ_AGAIN_LEFT = 30;
     private static final int MAX_LEFT = 200;
+    /** From this score, an offer that asks for more years is close to the person's work: its company may get a spontaneous application. */
+    static final int SENIOR_SCORE = 50;
     static final ZoneId TUNIS = ZoneId.of("Africa/Tunis");
 
     /** What stops the whole search; any other refusal is about one offer. */
+    /** Times an application is made again, at most, before it waits for the person: each costs an AI answer or two. */
+    static final int POLISH_ROUNDS = 2;
+
     static final Set<String> STOPS = Set.of("quota_reached", "ai_unavailable", "ai_not_configured", "no_cv", "rate_limited", "gmail_not_connected",
             "account_unavailable", "account_refused");
     private static final Logger log = LoggerFactory.getLogger(Campaign.class);
@@ -133,6 +140,8 @@ class Campaign {
         Set<String> refused = rls.asSystem(() -> repo.refusedFor(userId));
         List<Seen> seen = new ArrayList<>(picked.left());
         result.put("status", "done").put("judged", picked.judged());
+        ArrayNode senior = result.putArray("tooSenior");
+        picked.tooSenior().stream().limit(5).forEach(senior::add);
         int made = 0;
         int lookups = room * 2 + 4;
         boolean over = false;
@@ -182,6 +191,11 @@ class Campaign {
         }
     }
 
+    /** When new offers come: a search before finds the same ones. */
+    OffsetDateTime nextOffers() {
+        return search.nextPass();
+    }
+
     static void stopped(ObjectNode result, String reason) {
         result.put("status", "stopped").put("reason", reason);
     }
@@ -196,7 +210,7 @@ class Campaign {
             titles.addAll(w.keywords());
         }
         return new OfferFilter.Wants(s.zone(), List.copyOf(titles), s.excluded(), s.cities(), s.contracts(), s.modes(), s.hours(),
-                experience.development(), OfferFilter.spoken(ProfileQuestions.facts(cv, profile)));
+                experience.besides(), experience.development(), OfferFilter.spoken(ProfileQuestions.facts(cv, profile)));
     }
 
     /** The open offer of this company that suits the person best, or null: then only a spontaneous application is left. */
@@ -206,7 +220,7 @@ class Campaign {
         OfferFilter.Wants mine = wants(userId, s, cv, profile, Experience.total(cv, profile, YearMonth.now(TUNIS)));
         Set<UUID> known = applications.appliedJobs(userId).keySet();
         return search.judge(userId, new OfferFilter.Wants("all", mine.jobs(), mine.excluded(), List.of(), List.of(), List.of(), "any", mine.years(),
-                        mine.languages()), VACANCY_DAYS).stream()
+                        mine.freelance(), mine.languages()), VACANCY_DAYS).stream()
                 .filter(j -> j.verdict().ok() && companyKey.equals(Companies.key(j.company())) && j.copies().stream().noneMatch(known::contains))
                 .findFirst().orElse(null);
     }
@@ -223,6 +237,7 @@ class Campaign {
         Map<UUID, Seen> read = repo.read(userId, READ_AGAIN_LEFT, DAYS);
 
         List<Seen> left = new ArrayList<>();
+        Map<String, SearchService.Judged> senior = new LinkedHashMap<>();
         Map<UUID, SearchService.Judged> byId = new HashMap<>();
         List<OfferChoice.Candidate> close = new ArrayList<>();
         for (SearchService.Judged j : judged) {
@@ -230,6 +245,9 @@ class Campaign {
                 continue;
             }
             if (!j.verdict().ok()) {
+                if (tooSenior(j)) {
+                    senior.merge(Companies.key(j.company()), j, (a, b) -> a.score() >= b.score() ? a : b);
+                }
                 if (!"title".equals(j.verdict().reason()) && left.size() < MAX_LEFT) {
                     left.add(new Seen(j.id(), "left", j.verdict().reason(), j.verdict().detail(), j.score()));
                 }
@@ -283,7 +301,18 @@ class Campaign {
                     o != null ? o.why() : before == null || before.detail() == null ? "" : before.detail(), j.matched(),
                     o == null || o.missing().isEmpty() ? j.missing() : o.missing(), compared(experience, offers.get(id))));
         }
-        return new Picked(judged.size(), order, left);
+        List<String> tooSenior = senior.values().stream().sorted(Comparator.comparingInt(SearchService.Judged::score).reversed())
+                .map(SearchService.Judged::company).toList();
+        return new Picked(judged.size(), order, left, tooSenior);
+    }
+
+    /**
+     * An offer of a named company left out only for the years it asks: a lead or senior post, or more years than the person has
+     * in a post close to their work. Its company may get a spontaneous application instead (the user, 2026-12-16).
+     */
+    static boolean tooSenior(SearchService.Judged j) {
+        String reason = j.verdict().reason();
+        return Companies.named(Companies.key(j.company())) && ("level".equals(reason) || "years".equals(reason) && j.score() >= SENIOR_SCORE);
     }
 
     private static Experience.Compared compared(Experience.Total experience, JobRepository.Job job) {
@@ -384,7 +413,7 @@ class Campaign {
         Experience.Total experience = Experience.total(cv, profile, YearMonth.now(TUNIS));
         OfferFilter.Wants wants = wants(userId, s, cv, profile, experience);
         SearchService.Judged j = search.judge(userId, new OfferFilter.Wants("all", wants.jobs(), List.of(), List.of(), List.of(), List.of(), "any",
-                wants.years(), wants.languages()), 90).stream().filter(x -> x.copies().contains(job.id())).findFirst().orElse(null);
+                wants.years(), wants.freelance(), wants.languages()), 90).stream().filter(x -> x.copies().contains(job.id())).findFirst().orElse(null);
         Pick pick = new Pick(job, companyKey(job), j == null ? 0 : j.score(), "", j == null ? List.of() : j.matched(), j == null ? List.of() : j.missing(),
                 compared(experience, job));
         // Chosen by hand, it is read by hand: « Envoi automatique » does not apply
@@ -393,12 +422,157 @@ class Campaign {
         return item;
     }
 
+    /**
+     * « Envoyer avec mon Gmail »: an application of « Candidatures » joins the automatic queue (the user, 2026-12-16: one
+     * offer, one CV, one letter, one mail, wherever it was started). Its own CV and letter stay as the person left them; what
+     * is missing is made. It waits for their yes like every other.
+     *
+     * @param address the recruitment address they found, or null: the one they saved, or the one the company publishes
+     */
+    Item queue(UUID userId, Settings s, ApplicationRepository.Row a, String address) {
+        JobRepository.Job job = a.jobId() == null ? null : jobs.find(a.jobId()).orElse(null);
+        if (job == null) {
+            // An offer pasted by the person: its text says where to write
+            job = new JobRepository.Job(null, "", a.source() == null ? "" : a.source(), "tunisia", a.title(), a.company() == null ? "" : a.company(),
+                    a.city() == null ? "" : a.city(), a.url() == null ? "" : a.url(), a.text() == null ? "" : a.text(), "", false, null, null, null,
+                    OffsetDateTime.now());
+        }
+        CompanyContacts.Company company = contacts.search(job).without(repo.refusedFor(userId)).at(address != null ? address : a.contactEmail());
+        CompanyContacts.Contact to = company.best();
+        if (!s.ownFile() && a.cv() == null) {
+            applications.makeCv(userId, a.id(), s.lang());
+        }
+        ApplicationService.Written w = a.letter() == null || a.letter().isBlank()
+                ? applications.makeMail(userId, a.id(), s.lang()) : applications.withOwnLetter(userId, a.id(), s.lang());
+        boolean sure = to != null && "recruitment".equals(to.kind()) && ("published".equals(to.status()) || "person".equals(to.source()));
+        ObjectNode fit = json.createObjectNode().put("why", "Vous l’avez préparée dans « Candidatures ».");
+        fit.putArray("matched");
+        fit.putArray("missing");
+        UUID id = repo.add(userId, new NewItem(null, a.jobId(), a.id(), to == null ? "site" : "mail", AutoApplyService.line(a.title(), 200),
+                AutoApplyService.line(a.company() == null ? "" : a.company(), 160), companyKey(job), OfferCv.cut(a.url() == null ? "" : a.url(), 800),
+                to == null ? null : to.email(), to == null ? null : AutoApplyService.line(w.subject(), 200),
+                OfferCv.cut(to == null ? w.letter() : w.mail(), 8000), w.letter(), w.check(), null, fit, contact(company, json),
+                to == null || sure ? null : "check_address", "offer"));
+        // Scored, not remade: the letter may be the person's own
+        return polish(userId, s, repo.item(id).orElseThrow(), 0);
+    }
+
     /** The CV, the letter and the mail again, from a profile that says more than when they were made. */
     Item remake(UUID userId, Settings s, Item i) {
         if (!s.ownFile()) {
             applications.makeCv(userId, i.applicationId(), s.lang());
         }
-        ApplicationService.Written w = applications.makeMail(userId, i.applicationId(), s.lang());
+        return remade(userId, i, applications.makeMail(userId, i.applicationId(), s.lang()));
+    }
+
+    /** What one remake did: the application now, what the AI said, and which parts it made again. */
+    private record Remade(Item item, String answer, boolean cvMade, boolean letterMade) {
+    }
+
+    /** The CV, the letter and the e-mail made again with the requests, the latest last; the application waits for a yes again. */
+    private Remade remakeWith(UUID userId, Settings s, Item i, Talk.Parts parts, java.util.List<String> requests) {
+        boolean cvMade = parts.cv() && !s.ownFile();
+        ApplicationService.CvMade cv = cvMade ? applications.makeCv(userId, i.applicationId(), s.lang(), Talk.wish(requests, null, null)) : null;
+        ApplicationService.Written w = parts.letter()
+                ? applications.makeMail(userId, i.applicationId(), s.lang(), Talk.wish(requests, i.letter(), "mail".equals(i.channel()) ? i.body() : null))
+                : null;
+        Item done = w != null ? remade(userId, i, w) : remadeAsIs(i);
+        String answer = w != null && w.answer() != null ? w.answer() : cv != null && cv.answer() != null ? cv.answer() : Talk.plainAnswer(parts, cvMade);
+        if (cv != null && cv.aiError() != null) {
+            answer += " " + cv.aiError();
+        }
+        return new Remade(done, answer, cvMade, w != null);
+    }
+
+    /**
+     * « Retravailler avec l’IA »: the person's request, and all their earlier ones for this application, make its CV, its letter
+     * and its e-mail again; both messages stay with it. It waits for their yes again, even when it was planned. A letter asked
+     * shorter that is not is written again once, told how many words.
+     */
+    Item talk(UUID userId, Settings s, Item i, String text, String asked) {
+        Talk.Parts parts = Talk.parts(asked, text);
+        java.util.List<String> requests = Talk.requests(i.talk(), text);
+        Remade r = remakeWith(userId, s, i, parts, requests);
+        int before = Quality.words(i.letter());
+        if (r.letterMade() && Talk.shorter(text) && before > 0 && Quality.words(r.item().letter()) > before * 0.85) {
+            java.util.List<String> again = new java.util.ArrayList<>(requests);
+            again.add("La lettre doit faire au plus " + Math.max(120, (int) (before * 0.7)) + " mots : elle en fait " + Quality.words(r.item().letter()) + ".");
+            Remade shorter = remakeWith(userId, s, r.item(), Talk.Parts.LETTER, again);
+            r = new Remade(shorter.item(), r.answer(), r.cvMade(), true);
+        }
+        Item done = r.item();
+        ArrayNode talk = i.talk() != null && i.talk().isArray() ? (ArrayNode) i.talk().deepCopy() : json.createArrayNode();
+        String at = java.time.OffsetDateTime.now(TUNIS).toString();
+        talk.addObject().put("role", "user").put("text", OfferCv.cut(text.strip(), Talk.MAX_TEXT)).put("at", at);
+        talk.addObject().put("role", "assistant").put("text", r.answer())
+                .put("parts", r.cvMade() && r.letterMade() ? "both" : r.cvMade() ? "cv" : r.letterMade() ? "letter" : "none").put("at", at);
+        while (talk.size() > Talk.KEPT) {
+            talk.remove(0);
+        }
+        repo.talked(done.id(), talk);
+        repo.quality(done.id(), score(userId, repo.item(done.id()).orElseThrow()).json(json));
+        return repo.item(done.id()).orElseThrow();
+    }
+
+    /** The score of the CV and the letter of one application, measured by the code. */
+    Quality.Score score(UUID userId, Item i) {
+        ApplicationService.Papers papers = i.applicationId() == null ? null : applications.papers(userId, i.applicationId());
+        java.util.List<String> shown = i.fit() == null ? java.util.List.of() : i.fit().path("matched").valueStream().map(x -> x.asString("")).toList();
+        return Quality.of(papers != null && papers.tailored() ? papers.cv() : null, papers == null ? "fr" : papers.lang(), i.title(), i.company(), shown,
+                i.letter(), "mail".equals(i.channel()) ? i.body() : null, i.checkWords());
+    }
+
+    /**
+     * Made better until the CV and the letter both reach {@link Quality#GOOD}, {@code rounds} times at most: the person's own
+     * requests are told again each time, and a version that is not better is put back. The score stays with the application.
+     */
+    Item polish(UUID userId, Settings s, Item i, int rounds) {
+        Item best = i;
+        Quality.Score q = score(userId, best);
+        for (int round = 0; round < rounds && !q.good() && best.applicationId() != null; round++) {
+            Talk.Parts parts = q.parts();
+            if (parts == Talk.Parts.CV && s.ownFile()) {
+                break;
+            }
+            ApplicationService.Snapshot before = applications.snapshot(best.applicationId());
+            Item was = best;
+            Remade r;
+            try {
+                r = remakeWith(userId, s, best, parts, Talk.requests(best.talk(), q.ask()));
+            } catch (RuntimeException e) {
+                // The AI is out, or the person's quota: the version that was there stays
+                log.warn("One application not made better: {}", e instanceof ApiException refusal ? refusal.code() : e.toString());
+                applications.restore(before);
+                repo.remade(was.id(), was.subject(), was.body(), was.letter(), was.checkWords(), was.fit());
+                best = repo.item(was.id()).orElseThrow();
+                break;
+            }
+            Quality.Score next = score(userId, r.item());
+            if (next.total() > q.total()) {
+                best = r.item();
+                q = next;
+            } else {
+                log.info("A remade application is not better ({} then {}): {}", q.total(), next.total(),
+                        next.left().stream().map(Quality.Point::text).toList());
+                applications.restore(before);
+                repo.remade(was.id(), was.subject(), was.body(), was.letter(), was.checkWords(), was.fit());
+                best = repo.item(was.id()).orElseThrow();
+                break;
+            }
+        }
+        repo.quality(best.id(), q.json(json));
+        return repo.item(best.id()).orElseThrow();
+    }
+
+    /** The texts as they are, back to « à relire »: the CV changed, the person approves again. */
+    private Item remadeAsIs(Item i) {
+        if (!repo.remade(i.id(), i.subject(), i.body(), i.letter(), i.checkWords(), i.fit())) {
+            throw ApiException.conflict("already_decided", "Cette candidature est déjà partie ou écartée.");
+        }
+        return repo.item(i.id()).orElseThrow();
+    }
+
+    private Item remade(UUID userId, Item i, ApplicationService.Written w) {
         boolean mail = "mail".equals(i.channel());
         ObjectNode fit = i.fit() != null && i.fit().isObject() ? (ObjectNode) i.fit().deepCopy() : json.createObjectNode();
         Evidence evidence = applications.evidence(userId);
@@ -454,8 +628,8 @@ class Campaign {
             applications.delete(applicationId);
             throw e;
         }
-        Item item = repo.item(id).orElseThrow();
-        if (s.auto() && sure && check.isEmpty()) {
+        Item item = polish(userId, s, repo.item(id).orElseThrow(), POLISH_ROUNDS);
+        if (s.auto() && sure && item.checkWords().isEmpty() && item.status().equals("review")) {
             sendings.plan(item, s, false);
             return repo.item(id).orElseThrow();
         }

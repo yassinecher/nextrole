@@ -8,6 +8,8 @@ data/
 
 # Java
 **/target/
+# A Java package named « target » (career cv/target) is source code, not a build folder
+!**/src/**/target/
 *.class
 *.log
 
@@ -25,3 +27,4 @@ web/.angular/
 *.iml
 .DS_Store
 Thumbs.db
+.claude/

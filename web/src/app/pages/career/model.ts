@@ -59,7 +59,8 @@ export interface InterviewView {
 export type SectionType = 'jobs' | 'projects' | 'skills' | 'education' | 'bullets' | 'lines' | 'paragraph';
 export { TEMPLATES } from './cv-templates';
 export type { CvDesign, Template, TemplateId } from './cv-templates';
-export interface CvBullet { id: string; text: Text }
+/** keep: the person wants this line in every CV made for an offer. */
+export interface CvBullet { id: string; text: Text; keep?: boolean }
 export interface CvItem {
   id: string; title?: Text; date?: Text; where?: Text; text?: Text; name?: Text; label?: Text; school?: Text;
   degree?: Text; place?: Text; url?: Text; bullets?: CvBullet[]; terms?: Text[];
