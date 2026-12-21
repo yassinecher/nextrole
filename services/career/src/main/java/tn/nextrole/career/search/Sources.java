@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
@@ -317,6 +318,17 @@ final class Sources {
     private static String link(String markdown) {
         Matcher m = Pattern.compile("\\]\\((https://www\\.keejob\\.com/[^)\\s]+)\\)").matcher(markdown);
         return m.find() ? m.group(1) : null;
+    }
+
+    /** The keys of every offer Keejob lists as active; empty when the list looks broken (fewer than 100 lines). */
+    static Set<String> keejobActive(Fetcher fetcher) throws IOException {
+        List<KeejobLine> all = parseKeejobList(fetcher.page("https://www.keejob.com/llms-full.txt", "text/plain").text());
+        if (all.size() < 100) {
+            return Set.of();
+        }
+        Set<String> keys = new java.util.HashSet<>();
+        all.forEach(x -> keys.add("keejob:" + x.id()));
+        return keys;
     }
 
     private static List<Found> keejob(Fetcher fetcher, Options o) throws IOException {

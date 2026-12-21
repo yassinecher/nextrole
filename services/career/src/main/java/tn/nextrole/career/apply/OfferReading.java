@@ -23,8 +23,11 @@ final class OfferReading {
     record Opinion(boolean relevant, int fit, String why, List<String> missing) {
     }
 
-    /** Below this, the AI's reading leaves the offer out. */
-    static final int MIN_FIT = 40;
+    /**
+     * Below this, the AI's reading leaves the offer out: from 60 at most one requirement is missing, and it is learnt fast. Below,
+     * an important one is missing (the user, 2026-12-21: an AUTOSAR offer without AUTOSAR in the CV was prepared at 66 %).
+     */
+    static final int MIN_FIT = 60;
     /** How many offers one call reads. */
     static final int AT_ONCE = 12;
 

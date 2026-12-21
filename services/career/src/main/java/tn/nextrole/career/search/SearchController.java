@@ -76,9 +76,10 @@ class SearchController {
     }
 
     @GetMapping("/api/career/search/companies")
-    SearchService.CompaniesView companies() {
+    SearchService.CompaniesView companies(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int limit) {
         UUID me = ActorContext.current().userId();
-        return search.companies(me, applications.appliedJobs(me));
+        int size = Math.max(1, Math.min(limit, 60));
+        return search.companies(me, applications.appliedJobs(me), Math.max(0, Math.min(page, 500)) * size, size);
     }
 
     /** An employer's page: its public offers only (404 when no offer of the last weeks names it). */

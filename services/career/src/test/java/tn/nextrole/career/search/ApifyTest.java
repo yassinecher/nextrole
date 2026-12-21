@@ -65,4 +65,20 @@ class ApifyTest {
         assertThat(Apify.linkedinUrl("Full stack", 24))
                 .isEqualTo("https://www.linkedin.com/jobs/search/?keywords=Full+stack&location=Tunisia&f_TPR=r86400");
     }
+
+    /** Diagnosis of 2026-12-21: LinkedIn searched 3 titles out of 61, always the same. All of them now, in turns. */
+    @Test
+    void everyTitleIsSearchedInTurnAndTheVagueOnesNever() {
+        List<String> titles = List.of("Engineer", "Développeur Java", "Ingénieur DevOps", "Développeur Angular", "Data Engineer", "Développeur Java");
+        List<String> day0 = Apify.rotated(titles, 2, 2, 0);
+        assertThat(day0).containsExactly("\"Développeur Java\" OR \"Ingénieur DevOps\"", "\"Développeur Angular\" OR \"Data Engineer\"");
+        assertThat(String.join(" ", day0)).doesNotContain("\"Engineer\"");
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (long day = 0; day < 4; day++) {
+            seen.addAll(Apify.rotated(titles, 1, 1, day));
+        }
+        assertThat(seen).containsExactlyInAnyOrder("Développeur Java", "Ingénieur DevOps", "Développeur Angular", "Data Engineer");
+        assertThat(Apify.rotated(List.of(), 3, 7, 5)).containsExactly("");
+        assertThat(Apify.rotated(List.of("Engineer"), 3, 7, 5)).as("only vague words: kept rather than nothing").containsExactly("Engineer");
+    }
 }

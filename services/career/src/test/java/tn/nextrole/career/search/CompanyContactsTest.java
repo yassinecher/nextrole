@@ -161,8 +161,31 @@ class CompanyContactsTest {
         assertThat(company(groupAbroad).at("contact@alpha-group.com").best()).as("the person's own choice").isNotNull();
     }
 
+    /** Diagnosis of 2026-12-21: a Keejob offer was mailed to inforecruteur@keejob.com, the board's own address. */
+    @Test
+    void aJobBoardIsNeverTheEmployer() {
+        assertThat(Companies.named(Companies.key("KEEJOB"))).isFalse();
+        assertThat(Companies.named(Companies.key("Tanitjobs"))).isFalse();
+        assertThat(Companies.named(Companies.key("Vermeg"))).isTrue();
+        assertThat(Companies.boardAddress("inforecruteur@keejob.com")).isTrue();
+        assertThat(Companies.boardAddress("jobs@linkedin.com")).isTrue();
+        assertThat(Companies.boardAddress("rh@vermeg.com")).isFalse();
+        assertThat(Companies.boardPage("https://www.keejob.com/offres-emploi/251190/")).isTrue();
+        assertThat(Companies.boardPage("https://careers.dxc.com/")).isFalse();
+    }
+
+    /** The user, 2026-12-21: a company with its own careers site (careers.dxc.com) takes its applications there, not by mail. */
+    @Test
+    void aCompanyWithItsOwnCareersSiteIsAppliedToThere() {
+        var sure = contact("recrutement@alpha.com", "recruitment", "site", "published");
+        var withSite = new CompanyContacts.Company("alpha", "Alpha", true, null, null, null, "found", OffsetDateTime.now(), List.of(sure),
+                "https://careers.alpha.com/");
+        assertThat(withSite.best()).isNull();
+        assertThat(withSite.at("rh@alpha.com").best()).as("an address the person gave stays theirs").isNotNull();
+    }
+
     private static CompanyContacts.Company company(CompanyContacts.Contact... contacts) {
-        return new CompanyContacts.Company("alpha", "Alpha", true, null, null, null, "found", OffsetDateTime.now(), List.of(contacts));
+        return new CompanyContacts.Company("alpha", "Alpha", true, null, null, null, "found", OffsetDateTime.now(), List.of(contacts), null);
     }
 
     private static CompanyContacts.Contact contact(String email, String kind, String source, String status) {

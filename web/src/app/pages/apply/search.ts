@@ -7,7 +7,7 @@ import { fmtDay, initials, plural } from '../../core/format';
 import { Icon } from '../../core/icons';
 import { Toaster } from '../../core/toast';
 import { CONTRACT_LABEL, COUNTRY_LABEL, CompaniesView, Contract, Detail, EXP_LABEL, Facet, Insight, LANG_LABEL, MODE_LABEL, Ranked, SearchView, companySlug, scored } from './model';
-import { pageOf, Pager } from '../../core/pager';
+import { Pager } from '../../core/pager';
 import { offerDate } from './dates';
 import { FilterMenu, FilterOption } from './filter-menu';
 import { CompanyLook } from './company-look';
@@ -349,7 +349,7 @@ const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source', 'pays', 'mod
         @if (companies(); as c) {
           <p class="b13"><b>{{ plural(c.total, 'entreprise', 'entreprises') }}</b><span class="c-sec">, apprises des offres trouvées. Meilleure correspondance d’abord.</span></p>
           <div style="display: flex; flex-direction: column; gap: 10px">
-            @for (co of pageOf(c.items, companyPage(), pageSize); track co.name) {
+            @for (co of c.items; track co.name) {
               <details class="card">
                 <summary class="row between" style="cursor: pointer; gap: 12px">
                   <span class="row" style="gap: 10px"><span class="av av-s" aria-hidden="true">{{ initials(co.name) }}</span>
@@ -367,7 +367,7 @@ const MENUS = ['date', 'contrat', 'teletravail', 'ville', 'source', 'pays', 'mod
               <div class="card"><p class="b13">Pas encore d’entreprise. Elles apparaissent avec les offres trouvées par la recherche.</p></div>
             }
           </div>
-          <nr-pager [total]="c.items.length" [size]="pageSize" [(page)]="companyPage" label="Pages des entreprises" />
+          <nr-pager [total]="c.total" [size]="pageSize" [page]="companyPage()" (pageChange)="companiesAt($event)" label="Pages des entreprises" />
           <nr-company-look heading="Ajouter une entreprise" />
           <p class="c11 c-sec">La page d’une entreprise montre ses offres et, si vous le demandez, ce que dit son site public. Aucune adresse n’est devinée.</p>
         } @else if (companiesError()) {
@@ -519,7 +519,6 @@ export class JobSearch extends SearchBase {
   protected readonly companyPage = signal(0);
   protected readonly companiesError = signal('');
   protected readonly initials = initials;
-  protected readonly pageOf = pageOf;
   /** The search's keywords (target and skills), at most six for the Google queries. */
   protected readonly keywords = computed(() => (this.data()?.keywords ?? []).slice(0, 6));
   /** How many menu filters are on. */
@@ -680,12 +679,18 @@ export class JobSearch extends SearchBase {
       await this.loadRecommended();
     }
     if (v === 'companies' && !this.companies()) {
-      this.companiesError.set('');
-      try {
-        this.companies.set(await this.api.get<CompaniesView>('/api/career/search/companies'));
-      } catch (e) {
-        this.companiesError.set(messageOf(e));
-      }
+      await this.companiesAt(0);
+    }
+  }
+
+  /** One page of the employers, asked to the server (20 a page). */
+  protected async companiesAt(page: number): Promise<void> {
+    this.companiesError.set('');
+    try {
+      this.companies.set(await this.api.get<CompaniesView>('/api/career/search/companies', { page, limit: this.pageSize }));
+      this.companyPage.set(page);
+    } catch (e) {
+      this.companiesError.set(messageOf(e));
     }
   }
 }

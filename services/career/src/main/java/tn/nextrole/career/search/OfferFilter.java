@@ -55,9 +55,9 @@ public final class OfferFilter {
     static final int TEXT_SCORE = 60;
     static final int TEXT_SKILLS = 4;
 
-    private static final Pattern STUDENT_TITLE = Pattern.compile("\\b(?:stages?|stagiaires?|pfe|sfe|intern|interns|internships?|trainees?|"
+    private static final Pattern STUDENT_TITLE = Pattern.compile("\\b(?:stages?|stagiaires?|pfe\\d*|sfe\\d*|intern|interns|internships?|trainees?|"
             + "traineeships?|alternance|alternante?s?|apprentie?s?|apprentissage|etudiante?s?|students?|werkstudent|fin d'etudes?)\\b");
-    private static final Pattern STUDENT_TYPE = Pattern.compile("\\b(?:stage|intern|internship|trainee|pfe|alternance|apprentissage)\\b");
+    private static final Pattern STUDENT_TYPE = Pattern.compile("\\b(?:stage|intern|internship|trainee|pfe\\d*|alternance|apprentissage)\\b");
     private static final Pattern STUDENT_TEXT = Pattern.compile("\\b(?:offres? de stage|sujets? de stage|sujets? (?:de )?pfe|offres? (?:de )?pfe|"
             + "stage d'ete|stage remunere|stage de pre-?embauche|duree du stage|internship (?:program|position|opportunity|offer)|"
             + "looking for an? intern|recherch\\w+ (?:une?|des|\\d+) stagiaires?|contrat de stage)\\b");

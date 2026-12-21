@@ -55,8 +55,9 @@ public class CompanyContacts {
      * @param status    found, no_address, no_site or unreachable; null when nobody has looked yet
      * @param hours     the opening hours the site states, or null
      */
+    /** careers: its own careers site (careers.dxc.com, its Workday page): applications go there, never by mail. */
     public record Company(String key, String name, boolean named, String site, String siteSource, JsonNode hours, String status,
-                          OffsetDateTime checkedAt, List<Contact> contacts) {
+                          OffsetDateTime checkedAt, List<Contact> contacts, String careers) {
 
         /**
          * The address to write to: for recruitment first, one read in an offer or on a sure site before one to check. Never a general
@@ -64,7 +65,8 @@ public class CompanyContacts {
          * nobody who recruits, and the offer's own « Postuler » is better. The person can still give it themself.
          */
         public Contact best() {
-            return contacts.stream().filter(c -> !"refused".equals(c.status()))
+            // A company with its own careers site takes applications there (the user, 2026-12-21): only an address the person gave counts
+            return contacts.stream().filter(c -> !"refused".equals(c.status())).filter(c -> careers == null || "person".equals(c.source()))
                     .filter(c -> "person".equals(c.source()) || !("general".equals(c.kind()) && "to_check".equals(c.status())))
                     .min(Comparator.comparing((Contact c) -> !"person".equals(c.source())).thenComparing(c -> "to_check".equals(c.status()))
                             .thenComparing(c -> !"recruitment".equals(c.kind())).thenComparing(c -> !"offer".equals(c.source()))).orElse(null);
@@ -77,13 +79,13 @@ public class CompanyContacts {
             }
             List<Contact> all = new ArrayList<>(List.of(new Contact(email, "recruitment", "person", null, "published", OffsetDateTime.now())));
             contacts.stream().filter(c -> !c.email().equals(email)).forEach(all::add);
-            return new Company(key, name, named, site, siteSource, hours, status, checkedAt, all);
+            return new Company(key, name, named, site, siteSource, hours, status, checkedAt, all, careers);
         }
 
         /** The same company, where these addresses no longer count: a mail of this person came back from them. */
         public Company without(Set<String> emails) {
             return emails.isEmpty() ? this : new Company(key, name, named, site, siteSource, hours, status, checkedAt, contacts.stream()
-                    .map(c -> emails.contains(c.email()) ? new Contact(c.email(), c.kind(), c.source(), c.sourceUrl(), "refused", c.foundAt()) : c).toList());
+                    .map(c -> emails.contains(c.email()) ? new Contact(c.email(), c.kind(), c.source(), c.sourceUrl(), "refused", c.foundAt()) : c).toList(), careers);
         }
     }
 
@@ -187,12 +189,15 @@ public class CompanyContacts {
         Company known = named ? rls.asSystem(() -> repo.find(key)).orElse(null) : null;
         Map<String, Contact> all = new LinkedHashMap<>();
         String given = job == null ? null : address(job);
-        if (given != null) {
+        if (given != null && !Companies.boardAddress(given)) {
             all.put(given, new Contact(given, clearlyForApplications(job, given) ? "recruitment" : "general", "offer", job.url(),
                     rls.asSystem(() -> repo.isRefused(given)) ? "refused" : "published", job.foundAt()));
         }
         if (known != null) {
             for (Contact c : known.contacts()) {
+                if (Companies.boardAddress(c.email())) {
+                    continue;
+                }
                 if ("refused".equals(c.status())) {
                     all.put(c.email(), c);
                 } else {
@@ -202,7 +207,7 @@ public class CompanyContacts {
         }
         return new Company(key, job == null && known != null ? known.name() : who.name(), named, known == null ? null : known.site(),
                 known == null ? null : known.siteSource(), known == null ? null : known.hours(), known == null ? null : known.status(),
-                known == null ? null : known.checkedAt(), List.copyOf(all.values()));
+                known == null ? null : known.checkedAt(), List.copyOf(all.values()), known == null ? null : known.careers());
     }
 
     /** {@link #of}, after a search when nobody looked lately. Takes a few seconds: never inside a transaction. */

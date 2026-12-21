@@ -67,6 +67,11 @@ class Fetcher {
     interface Transport {
         Response get(URI uri, String accept) throws IOException, InterruptedException;
 
+        /** A JSON query the site's own pages send (Workday's job list); none by default. */
+        default Response post(URI uri, String jsonBody) throws IOException, InterruptedException {
+            return new Response(405, null, "text/plain", new byte[0]);
+        }
+
         InetAddress[] resolve(String host) throws UnknownHostException;
     }
 
@@ -206,6 +211,34 @@ class Fetcher {
         return json.readTree(f.text());
     }
 
+    /**
+     * The JSON query a careers site's own pages send to list its offers (Workday), where its robots.txt allows the address.
+     * No redirect is followed.
+     */
+    JsonNode postJson(String url, String jsonBody) throws IOException {
+        URI uri = URI.create(url);
+        String blocked = blockedSite(url);
+        if (blocked != null) {
+            throw new Refused(blocked + " n’est jamais lu automatiquement");
+        }
+        if (!robotsAllow(url)) {
+            throw new Refused("robots.txt de " + uri.getHost() + " n’autorise pas " + uri.getPath());
+        }
+        checkHost(uri);
+        waitTurn(uri);
+        Response r;
+        try {
+            r = transport.post(uri, jsonBody);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrompu");
+        }
+        if (r.status() < 200 || r.status() >= 300) {
+            throw new IOException("HTTP " + r.status() + " pour " + url);
+        }
+        return json.readTree(decode(r.body(), r.contentType()));
+    }
+
     private Fetched get(String url, String accept, boolean page) throws IOException {
         URI uri = URI.create(url);
         String blocked = blockedSite(url);
@@ -291,6 +324,22 @@ class Fetcher {
                     byte[] body = in.readNBytes(MAX_BYTES);
                     return new Response(res.statusCode(), res.headers().firstValue("location").orElse(null),
                             res.headers().firstValue("content-type").orElse(null), body);
+                }
+            }
+
+            @Override
+            public Response post(URI uri, String jsonBody) throws IOException, InterruptedException {
+                HttpRequest request = HttpRequest.newBuilder(uri)
+                        .timeout(Duration.ofSeconds(30))
+                        .header("User-Agent", USER_AGENT)
+                        .header("Accept", "application/json")
+                        .header("Content-Type", "application/json")
+                        .header("Accept-Language", "fr,en;q=0.8")
+                        .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
+                        .build();
+                HttpResponse<InputStream> res = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+                try (InputStream in = res.body()) {
+                    return new Response(res.statusCode(), null, res.headers().firstValue("content-type").orElse(null), in.readNBytes(MAX_BYTES));
                 }
             }
 

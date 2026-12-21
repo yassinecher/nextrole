@@ -90,6 +90,14 @@ career:
     # Indeed has no site for Tunisia: remote offers of Indeed France by default.
     indeed-country: ${CAREER_APIFY_INDEED_COUNTRY:FR}
     indeed-location: ${CAREER_APIFY_INDEED_LOCATION:Télétravail}
+  # The companies' careers sites, every night, each once a week (the user, 2026-12-21): their pages, JobPosting, Workday,
+  # SmartRecruiters, Lever... never a job board; no AI and no web search at night. A company with its own careers site gets
+  # its applications there, never by mail.
+  companies:
+    cron: ${CAREER_COMPANIES_CRON:0 40 2 * * *}
+    per-night: ${CAREER_COMPANIES_PER_NIGHT:40}
+    # Followed even before an offer names them (the user, 2026-12-21): their site is found, then their careers site is read.
+    seed: ${CAREER_COMPANIES_SEED:Vermeg, Expensya, InstaDeep, Linedata, ODDO BHF Tunis, Sofrecom, Sopra HR Software, Sopra Steria, Capgemini Engineering, Talan Tunisie, Actia Engineering Services, Focus Corporation, Telnet, Datavora, Inetum, Devoteam, Flouci, Konnect Networks, Wattnow, Tayara, Mubawab, Proxym Group, Wevioo, Value, BFI Group, Cegid Tunisie, Amaris Consulting, Sagemcom, Valeo Tunisie}
   # The companies' public addresses for applications: a few companies every night, those of the newest offers first.
   contacts:
     cron: ${CAREER_CONTACTS_CRON:0 20 4 * * *}

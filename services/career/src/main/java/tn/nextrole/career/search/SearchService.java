@@ -5,6 +5,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -250,7 +251,10 @@ public class SearchService {
         ObjectNode bySource = json.createObjectNode();
         Sources.Budget budget = new Sources.Budget(pagesPerRun, note);
         try {
-            List<String> keywords = jobs.memberKeywords();
+            // « Engineer » or « Developer » alone lets every engineer's offer in (civil, chemistry): only the titles that say a job
+            List<String> all = jobs.memberKeywords();
+            List<String> specific = all.stream().filter(Text::specific).toList();
+            List<String> keywords = specific.isEmpty() ? all : specific;
             boolean world = jobs.someoneRemote();
             Set<String> known = Collections.synchronizedSet(jobs.knownKeys());
             note.accept("Recherche lancée : " + (keywords.isEmpty() ? "aucun mot-clé (toutes les offres)"
@@ -295,6 +299,23 @@ public class SearchService {
      * of it at most), through {@link Fetcher} (robots.txt, 1 request per second per site).
      */
     void checkOpen(Sources.Budget budget, Consumer<String> note) {
+        // Keejob lists every active offer in one page: the others are closed without opening them one by one
+        try {
+            Set<String> active = Sources.keejobActive(fetcher);
+            if (!active.isEmpty()) {
+                int gone = jobs.closeMissing("Keejob", active);
+                if (gone > 0) {
+                    note.accept("Keejob : " + gone + " offre(s) retirée(s) du site, fermées");
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            note.accept("Liste des offres actives de Keejob illisible : " + e.getMessage());
+        }
+        // LinkedIn is never opened from here: an offer past its end date, or published long ago, is closed
+        int aged = jobs.closeAged(maxAgeDays + 15);
+        if (aged > 0) {
+            note.accept("Offres expirées fermées : " + aged);
+        }
         int room = Math.min(budget.left(), Math.max(1, pagesPerRun / 4));
         List<JobRepository.ToCheck> due = jobs.toCheck(Sources.CHECKED, checkAfterDays, maxAgeDays, room);
         if (due.isEmpty()) {
@@ -384,6 +405,11 @@ public class SearchService {
      * from the offers only: no crawling of company sites, no e-mail guessing.
      */
     CompaniesView companies(UUID userId, Map<UUID, UUID> applied) {
+        return companies(userId, applied, 0, 60);
+    }
+
+    /** One page of the employers, the best for the person first (paged here, not in the browser). */
+    CompaniesView companies(UUID userId, Map<UUID, UUID> applied, int offset, int limit) {
         CandidateView all = forCandidate(userId, "all", 1500, applied);
         Map<String, List<Ranked>> byCompany = new java.util.LinkedHashMap<>();
         Map<String, String> names = new HashMap<>();
@@ -406,7 +432,7 @@ public class SearchService {
                     offers.stream().limit(3).toList(), slug(key)));
         });
         items.sort(Comparator.comparingInt(Company::bestScore).reversed().thenComparing(Comparator.comparingInt(Company::offers).reversed()));
-        return new CompaniesView(items.stream().limit(60).toList(), items.size(), all.lastRun());
+        return new CompaniesView(items.stream().skip(offset).limit(limit).toList(), items.size(), all.lastRun());
     }
 
     static String slug(String companyKey) {
@@ -557,12 +583,75 @@ public class SearchService {
      *               offers page ranks with them too (the user, 2026-12-16: the two pages must agree)
      */
     CandidateView forCandidate(UUID userId, Filters f, int offset, int limit, Map<UUID, UUID> applied, List<String> wanted) {
+        JsonNode profile = profiles.doc(userId);
+        JsonNode cv = cvs.find(userId).map(CvService.CvView::tree).orElse(null);
+        // What the automatic search said of each offer it left aside, for the person to read on the card
+        Map<UUID, String[]> leftAside = rls.asSystem(() -> jobs.leftAside(userId));
+        List<Prepared> offers = prepared();
+        // The next page, or the same filters again, is read from the ranking just made (the user, 2026-12-21: the page was slow)
+        int left = leftAside.entrySet().stream().mapToInt(e -> e.getKey().hashCode() ^ java.util.Arrays.hashCode(e.getValue())).sum();
+        RankKey key = new RankKey(userId, f, applied.hashCode(), List.copyOf(wanted), System.identityHashCode(offers), offers.size(),
+                profile.hashCode(), cv == null ? 0 : cv.hashCode(), left);
+        Ranking r = rankings.get(key);
+        if (r == null) {
+            r = rank(f, applied, wanted, profile, cv, leftAside, offers);
+            rankings.put(key, r);
+        }
+        List<Ranked> page = withInsights(userId, profile, cv, r.ranked().stream().skip(offset).limit(limit).toList(), r.copies());
+        String lastRun = rls.asSystem(jobs::lastRunEnd);
+        return new CandidateView(page, r.ranked().size(), r.targets(), lastRun, r.sources(), r.facets(), r.countries(), r.forYou());
+    }
+
+    /** One person's ranking for one set of filters: what differs from one page to the next is only the slice. */
+    private record RankKey(UUID userId, Filters filters, int applied, List<String> wanted, int offers, int count, int profile, int cv,
+                           int leftAside) {
+    }
+
+    private record Ranking(List<Ranked> ranked, Map<UUID, List<UUID>> copies, List<String> targets, List<SourceCount> sources,
+                           Facets facets, List<String> countries, int forYou) {
+    }
+
+    /** The last rankings, two minutes at most: a few people paging through the offers. About 1 MB each. */
+    private final Recent<RankKey, Ranking> rankings = new Recent<>(24, java.time.Duration.ofMinutes(2));
+
+    /** A small map that forgets the oldest entries and those older than its lifetime. */
+    static final class Recent<K, V> {
+        private record At<V>(V value, long until) {
+        }
+
+        private final int max;
+        private final long lifeMillis;
+        private final java.util.LinkedHashMap<K, At<V>> map = new java.util.LinkedHashMap<>(16, 0.75f, true);
+
+        Recent(int max, java.time.Duration life) {
+            this.max = max;
+            this.lifeMillis = life.toMillis();
+        }
+
+        synchronized V get(K key) {
+            At<V> at = map.get(key);
+            if (at == null || at.until() < System.currentTimeMillis()) {
+                map.remove(key);
+                return null;
+            }
+            return at.value();
+        }
+
+        synchronized void put(K key, V value) {
+            map.put(key, new At<>(value, System.currentTimeMillis() + lifeMillis));
+            map.entrySet().removeIf(e -> e.getValue().until() < System.currentTimeMillis());
+            while (map.size() > max) {
+                map.remove(map.keySet().iterator().next());
+            }
+        }
+    }
+
+    private Ranking rank(Filters f, Map<UUID, UUID> applied, List<String> wanted, JsonNode profile, JsonNode cv,
+                         Map<UUID, String[]> leftAside, List<Prepared> offers) {
         String zone = f.zone();
         String contract = f.contract();
         List<String> query = Text.queryWords(f.q());
         Set<UUID> inTitle = new java.util.HashSet<>();
-        JsonNode profile = profiles.doc(userId);
-        JsonNode cv = cvs.find(userId).map(CvService.CvView::tree).orElse(null);
         Shown me = shown(profile, cv);
         List<String> targets = new ArrayList<>();
         for (String k : List.of("target", "alsoOpen")) {
@@ -582,8 +671,6 @@ public class SearchService {
                 targets.add(w.strip());
             }
         }
-        // What the automatic search said of each offer it left aside, for the person to read on the card
-        Map<UUID, String[]> leftAside = rls.asSystem(() -> jobs.leftAside(userId));
         // « Engineer » or « Developer » alone says no job: only the roles that do decide « Pour votre profil »
         List<String> roles = Text.specificRoles(targets);
         List<String> wantedContracts = new ArrayList<>();
@@ -615,7 +702,7 @@ public class SearchService {
         Facts.Terms terms = Facts.terms(vocab);
         List<Ranked> ranked = new ArrayList<>();
         Map<UUID, List<UUID>> copies = new HashMap<>();
-        for (Prepared p : prepared()) {
+        for (Prepared p : offers) {
             JobRepository.Job j = p.lead();
             if (("tunisia".equals(zone) || "world".equals(zone)) && !zone.equals(j.zone())) {
                 continue;
@@ -736,8 +823,6 @@ public class SearchService {
             }
         }
         ranked.sort(order(f.sort(), query, inTitle));
-        List<Ranked> page = withInsights(userId, profile, cv, ranked.stream().skip(offset).limit(limit).toList(), copies);
-        String lastRun = rls.asSystem(jobs::lastRunEnd);
         List<SourceCount> sources = perSource.entrySet().stream().map(e -> new SourceCount(e.getKey(), e.getValue())).toList();
         List<Facet> days = new ArrayList<>();
         for (int i = 0; i < DAYS.size(); i++) {
@@ -759,7 +844,7 @@ public class SearchService {
                 .map(x -> new Facet(Facts.SKILL_NAMES.getOrDefault(x.value(), x.value()), x.offers())).toList();
         Facets facets = new Facets(days, contractFacets, remoteCount, byCount(perCity), byCount(perSource), byCount(perCountry),
                 byCount(perMode), expFacets, byCount(perLang), skillFacets, stated[0], stated[1], stated[2]);
-        return new CandidateView(page, ranked.size(), targets, lastRun, sources, facets, List.copyOf(countries),
+        return new Ranking(List.copyOf(ranked), Map.copyOf(copies), List.copyOf(targets), sources, facets, List.copyOf(countries),
                 (int) ranked.stream().filter(Ranked::forYou).count());
     }
 
@@ -803,17 +888,58 @@ public class SearchService {
         if (s != null && s.state().equals(state)) {
             return s.offers();
         }
-        synchronized (this) {
-            s = snapshot;
-            if (s != null && s.state().equals(state)) {
-                return s.offers();
-            }
+        java.util.concurrent.CompletableFuture<List<Prepared>> next = rebuild(state);
+        if (s == null) {
+            return next.join();
+        }
+        // The offers changed (a run, a check, the night's crawl): the new ones if they are ready soon, else the last ones,
+        // never a page that waits for all of them to be read again (the user, 2026-12-21: 7 s)
+        try {
+            return next.get(REBUILD_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            return s.offers();
+        } catch (java.util.concurrent.ExecutionException e) {
+            log.warn("Offers not prepared again: {}", e.getCause() == null ? e.toString() : e.getCause().toString());
+            return s.offers();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return s.offers();
+        }
+    }
+
+    /** How long a page waits for the offers being read again before it shows the last ones. */
+    private static final long REBUILD_WAIT_MS = 1500;
+    private java.util.concurrent.CompletableFuture<List<Prepared>> building;
+    /** Each group of copies as it was read last time, by a fingerprint of its fields: only new or changed offers are read again. */
+    private volatile Map<String, Prepared> readBefore = Map.of();
+
+    /** One reading at a time; a newer state is read by the next search once this one is done. */
+    private synchronized java.util.concurrent.CompletableFuture<List<Prepared>> rebuild(String state) {
+        if (building != null && !building.isDone()) {
+            return building;
+        }
+        building = java.util.concurrent.CompletableFuture.supplyAsync(() -> build(state),
+                task -> Thread.ofVirtual().name("offers-build").start(task));
+        return building;
+    }
+
+    private List<Prepared> build(String state) {
+        {
             List<JobRepository.Job> open = rls.asSystem(() -> jobs.recent(maxAgeDays, 1500));
             // The same offer on several sites is one card (lot F): the copy that says the most leads.
             List<List<JobRepository.Job>> groups = Duplicates.group(open,
                     j -> new Duplicates.Copy<>(j, j.title(), j.company(), j.location(), j.description()));
             List<Prepared> out = new ArrayList<>(groups.size());
+            Map<String, Prepared> before = readBefore;
+            Map<String, Prepared> now = new HashMap<>();
             for (List<JobRepository.Job> g : groups) {
+                String print = fingerprint(g);
+                Prepared known = before.get(print);
+                if (known != null) {
+                    out.add(known);
+                    now.put(print, known);
+                    continue;
+                }
                 JobRepository.Job j = g.getFirst();
                 List<Link> links = new ArrayList<>();
                 for (JobRepository.Job x : g) {
@@ -828,7 +954,7 @@ public class SearchService {
                 String d = nz(j.description());
                 LocalDate until = g.stream().map(JobRepository.Job::validThrough).filter(Objects::nonNull)
                         .min(Comparator.naturalOrder()).orElse(null);
-                out.add(new Prepared(j, List.copyOf(g), Facts.offer(j.title(), j.description()),
+                Prepared made = new Prepared(j, List.copyOf(g), Facts.offer(j.title(), j.description()),
                         Text.contracts(j.employmentType(), j.title(), j.description()), g.stream().anyMatch(JobRepository.Job::remote),
                         published, List.copyOf(links), until, Text.searchable(head),
                         Text.searchable(head + " " + Text.words(d.length() > 8000 ? d.substring(0, 8000) : d)),
@@ -836,12 +962,25 @@ public class SearchService {
                         Text.searchable(Text.words(String.join(" ", g.stream().map(x -> nz(x.location())).toList()))),
                         OfferFacts.read(j.title(), j.description(),
                                 g.stream().map(x -> nz(x.location())).filter(l -> !l.isBlank()).findFirst().orElse(""), j.zone(),
-                                g.stream().anyMatch(JobRepository.Job::remote))));
+                                g.stream().anyMatch(JobRepository.Job::remote)));
+                out.add(made);
+                now.put(print, made);
             }
             List<Prepared> offers = List.copyOf(out);
+            readBefore = now;
             snapshot = new Snapshot(state, offers);
             return offers;
         }
+    }
+
+    /** The fields a group's reading depends on, for every copy in its order. */
+    private static String fingerprint(List<JobRepository.Job> group) {
+        StringBuilder b = new StringBuilder();
+        for (JobRepository.Job x : group) {
+            b.append(x.id()).append(':').append(Objects.hash(x.title(), x.company(), x.location(), x.zone(), x.source(), x.url(),
+                    x.employmentType(), x.remote(), x.postedAt(), x.validThrough(), x.foundAt(), x.description())).append(',');
+        }
+        return b.toString();
     }
 
     /** Every filter but the one at {@code skip} lets the offer through (a menu counts with the others kept). */

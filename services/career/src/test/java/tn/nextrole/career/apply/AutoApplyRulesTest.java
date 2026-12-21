@@ -233,4 +233,16 @@ class AutoApplyRulesTest {
     private static JsonNode json(String text) {
         return JSON.readTree(text);
     }
+
+    /** The user, 2026-12-21: an offer seen on a job board, at a company with its own careers site, is applied to on that site. */
+    @Test
+    void anOfferOfACompanyWithACareersSiteIsAppliedToOnIt() {
+        var withSite = new tn.nextrole.career.search.CompanyContacts.Company("alpha", "Alpha", true, null, null, null, "found",
+                java.time.OffsetDateTime.now(), java.util.List.of(), "https://careers.alpha.com/");
+        org.assertj.core.api.Assertions.assertThat(Campaign.applyAt("https://www.keejob.com/offres-emploi/1/", withSite, null)).isEqualTo("https://careers.alpha.com/");
+        org.assertj.core.api.Assertions.assertThat(Campaign.applyAt("https://careers.alpha.com/job/7", withSite, null)).isEqualTo("https://careers.alpha.com/job/7");
+        var without = new tn.nextrole.career.search.CompanyContacts.Company("beta", "Beta", true, null, null, null, "found",
+                java.time.OffsetDateTime.now(), java.util.List.of(), null);
+        org.assertj.core.api.Assertions.assertThat(Campaign.applyAt("https://www.keejob.com/offres-emploi/1/", without, null)).isEqualTo("https://www.keejob.com/offres-emploi/1/");
+    }
 }

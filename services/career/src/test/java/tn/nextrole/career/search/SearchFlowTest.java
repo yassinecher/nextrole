@@ -8,6 +8,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -355,7 +356,7 @@ class SearchFlowTest extends ServiceIntegrationTest {
         rls.asSystem(() -> companies.save(Companies.key(name), name, site, "web", null, "no_address", List.of()));
         WebSearch off = new WebSearch("tavily", "", 9000, companies, rls, null, request -> "{\"results\":[]}");
         CompanyContacts.Company company = contacts(net, off).of(name);
-        CompanyOffers offers = new CompanyOffers(net, jobs, off, null, rls);
+        CompanyOffers offers = new CompanyOffers(net, jobs, off, null, rls, companies, 25);
 
         CompanyOffers.Result r = offers.find(company);
         assertThat(r.found()).as(opened.toString()).isEqualTo(2);
@@ -370,6 +371,96 @@ class SearchFlowTest extends ServiceIntegrationTest {
         // Again: nothing twice; job boards and social networks are never opened from here
         assertThat(offers.find(company).added()).isZero();
         assertThat(opened).noneMatch(u -> u.contains("linkedin") || u.contains("indeed") || u.contains("keejob"));
+    }
+
+    /**
+     * The user, 2026-12-21: « careers.dxc.com et les sites comme ça : la candidature est sur leur site web ». The careers site is
+     * found from the company's home page, its offers in Tunisia come from the Workday JSON its pages read, and the night reads it again.
+     */
+    @Test
+    void aCareersSiteOnWorkdayGivesItsOffersAndTakesTheApplications() {
+        tag = UUID.randomUUID().toString().substring(0, 8);
+        String name = "Daxor" + tag;
+        String site = "https://www.daxor" + tag + ".com/";
+        String careers = "https://careers.daxor" + tag + ".com/";
+        String wd = "https://daxor" + tag + ".wd3.myworkdayjobs.com";
+        List<String> opened = new CopyOnWriteArrayList<>();
+        List<String> posted = new CopyOnWriteArrayList<>();
+        Fetcher net = new Fetcher(new Fetcher.Transport() {
+            @Override
+            public Fetcher.Response get(URI uri, String accept) {
+                String u = uri.toString();
+                opened.add(u);
+                String body = null;
+                String type = "text/html";
+                if (u.equals(site)) {
+                    body = "<html><a href=\"" + careers + "\">Careers</a></html>";
+                } else if (u.equals(careers)) {
+                    body = "<html><script>var ATS={\"ATS_HOST_NAME\":\"daxor" + tag + ".wd3.myworkdayjobs.com\"}</script></html>";
+                } else if (u.equals(wd + "/robots.txt")) {
+                    body = "User-agent: *\nAllow: /DaxJobs/\nDisallow: /refreshFacet/\n";
+                    type = "text/plain";
+                } else if (u.equals(wd + "/wday/cxs/daxor" + tag + "/DaxJobs/job/TUN---ARIANA/Java-Developer_1")) {
+                    body = "{\"jobPostingInfo\":{\"title\":\"Java Developer\",\"jobDescription\":\"<p>Java 21 et Spring Boot.</p>\","
+                            + "\"location\":\"TUN - ARIANA\",\"timeType\":\"Full time\",\"startDate\":\"" + LocalDate.now() + "\"}}";
+                    type = "application/json";
+                } else if (u.endsWith("/robots.txt")) {
+                    body = "User-agent: *\nAllow: /\n";
+                    type = "text/plain";
+                }
+                return body == null ? new Fetcher.Response(404, null, "text/plain", new byte[0])
+                        : new Fetcher.Response(200, null, type, body.getBytes(StandardCharsets.UTF_8));
+            }
+
+            @Override
+            public Fetcher.Response post(URI uri, String jsonBody) {
+                posted.add(uri + " " + jsonBody);
+                String body = uri.toString().equals(wd + "/wday/cxs/daxor" + tag + "/DaxJobs/jobs") && jsonBody.contains("Tunisia")
+                        ? "{\"total\":1,\"jobPostings\":[{\"title\":\"Java Developer\",\"externalPath\":\"/job/TUN---ARIANA/Java-Developer_1\","
+                                + "\"locationsText\":\"TUN - ARIANA\"}]}"
+                        : "{\"total\":0,\"jobPostings\":[]}";
+                return new Fetcher.Response(200, null, "application/json", body.getBytes(StandardCharsets.UTF_8));
+            }
+
+            @Override
+            public InetAddress[] resolve(String host) throws java.net.UnknownHostException {
+                return new InetAddress[] {InetAddress.getByAddress(host, new byte[] {93, (byte) 184, (byte) 216, 34})};
+            }
+        }, 0);
+        rls.asSystem(() -> companies.save(Companies.key(name), name, site, "web", null, "found", List.of()));
+        WebSearch off = new WebSearch("tavily", "", 9000, companies, rls, null, request -> "{\"results\":[]}");
+        CompanyOffers offers = new CompanyOffers(net, jobs, off, null, rls, companies, 25);
+
+        CompanyOffers.Result r = offers.find(contacts(net, off).of(name));
+        assertThat(r.where()).as(opened + " " + posted).isEqualTo("workday");
+        assertThat(r.careers()).isEqualTo(careers);
+        List<JobRepository.Job> saved = rls.asSystem(() -> jobs.of(java.util.Set.of(Companies.key(name)), 30, 10));
+        assertThat(saved).singleElement().satisfies(j -> {
+            assertThat(j.title()).isEqualTo("Java Developer");
+            assertThat(j.source()).isEqualTo("Workday");
+            assertThat(j.zone()).isEqualTo("tunisia");
+            assertThat(j.url()).isEqualTo(wd + "/DaxJobs/job/TUN---ARIANA/Java-Developer_1");
+            assertThat(j.description()).contains("Spring Boot");
+        });
+        CompanyContacts.Company known = rls.asSystem(() -> companies.find(Companies.key(name))).orElseThrow();
+        assertThat(known.careers()).as("its applications go to its careers site").isEqualTo(careers);
+        assertThat(known.best()).isNull();
+        // The night: read again only after a week
+        assertThat(rls.asSystem(() -> companies.toCrawl(7, 10_000)).stream().map(c -> c[0])).doesNotContain(Companies.key(name));
+        assertThat(opened).noneMatch(u -> u.contains("linkedin") || u.contains("indeed") || u.contains("keejob"));
+    }
+
+    @Test
+    void workdayNamesItsSiteInItsRobotsAndItsCountryInCode() {
+        assertThat(CompanyOffers.workdaySite("User-agent: *\nAllow: /DXCJobs/\nAllow: /ASJobs/\nDisallow: /refreshFacet/")).isEqualTo("DXCJobs");
+        assertThat(CompanyOffers.workdaySite("User-agent: *\nDisallow: /")).isNull();
+        assertThat(CompanyOffers.workdayPlace("TUN - ARIANA")).isEqualTo("Tunisie, ARIANA");
+        assertThat(CompanyOffers.names("Vermeg, , Talan Tunisie; Talan, KEEJOB")).as("each employer once, never a job board").containsExactly("Vermeg", "Talan Tunisie");
+        assertThat(CompanyOffers.careersSite("https://dxc.com/", new java.util.LinkedHashSet<>(List.of("https://dxc.com/careers", "https://careers.dxc.com/fr")),
+                java.util.Set.of(), java.util.Set.of("https://dxctechnology.wd1.myworkdayjobs.com/"))).isEqualTo("https://careers.dxc.com/");
+        assertThat(CompanyOffers.careersSite("https://alpha.tn/", java.util.Set.of("https://alpha.tn/carrieres"), java.util.Set.of(),
+                java.util.Set.of("https://alpha.wd3.myworkdayjobs.com/AlphaJobs"))).isEqualTo("https://alpha.wd3.myworkdayjobs.com/AlphaJobs");
+        assertThat(CompanyOffers.careersSite("https://alpha.tn/", java.util.Set.of("https://alpha.tn/carrieres"), java.util.Set.of(), java.util.Set.of())).isNull();
     }
 
     private CompanyContacts contacts(Fetcher net, WebSearch web) {

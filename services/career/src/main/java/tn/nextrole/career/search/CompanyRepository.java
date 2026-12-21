@@ -21,12 +21,33 @@ class CompanyRepository {
     }
 
     Optional<CompanyContacts.Company> find(String key) {
-        return jdbc.sql("select name, site, site_source, hours::text as hours, status, checked_at from career.company_sites where key = ?")
+        return jdbc.sql("select name, site, site_source, hours::text as hours, status, checked_at, careers from career.company_sites where key = ?")
                 .param(key)
                 .query((rs, n) -> new CompanyContacts.Company(key, rs.getString("name"), true, rs.getString("site"), rs.getString("site_source"),
                         rs.getString("hours") == null ? null : json.readTree(rs.getString("hours")), rs.getString("status"),
-                        rs.getObject("checked_at", OffsetDateTime.class), contacts(key)))
+                        rs.getObject("checked_at", OffsetDateTime.class), contacts(key), rs.getString("careers")))
                 .optional();
+    }
+
+    /** Its careers site was read: where it is (kept when none was found this time), and when. */
+    void careers(String key, String name, String url) {
+        jdbc.sql("""
+                        insert into career.company_sites (key, name, status, checked_at, careers, offers_at)
+                        values (?, ?, 'unreachable', now() - interval '1 year', ?, now())
+                        on conflict (key) do update set careers = coalesce(excluded.careers, career.company_sites.careers), offers_at = now()""")
+                .params(key, name, url)
+                .update();
+    }
+
+    /** The companies whose site is known and whose careers pages were not read this week, the never read first. */
+    List<String[]> toCrawl(int days, int limit) {
+        return jdbc.sql("""
+                        select key, name from career.company_sites
+                        where coalesce(site, '') <> '' and (offers_at is null or offers_at < now() - make_interval(days => ?))
+                        order by offers_at nulls first, checked_at desc limit ?""")
+                .params(days, limit)
+                .query((rs, n) -> new String[] {rs.getString("key"), rs.getString("name")})
+                .list();
     }
 
     private List<CompanyContacts.Contact> contacts(String key) {
@@ -82,7 +103,11 @@ class CompanyRepository {
 
     /** The companies that publish an address for applications, which no mail came back from. */
     List<String> withRecruitment() {
-        return jdbc.sql("select distinct company_key from career.company_contacts where kind = 'recruitment' and status = 'published'")
+        // A job board's own address is never an employer's; a company with its own careers site takes applications there
+        return jdbc.sql("""
+                        select company_key from career.company_contacts where kind = 'recruitment' and status = 'published'
+                          and email !~* '@([a-z0-9-]+\\.)*(keejob|tanitjobs|tunisietravail|emploi|emploitunisie|linkedin|indeed|bayt|optioncarriere|farojob|jobi|glassdoor|welcometothejungle)\\.'
+                        union select key from career.company_sites where careers is not null""")
                 .query(String.class).list();
     }
 

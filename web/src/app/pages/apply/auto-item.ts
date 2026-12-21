@@ -205,7 +205,7 @@ export function whenText(at: string): string {
                 <button class="btn btn-secondary btn-sm" type="button" (click)="show(true)"><svg nrIcon="edit"></svg>Relire et modifier</button>
               }
             } @else {
-              @if (i.url) { <a class="btn btn-primary btn-sm" [href]="i.url" target="_blank" rel="noopener noreferrer"><svg nrIcon="external"></svg>Ouvrir l’offre</a> }
+              @if (i.url) { <a class="btn btn-primary btn-sm" [href]="i.url" target="_blank" rel="noopener noreferrer"><svg nrIcon="external"></svg>{{ i.type === 'spontaneous' ? 'Postuler sur son site' : 'Ouvrir l’offre' }}</a> }
               <button class="btn btn-secondary btn-sm" type="button" (click)="copy()"><svg nrIcon="copy"></svg>Copier la lettre</button>
               <button class="btn btn-secondary btn-sm" type="button" [disabled]="!!busy()" (click)="act('applied')"><svg nrIcon="check"></svg>J’ai postulé</button>
               <button class="btn btn-ghost btn-sm" type="button" (click)="show(!open())">{{ open() ? 'Fermer' : 'Lire la lettre' }}</button>

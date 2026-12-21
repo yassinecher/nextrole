@@ -21,6 +21,9 @@ class OfferFilterTest {
         assertThat(reason(ME, "Développeur Java", "INTERN", "Java")).isEqualTo("student");
         assertThat(reason(ME, "Développeur Java en alternance", "", "Java")).isEqualTo("student");
         assertThat(reason(ME, "Développeur Java", "", "Dans le cadre d'un stage de fin d'études, vous développez en Java.")).isEqualTo("student");
+        // « PFE27 - AI-Powered Test Automation » (the user, 2026-12-21): the year glued to the word
+        assertThat(reason(ME, "PFE27 - AI-Powered Test Automation system H/F", "Full-time", "Python")).isEqualTo("student");
+        assertThat(reason(ME, "PFE27- Développeur Java H/F", "", "Java")).isEqualTo("student");
         assertThat(reason(ME, "Développeur Java", "", "Nous recherchons un stagiaire pour notre API Java.")).isEqualTo("student");
 
         // What only mentions an internship is a job

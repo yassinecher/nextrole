@@ -223,7 +223,7 @@ class CompanyFiles {
             return new Proposal(false, "contacted", "Vous avez déjà écrit à cette entreprise le " + day(written)
                     + ". Une nouvelle offre qui vous va reste possible ; un autre mail spontané, non, pendant six mois.", title, titles, null);
         }
-        if (r.company().best() == null) {
+        if (r.company().best() == null && r.company().careers() == null) {
             return new Proposal(false, "no_address", r.company().checkedAt() == null
                     ? "Cherchez d’abord l’adresse qui reçoit les candidatures." : "Cette entreprise ne publie aucune adresse pour les candidatures.", title, titles, null);
         }
@@ -283,8 +283,11 @@ class CompanyFiles {
         CompanyContacts.Contact to = c.best();
         Settings s = r.settings();
         String lang = "en".equals(s.lang()) ? "en" : "fr";
-        UUID applicationId = applications.createSpontaneous(userId, aim.title(), c.name(), c.site(),
-                Spontaneous.text(aim.title(), c.name(), c.site(), r.profile(), r.technologies()), aim.shown(), to.email(), lang);
+        // A company with its own careers site takes its applications there (the user, 2026-12-21): CV and letter, no mail
+        boolean site = to == null;
+        String where = site ? c.careers() : c.site();
+        UUID applicationId = applications.createSpontaneous(userId, aim.title(), c.name(), where,
+                Spontaneous.text(aim.title(), c.name(), c.site(), r.profile(), r.technologies()), aim.shown(), site ? null : to.email(), lang);
         try {
             if (!s.ownFile()) {
                 applications.makeCv(userId, applicationId, lang);
@@ -294,10 +297,11 @@ class CompanyFiles {
             ArrayNode matched = fit.putArray("matched");
             aim.shown().forEach(matched::add);
             fit.putArray("missing");
-            boolean sure = "recruitment".equals(to.kind()) && "published".equals(to.status());
-            UUID id = repo.add(userId, new NewItem(runId, null, applicationId, "mail", AutoApplyService.line(aim.title(), 200),
-                    AutoApplyService.line(c.name(), 160), c.key(), c.site(), to.email(), AutoApplyService.line(w.subject(), 200),
-                    OfferCv.cut(w.mail(), 8000), w.letter(), w.check(), null, fit, Campaign.contact(c, json), sure ? null : "check_address", "spontaneous"));
+            boolean sure = site || "recruitment".equals(to.kind()) && "published".equals(to.status());
+            UUID id = repo.add(userId, new NewItem(runId, null, applicationId, site ? "site" : "mail", AutoApplyService.line(aim.title(), 200),
+                    AutoApplyService.line(c.name(), 160), c.key(), OfferCv.cut(where, 800), site ? null : to.email(),
+                    site ? null : AutoApplyService.line(w.subject(), 200), OfferCv.cut(site ? w.letter() : w.mail(), 8000), w.letter(), w.check(), null,
+                    fit, Campaign.contact(c, json), sure ? null : "check_address", "spontaneous"));
             return campaign.polish(userId, s, repo.item(id).orElseThrow(), Campaign.POLISH_ROUNDS);
         } catch (RuntimeException e) {
             applications.delete(applicationId);

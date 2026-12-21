@@ -78,6 +78,34 @@ public class Apify {
         return out.isEmpty() ? List.of("") : new ArrayList<>(out);
     }
 
+    /**
+     * The searches of one day: the members' job titles (the specific ones first, each once), cut in groups that
+     * LinkedIn reads with OR, a different slice each day: every title is searched within a few days, not only the first three.
+     */
+    static List<String> rotated(List<String> keywords, int searches, int perSearch, long day) {
+        List<String> titles = new ArrayList<>();
+        Set<String> seen = new java.util.HashSet<>();
+        List<String> specific = keywords.stream().filter(k -> k != null && Text.specific(k)).toList();
+        for (String k : specific.isEmpty() ? keywords : specific) {
+            String t = k == null ? "" : k.strip();
+            if (!t.isBlank() && seen.add(OfferFacts.norm(t))) {
+                titles.add(t);
+            }
+        }
+        if (titles.isEmpty()) {
+            return List.of("");
+        }
+        int per = Math.max(1, perSearch);
+        int groups = (titles.size() + per - 1) / per;
+        List<String> out = new ArrayList<>();
+        for (int g = 0; g < Math.min(searches, groups); g++) {
+            int start = (int) (((day * searches + g) % groups) * per);
+            List<String> part = titles.subList(start, Math.min(titles.size(), start + per));
+            out.add(part.size() == 1 ? part.getFirst() : String.join(" OR ", part.stream().map(p -> "\"" + p.replace("\"", "") + "\"").toList()));
+        }
+        return out;
+    }
+
     /** LinkedIn's public job search in Tunisia, offers of the last pass only (« f_TPR » in seconds). */
     static String linkedinUrl(String keyword, int everyHours) {
         return "https://www.linkedin.com/jobs/search/?keywords=" + URLEncoder.encode(keyword, StandardCharsets.UTF_8)
@@ -89,7 +117,7 @@ public class Apify {
         if (linkedinMax == 0) {
             return json.createArrayNode();
         }
-        List<String> kws = searches(keywords, 3);
+        List<String> kws = rotated(keywords, 3, 7, java.time.LocalDate.now().toEpochDay());
         ObjectNode input = json.createObjectNode();
         ArrayNode urls = input.putArray("urls");
         kws.forEach(k -> urls.add(linkedinUrl(k, everyHours)));
@@ -107,7 +135,8 @@ public class Apify {
         if (indeedMax == 0) {
             return out;
         }
-        List<String> kws = searches(keywords, 2);
+        // Indeed takes one title a search: two titles a day, others the next day
+        List<String> kws = rotated(keywords, 2, 1, java.time.LocalDate.now().toEpochDay());
         int per = Math.max(5, indeedMax / kws.size());
         for (String k : kws) {
             ObjectNode input = json.createObjectNode();

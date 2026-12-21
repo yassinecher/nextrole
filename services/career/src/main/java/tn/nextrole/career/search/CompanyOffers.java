@@ -39,8 +39,9 @@ import tools.jackson.databind.JsonNode;
 public class CompanyOffers {
 
     /** where: « site », « lever »… the first place that gave offers; « none » when nothing was found. */
-    public record Result(int found, int added, String where) {
-        static final Result NONE = new Result(0, 0, "none");
+    /** careers: its own careers site, where its applications go (null when none was found). */
+    public record Result(int found, int added, String where, String careers) {
+        static final Result NONE = new Result(0, 0, "none", null);
     }
 
     private static final Logger log = LoggerFactory.getLogger(CompanyOffers.class);
@@ -58,6 +59,24 @@ public class CompanyOffers {
             "open-?positions|/positions|opportunit|vacanc|nos-offres|offres-d-?emploi|/offres|/jobs|career|carri[eè]re|recrut|join-?us|rejoign",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern FILE = Pattern.compile("\\.(?:png|jpe?g|gif|svg|webp|css|js|pdf|zip|ico|woff2?)(?:$|\\?)|/wp-json/|/feed/?$",
+            Pattern.CASE_INSENSITIVE);
+    /**
+     * Applicant systems where a company takes its applications on its own pages (DXC on Workday): their page is the company's
+     * careers site even when their offers cannot be read from here.
+     */
+    private static final Pattern APPLY_SITES = Pattern.compile(
+            "https?://(?:[a-z0-9-]+\\.wd\\d+\\.myworkdayjobs\\.com(?:/[A-Za-z0-9_-]+)?|jobs\\.smartrecruiters\\.com/[A-Za-z0-9_-]+|[a-z0-9-]+\\.teamtailor\\.com"
+                    + "|career\\d*\\.successfactors\\.[a-z.]+/[^\"'\\s<>]*|[a-z0-9-]+\\.icims\\.com|[a-z0-9-]+\\.taleo\\.net/[^\"'\\s<>]*)",
+            Pattern.CASE_INSENSITIVE);
+    /** dxctechnology.wd1.myworkdayjobs.com/DXCJobs: its offers in Tunisia come from the JSON its own pages read. */
+    private static final Pattern WORKDAY = Pattern.compile(
+            "https?://([a-z0-9-]+)\\.(wd\\d+)\\.myworkdayjobs\\.com(?:/(?:[a-z]{2}-[A-Z]{2}/)?([A-Za-z0-9_-]+))?", Pattern.CASE_INSENSITIVE);
+    /** jobs.smartrecruiters.com/Vermeg: its documented public Posting API. */
+    private static final Pattern SMART = Pattern.compile("https?://(?:jobs|careers)\\.smartrecruiters\\.com/([A-Za-z0-9_-]+)", Pattern.CASE_INSENSITIVE);
+    /** Offers of an applicant system whose description is read (one request each). */
+    private static final int SYSTEM_DETAILS = 25;
+    /** careers.dxc.com, jobs.vermeg.com: a careers site on its own sub-domain. */
+    private static final Pattern CAREERS_HOST = Pattern.compile("^(?:careers?|jobs?|carrieres?|recrutement|recruitment|talents?|emplois?|join)\\.",
             Pattern.CASE_INSENSITIVE);
     /** Never opened from here (robots, terms): their offers come through the usual sources. */
     private static final Pattern BOARDS = Pattern.compile(
@@ -77,22 +96,102 @@ public class CompanyOffers {
     private final WebSearch web;
     private final AiClient ai;
     private final Rls rls;
+    private final CompanyRepository companies;
+    private final int perNight;
+    private final CompanyContacts contacts;
+    private final List<String> seed;
 
     @org.springframework.beans.factory.annotation.Autowired
-    CompanyOffers(JobRepository jobs, WebSearch web, AiClient ai, Rls rls) {
-        this(Fetcher.shared(), jobs, web, ai, rls);
+    CompanyOffers(JobRepository jobs, WebSearch web, AiClient ai, Rls rls, CompanyRepository companies,
+                  @org.springframework.beans.factory.annotation.Value("${career.companies.per-night:25}") int perNight,
+                  CompanyContacts contacts, @org.springframework.beans.factory.annotation.Value("${career.companies.seed:}") String seed) {
+        this(Fetcher.shared(), jobs, web, ai, rls, companies, perNight, contacts, seed);
     }
 
-    CompanyOffers(Fetcher fetcher, JobRepository jobs, WebSearch web, AiClient ai, Rls rls) {
+    CompanyOffers(Fetcher fetcher, JobRepository jobs, WebSearch web, AiClient ai, Rls rls, CompanyRepository companies, int perNight) {
+        this(fetcher, jobs, web, ai, rls, companies, perNight, null, "");
+    }
+
+    CompanyOffers(Fetcher fetcher, JobRepository jobs, WebSearch web, AiClient ai, Rls rls, CompanyRepository companies, int perNight,
+                  CompanyContacts contacts, String seed) {
         this.fetcher = fetcher;
         this.jobs = jobs;
         this.web = web;
         this.ai = ai;
         this.rls = rls;
+        this.companies = companies;
+        this.perNight = perNight;
+        this.contacts = contacts;
+        this.seed = names(seed);
+    }
+
+    /** « Vermeg, Expensya, InstaDeep »: the employers the platform follows even before an offer names them. */
+    static List<String> names(String list) {
+        List<String> out = new ArrayList<>();
+        for (String n : (list == null ? "" : list).split("[,;\n]")) {
+            String name = n.strip();
+            if (name.length() >= 2 && Companies.named(Companies.key(name)) && out.stream().noneMatch(x -> Companies.key(x).equals(Companies.key(name)))) {
+                out.add(name);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * The followed employers whose site is not known yet: their site is looked for first (their own pages, else one web search,
+     * counted in the month's searches), so that the night reads their careers site (the user, 2026-12-21: « Vermeg, Expensya,
+     * InstaDeep… all of these have their career websites »).
+     */
+    private void seedSites() {
+        if (contacts == null) {
+            return;
+        }
+        for (String name : seed) {
+            try {
+                CompanyContacts.Company known = rls.asSystem(() -> companies.find(Companies.key(name))).orElse(null);
+                if (known == null || known.site() == null || known.site().isBlank()) {
+                    contacts.search(name);
+                }
+            } catch (RuntimeException e) {
+                log.warn("A followed company's site was not looked for: {}", e.toString());
+            }
+        }
+    }
+
+    /**
+     * Every night, the careers sites of the companies whose site is known, a few at a time, each once a week (the user,
+     * 2026-12-21: « la plateforme doit parcourir tous les sites des entreprises »). No AI and no web search at night: their
+     * pages, their offers' JobPosting and the public APIs of their applicant systems.
+     */
+    @org.springframework.scheduling.annotation.Scheduled(cron = "${career.companies.cron:-}", zone = "Africa/Tunis")
+    void crawl() {
+        seedSites();
+        List<String[]> due = rls.asSystem(() -> companies.toCrawl(7, perNight));
+        int offers = 0;
+        int sites = 0;
+        for (String[] c : due) {
+            try {
+                CompanyContacts.Company company = rls.asSystem(() -> companies.find(c[0])).orElse(null);
+                if (company == null) {
+                    continue;
+                }
+                Result r = find(company, false, false);
+                offers += r.added();
+                sites += r.careers() == null ? 0 : 1;
+            } catch (RuntimeException e) {
+                log.warn("A company's careers site was not read: {}", e.toString());
+            }
+        }
+        log.info("Careers sites of {} companies read: {} with a careers site, {} new offers", due.size(), sites, offers);
     }
 
     /** Its offers, looked for now and saved in the index. Some seconds; never inside a transaction. */
     public Result find(CompanyContacts.Company company) {
+        return find(company, true, true);
+    }
+
+    /** ai, web: the AI may read a careers page without JobPosting, a web search may give its careers pages (both counted). */
+    Result find(CompanyContacts.Company company, boolean useAi, boolean useWeb) {
         if (company == null || !Companies.named(company.key())) {
             return Result.NONE;
         }
@@ -100,17 +199,24 @@ public class CompanyOffers {
         String where = "none";
         Set<String> careers = new LinkedHashSet<>();
         Set<String> boards = new LinkedHashSet<>();
-        String site = company.site() != null ? company.site() : siteOf(company);
+        Set<String> applySites = new LinkedHashSet<>();
+        String site = company.site() != null && !company.site().isBlank() ? company.site() : siteOf(company);
         if (site != null) {
             try {
                 String home = fetcher.page(site, null).text();
                 links(home, site, careers, boards);
+                applySites(home, applySites);
             } catch (IOException | RuntimeException e) {
                 log.debug("A company's site does not answer: {}", e.getMessage());
             }
         }
-        if (careers.isEmpty() && boards.isEmpty() && web.on()) {
+        if (careers.isEmpty() && boards.isEmpty() && useWeb && web != null && web.on()) {
             fromTheWeb(company, careers, boards);
+        }
+        Set<String> systemsRead = new LinkedHashSet<>();
+        String system = readSystems(applySites, systemsRead, company, found);
+        if (system != null) {
+            where = system;
         }
         for (String board : boards) {
             List<Sources.Found> got = board(board, company);
@@ -125,15 +231,54 @@ public class CompanyOffers {
                 break;
             }
             int before = found.size();
-            careersPage(page, company, found, boards);
+            String from = careersPage(page, company, found, boards, applySites, systemsRead, useAi);
             if (found.size() > before && "none".equals(where)) {
-                where = "site";
+                where = from;
             }
         }
         List<Sources.Found> all = found.values().stream().limit(MAX).toList();
         int added = all.isEmpty() ? 0 : rls.asSystem(() -> jobs.insert(null, all));
-        log.info("Offers of one company looked for: {} found, {} new ({})", all.size(), added, where);
-        return new Result(all.size(), added, where);
+        String home = careersSite(site, careers, boards, applySites);
+        if (companies != null) {
+            rls.asSystem(() -> {
+                companies.careers(company.key(), company.name(), home);
+                return null;
+            });
+        }
+        log.info("Offers of one company looked for: {} found, {} new ({}), careers site {}", all.size(), added, where, home);
+        return new Result(all.size(), added, where, home);
+    }
+
+    /**
+     * Where its applications go: its careers sub-domain (careers.dxc.com), else its applicant system (Workday, Lever…), else a careers
+     * page of its own site that lists offers or names applying. Null: it has none, its address takes the applications.
+     */
+    static String careersSite(String site, Set<String> careers, Set<String> boards, Set<String> applySites) {
+        for (String c : careers) {
+            if (CAREERS_HOST.matcher(ContactPages.host(c)).find()) {
+                return Text.cut(c.replaceAll("(https?://[^/]+).*", "$1/"), 400);
+            }
+        }
+        if (!applySites.isEmpty()) {
+            return Text.cut(applySites.iterator().next(), 400);
+        }
+        if (!boards.isEmpty()) {
+            return Text.cut(boards.iterator().next(), 400);
+        }
+        return null;
+    }
+
+    /** The applicant systems a page links to or loads (Workday, SmartRecruiters…). */
+    private static void applySites(String html, Set<String> out) {
+        Matcher m = APPLY_SITES.matcher(html == null ? "" : html.replace("\\/", "/"));
+        while (m.find() && out.size() < 3) {
+            out.add(m.group().replaceAll("[).,;]+$", ""));
+        }
+        // « ATS_HOST_NAME »: dxctechnology.wd1.myworkdayjobs.com written without its scheme
+        Matcher bare = Pattern.compile("\\b([a-z0-9-]+\\.wd\\d+\\.myworkdayjobs\\.com)\\b").matcher(html == null ? "" : html);
+        if (out.isEmpty() && bare.find()) {
+            out.add("https://" + bare.group(1) + "/");
+        }
     }
 
     // ---------------------------------------------------------------- where to look
@@ -143,6 +288,16 @@ public class CompanyOffers {
         Matcher a = ATS.matcher(html == null ? "" : html);
         while (a.find()) {
             boards.add(a.group());
+        }
+        // careers.dxc.com from dxc.com: its careers site on its own sub-domain comes first
+        String root = ContactPages.host(base).replaceFirst("^www\\.", "");
+        Matcher h = HREF.matcher(html == null ? "" : html);
+        while (h.find() && !root.isBlank()) {
+            String url = ContactPages.resolve(base, Text.decodeEntities(h.group(1)).strip());
+            String host = url == null ? "" : ContactPages.host(url);
+            if (CAREERS_HOST.matcher(host).find() && host.endsWith("." + root) && careers.size() < 4) {
+                careers.add(url);
+            }
         }
         for (String url : ContactPages.activity(html == null ? "" : html, base, 12)) {
             if (ContactPages.jobsPage(url)) {
@@ -253,19 +408,27 @@ public class CompanyOffers {
     // ---------------------------------------------------------------- its own pages
 
     /** One careers page: its structured offers, those of the offer pages it links to, or what the AI reads in it. */
-    private void careersPage(String page, CompanyContacts.Company company, Map<String, Sources.Found> found, Set<String> boards) {
+    /** Where its offers came from: « site », or the applicant system its page loads (« workday »). */
+    private String careersPage(String page, CompanyContacts.Company company, Map<String, Sources.Found> found, Set<String> boards,
+                               Set<String> applySites, Set<String> systemsRead, boolean useAi) {
         String html;
         try {
             html = fetcher.page(page, null).text();
         } catch (IOException | RuntimeException e) {
             log.debug("A careers page not read: {}", e.getMessage());
-            return;
+            return "site";
         }
         Matcher a = ATS.matcher(html);
         while (a.find()) {
             if (boards.add(a.group())) {
                 board(a.group(), company).forEach(f -> found.putIfAbsent(f.key(), f));
             }
+        }
+        applySites(html, applySites);
+        // careers.dxc.com loads its offers from Workday: read there, its own pages are not opened one by one
+        String system = readSystems(applySites, systemsRead, company, found);
+        if (system != null) {
+            return system;
         }
         posting(html, page, company).ifPresent(f -> found.putIfAbsent(f.key(), f));
         List<String> offers = offerLinks(html, page);
@@ -281,9 +444,144 @@ public class CompanyOffers {
                 log.debug("An offer page not read: {}", e.getMessage());
             }
         }
-        if (found.size() == before) {
+        if (found.size() == before && useAi && ai != null) {
             byTheAi(html, page, sameSite(html, page), company).forEach(f -> found.putIfAbsent(f.key(), f));
         }
+        return "site";
+    }
+
+    // ---------------------------------------------------------------- applicant systems (Workday, SmartRecruiters)
+
+    /** The offers of the applicant systems not read yet; the name of the first that gave some, or null. */
+    private String readSystems(Set<String> applySites, Set<String> systemsRead, CompanyContacts.Company company, Map<String, Sources.Found> found) {
+        String first = null;
+        for (String url : List.copyOf(applySites)) {
+            String name = WORKDAY.matcher(url).find() ? "workday" : SMART.matcher(url).find() ? "smartrecruiters" : null;
+            if (name == null || !systemsRead.add(url.toLowerCase(Locale.ROOT).replaceAll("/+$", ""))) {
+                continue;
+            }
+            List<Sources.Found> got = system(url, company);
+            got.forEach(f -> found.putIfAbsent(f.key(), f));
+            if (!got.isEmpty() && first == null) {
+                first = name;
+            }
+        }
+        return first;
+    }
+
+    private List<Sources.Found> system(String url, CompanyContacts.Company company) {
+        try {
+            Matcher w = WORKDAY.matcher(url);
+            if (w.find()) {
+                return workday(w.group(1).toLowerCase(Locale.ROOT), w.group(2).toLowerCase(Locale.ROOT), w.group(3), company);
+            }
+            Matcher s = SMART.matcher(url);
+            if (s.find()) {
+                return smartRecruiters(s.group(1), company);
+            }
+        } catch (IOException | RuntimeException e) {
+            log.debug("A company's applicant system not read: {}", e.getMessage());
+        }
+        return List.of();
+    }
+
+    /** Workday: the offers in Tunisia, from the JSON its careers pages read; the site name from its robots.txt when not given. */
+    private List<Sources.Found> workday(String tenant, String pod, String site, CompanyContacts.Company company) throws IOException {
+        String origin = "https://" + tenant + "." + pod + ".myworkdayjobs.com";
+        if (site == null || site.isBlank() || site.equalsIgnoreCase("wday")) {
+            site = workdaySite(fetcher.page(origin + "/robots.txt", "text/plain").text());
+        }
+        if (site == null) {
+            return List.of();
+        }
+        String api = origin + "/wday/cxs/" + tenant + "/" + site;
+        Map<String, JsonNode> postings = new LinkedHashMap<>();
+        for (String place : List.of("Tunisia", "Tunisie")) {
+            JsonNode r = fetcher.postJson(api + "/jobs", "{\"appliedFacets\":{},\"limit\":20,\"offset\":0,\"searchText\":\"" + place + "\"}");
+            r.path("jobPostings").forEach(p -> postings.putIfAbsent(p.path("externalPath").asString(""), p));
+            if (!postings.isEmpty()) {
+                break;
+            }
+        }
+        List<Sources.Found> out = new ArrayList<>();
+        int details = 0;
+        for (JsonNode p : postings.values()) {
+            String path = p.path("externalPath").asString("");
+            if (!path.startsWith("/") || out.size() >= MAX) {
+                continue;
+            }
+            String location = p.path("locationsText").asString("");
+            String text = "";
+            String contract = "";
+            LocalDate posted = null;
+            String url = origin + "/" + site + path;
+            if (details++ < SYSTEM_DETAILS) {
+                try {
+                    JsonNode info = fetcher.api(api + path).path("jobPostingInfo");
+                    text = Text.htmlToText(Text.decodeEntities(info.path("jobDescription").asString("")));
+                    location = info.path("location").asString(location);
+                    contract = info.path("timeType").asString("");
+                    posted = Text.date(info.path("startDate").asString(""));
+                    url = info.path("externalUrl").asString("").startsWith("http") ? info.path("externalUrl").asString("") : url;
+                } catch (IOException | RuntimeException e) {
+                    log.debug("A Workday offer not read: {}", e.getMessage());
+                }
+            }
+            Sources.Found f = found(company, "Workday", p.path("title").asString(""), url, workdayPlace(location), text, contract, false, posted);
+            if (f != null) {
+                out.add(f);
+            }
+        }
+        return out;
+    }
+
+    /** « Allow: /DXCJobs/ »: the careers site a Workday robots.txt names first. */
+    static String workdaySite(String robots) {
+        Matcher m = Pattern.compile("(?im)^\\s*Allow:\\s*/([A-Za-z0-9_-]+)/").matcher(robots == null ? "" : robots);
+        while (m.find()) {
+            if (!m.group(1).equalsIgnoreCase("wday")) {
+                return m.group(1);
+            }
+        }
+        return null;
+    }
+
+    /** « TUN - ARIANA »: Workday's country code said in words. */
+    static String workdayPlace(String location) {
+        return location == null ? "" : location.replaceFirst("^TUN\\s*-+\\s*", "Tunisie, ");
+    }
+
+    /** SmartRecruiters: the offers in Tunisia, from its documented public Posting API. */
+    private List<Sources.Found> smartRecruiters(String id, CompanyContacts.Company company) throws IOException {
+        String api = "https://api.smartrecruiters.com/v1/companies/" + id + "/postings";
+        List<Sources.Found> out = new ArrayList<>();
+        int details = 0;
+        for (JsonNode p : fetcher.api(api + "?country=tn&limit=50").path("content")) {
+            if (out.size() >= MAX) {
+                break;
+            }
+            JsonNode where = p.path("location");
+            String location = String.join(", ", where.path("city").asString(""), "Tunisie").replaceAll("^, ", "");
+            String url = "https://jobs.smartrecruiters.com/" + id + "/" + p.path("id").asString("");
+            String text = "";
+            if (details++ < SYSTEM_DETAILS) {
+                try {
+                    JsonNode d = fetcher.api(api + "/" + p.path("id").asString(""));
+                    JsonNode sections = d.path("jobAd").path("sections");
+                    text = Text.htmlToText(sections.path("jobDescription").path("text").asString("") + "\n"
+                            + sections.path("qualifications").path("text").asString(""));
+                    url = d.path("postingUrl").asString("").startsWith("http") ? d.path("postingUrl").asString("") : url;
+                } catch (IOException | RuntimeException e) {
+                    log.debug("A SmartRecruiters offer not read: {}", e.getMessage());
+                }
+            }
+            Sources.Found f = found(company, "SmartRecruiters", p.path("name").asString(""), url, location, text,
+                    p.path("typeOfEmployment").path("label").asString(""), where.path("remote").asBoolean(false), Text.date(p.path("releasedDate").asString("")));
+            if (f != null) {
+                out.add(f);
+            }
+        }
+        return out;
     }
 
     private static Optional<Sources.Found> posting(String html, String url, CompanyContacts.Company company) {

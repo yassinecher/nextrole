@@ -26,6 +26,12 @@ class DuplicatesTest {
         assertThat(Duplicates.city("La Marsa")).isEqualTo("tunis");
         assertThat(Duplicates.city("Tunisie")).isEmpty();
         assertThat(Duplicates.city("Sfax")).isEqualTo("sfax");
+        // Diagnosis of 2026-12-21: two offers lost for a person who wants Tunis
+        assertThat(Duplicates.city("Mégrine, Ben Arous")).isEqualTo("tunis");
+        assertThat(Duplicates.city("Radès")).isEqualTo("tunis");
+        assertThat(Duplicates.city("El Mourouj")).isEqualTo("tunis");
+        assertThat(Duplicates.city("Charguia 2")).isEqualTo("tunis");
+        assertThat(Duplicates.city("Sousse")).isEqualTo("sousse");
     }
 
     @Test

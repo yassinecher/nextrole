@@ -31,10 +31,23 @@ final class Duplicates {
     private static final Pattern CITY = Pattern.compile(
             "\\b(tunis|sfax|sousse|ariana|monastir|nabeul|bizerte|gabes|kairouan|ben arous|la marsa|hammamet|mahdia|manouba|"
                     + "zaghouan|beja|jendouba|le kef|siliana|kasserine|sidi bouzid|gafsa|tozeur|kebili|medenine|djerba|tataouine|"
-                    + "zarzis|megrine|rades|msaken|"
+                    + "zarzis|megrine|rades|msaken|el mourouj|ezzahra|hammam lif|la soukra|soukra|raoued|la goulette|carthage|le bardo|bardo|"
+                    + "el menzah|menzah|ennasr|charguia|lac 1|lac 2|berges du lac|fouchana|mornag|boumhel|bou mhel|oued ellil|denden|"
+                    + "sidi bou said|gammarth|el aouina|ain zaghouan|montplaisir|mutuelleville|"
                     + "paris|lyon|marseille|toulouse|lille|nantes|bordeaux|montreal|berlin|london|londres|madrid|dubai|doha)\\b");
-    private static final Map<String, String> CITY_SAME = Map.of("londres", "london", "la marsa", "tunis", "ariana", "tunis",
-            "ben arous", "tunis", "manouba", "tunis");
+    /** Grand Tunis is one place for a job: Ariana, Ben Arous, Manouba and their towns (Mégrine, Radès, Lac 2…). */
+    private static final Map<String, String> CITY_SAME = grandTunis();
+
+    private static Map<String, String> grandTunis() {
+        Map<String, String> m = new java.util.HashMap<>(Map.of("londres", "london"));
+        for (String t : List.of("la marsa", "ariana", "ben arous", "manouba", "megrine", "rades", "el mourouj", "ezzahra", "hammam lif",
+                "la soukra", "soukra", "raoued", "la goulette", "carthage", "le bardo", "bardo", "el menzah", "menzah", "ennasr",
+                "charguia", "lac 1", "lac 2", "berges du lac", "fouchana", "mornag", "boumhel", "bou mhel", "oued ellil", "denden",
+                "sidi bou said", "gammarth", "el aouina", "ain zaghouan", "montplaisir", "mutuelleville")) {
+            m.put(t, "tunis");
+        }
+        return Map.copyOf(m);
+    }
 
     static String plain(String s) {
         if (s == null) {
@@ -70,6 +83,10 @@ final class Duplicates {
         Matcher m = CITY.matcher(plain(location));
         if (!m.find()) {
             return "";
+        }
+        // A town of Grand Tunis (El Menzah, Lac 2) is shown as Tunis in the filters; the governorates keep their name
+        if ("tunis".equals(CITY_SAME.get(m.group(1))) && !List.of("la marsa", "ariana", "ben arous", "manouba", "megrine", "rades").contains(m.group(1))) {
+            return "Tunis";
         }
         StringBuilder out = new StringBuilder();
         for (String w : m.group(1).split(" ")) {

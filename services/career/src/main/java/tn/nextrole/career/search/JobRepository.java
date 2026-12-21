@@ -127,6 +127,28 @@ public class JobRepository {
                 .list();
     }
 
+    /** The open offers of a source that its full list of active offers no longer has: closed. How many. */
+    int closeMissing(String source, Set<String> activeKeys) {
+        return jdbc.sql("""
+                        update career.jobs set closed_at = now(), checked_at = now()
+                        where closed_at is null and source = ? and not (key = any(?))""")
+                .params(source, activeKeys.toArray(String[]::new))
+                .update();
+    }
+
+    /**
+     * Offers that cannot be read again (LinkedIn is never opened from here): closed once their end date passed, or this many days
+     * after they were published. How many.
+     */
+    int closeAged(int days) {
+        return jdbc.sql("""
+                        update career.jobs set closed_at = now()
+                        where closed_at is null
+                          and (valid_through < current_date or coalesce(posted_at, found_at::date) < current_date - ?)""")
+                .param(days)
+                .update();
+    }
+
     /** The result of a check: closed now, or still open (with the end date the page gave). */
     void checked(UUID id, boolean closed, LocalDate validThrough) {
         jdbc.sql("""
@@ -332,7 +354,10 @@ public class JobRepository {
 
     /** True when a member works remotely or accepts it: the remote-job APIs are read then. */
     boolean someoneRemote() {
-        return jdbc.sql("select exists (select 1 from career.profiles where doc->'workModes' @> '[\"remote\"]'::jsonb)")
+        // The profile, or the automatic applications set for remote work or for the whole world
+        return jdbc.sql("""
+                        select exists (select 1 from career.profiles where doc->'workModes' @> '["remote"]'::jsonb)
+                            or exists (select 1 from career.auto_apply where enabled and (zone in ('all', 'world') or modes @> '["remote"]'::jsonb))""")
                 .query(Boolean.class)
                 .single();
     }

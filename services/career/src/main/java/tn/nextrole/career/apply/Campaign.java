@@ -157,11 +157,12 @@ class Campaign {
                     continue;
                 }
                 CompanyContacts.Company company = contacts.of(p.job()).without(refused);
-                if (company.best() == null && lookups > 0) {
+                if (company.best() == null && company.careers() == null && lookups > 0) {
                     lookups--;
                     company = contacts.search(p.job()).without(refused);
                 }
-                if (company.best() == null && !s.withoutEmail()) {
+                // A company with its own careers site is applied to there: no address needed
+                if (company.best() == null && company.careers() == null && !s.withoutEmail()) {
                     seen.add(new Seen(p.job().id(), "left", "no_contact", "Aucune adresse publique pour postuler chez cette entreprise.", p.score()));
                     continue;
                 }
@@ -449,7 +450,7 @@ class Campaign {
         fit.putArray("matched");
         fit.putArray("missing");
         UUID id = repo.add(userId, new NewItem(null, a.jobId(), a.id(), to == null ? "site" : "mail", AutoApplyService.line(a.title(), 200),
-                AutoApplyService.line(a.company() == null ? "" : a.company(), 160), companyKey(job), OfferCv.cut(a.url() == null ? "" : a.url(), 800),
+                AutoApplyService.line(a.company() == null ? "" : a.company(), 160), companyKey(job), OfferCv.cut(applyAt(a.url() == null ? "" : a.url(), company, to), 800),
                 to == null ? null : to.email(), to == null ? null : AutoApplyService.line(w.subject(), 200),
                 OfferCv.cut(to == null ? w.letter() : w.mail(), 8000), w.letter(), w.check(), null, fit, contact(company, json),
                 to == null || sure ? null : "check_address", "offer"));
@@ -621,7 +622,7 @@ class Campaign {
             check = w.check();
             JobRepository.Job job = p.job();
             id = repo.add(userId, new NewItem(runId, job.id(), applicationId, to == null ? "site" : "mail", AutoApplyService.line(job.title(), 200),
-                    AutoApplyService.line(job.company(), 160), p.companyKey(), OfferCv.cut(job.url(), 800), to == null ? null : to.email(),
+                    AutoApplyService.line(job.company(), 160), p.companyKey(), OfferCv.cut(applyAt(job.url(), company, to), 800), to == null ? null : to.email(),
                     to == null ? null : AutoApplyService.line(w.subject(), 200), OfferCv.cut(to == null ? w.letter() : w.mail(), 8000), w.letter(), check,
                     p.score(), fit(p, applications.evidence(userId)), contact(company, json), to == null || sure ? null : "check_address", "offer"));
         } catch (RuntimeException e) {
@@ -634,6 +635,17 @@ class Campaign {
             return repo.item(id).orElseThrow();
         }
         return item;
+    }
+
+    /**
+     * Where the person applies without a mail: a company with its own careers site takes its applications there (the user,
+     * 2026-12-21: « careers.dxc.com… la candidature est sur leur site web »), not on the job board that showed the offer.
+     */
+    static String applyAt(String offerUrl, CompanyContacts.Company company, CompanyContacts.Contact to) {
+        if (to == null && company != null && company.careers() != null && (offerUrl == null || offerUrl.isBlank() || Companies.boardPage(offerUrl))) {
+            return company.careers();
+        }
+        return offerUrl == null ? "" : offerUrl;
     }
 
     /** « GitLab CI » in the CV shows « CI/CD »: what another word of the CV shows is not missing. */
